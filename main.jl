@@ -50,6 +50,12 @@ function run_ga!(
         top_min,  idx_min  = select_top_min(population)
         top_mean, idx_mean = select_top_mean(population; min_history_len = 5)
 
+        save_gen_summary(gen,project_root,
+                          top_min,
+                          idx_min,
+                          top_mean,
+                          idx_mean)
+
         save_generation_info(gen, gen_dir, top_min, idx_min, top_mean, idx_mean)
 
         log_info("Beginning selection process (generation $gen)")
@@ -70,21 +76,35 @@ function run_ga!(
         tournament_selected = tournament_select(population, n_selected)
 
         log_info("Generating $n_children children from tournament-selected parents (generation $gen)")
-        children = make_children(tournament_selected, gen, n_children)
+
 
         # build next population
         log_info("Building next population for generation $(gen+1)")
-
         next_population = Phenotype[]
         sizehint!(next_population, pop_size)
 
         # add elites
         append!(next_population, elites_min)
         append!(next_population, elites_mean)
+
         log_info("Added $n_elites_total elites to next population")
 
+        if length(elites_mean) > 1
+            elite_offspring = make_children(elites_mean, gen, n_elite_offspring)
+            append!(next_population,elite_offspring)
+            children = make_children(tournament_selected, gen, n_children-length(elite_offspring))
+            
+        else
+            children = make_children(tournament_selected, gen, n_children)
+
+        end
+        
+        
+
+    
         # add children
         append!(next_population, children)
+        
         log_info("Added $(length(children)) children to next population")
 
         n_rands = pop_size - length(next_population)
