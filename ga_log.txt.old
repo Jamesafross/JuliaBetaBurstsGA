@@ -2,6 +2,7 @@
 <<<<<<< HEAD
 <<<<<<< HEAD
 <<<<<<< HEAD
+<<<<<<< HEAD
 2025-12-06 18:23:33 [INFO] Starting generation 1
 2025-12-06 18:26:33 [INFO] Error evaluating phenotype in /home/baldr/JuliaBetaBurstsGA/GA_data/Gen1/Phenotype1: InterruptException()
 2025-12-06 18:26:34 [INFO] Stacktrace: Union{Ptr{Nothing}, Base.InterpreterIP}[Ptr{Nothing}(0x00007f7fac9e728f), Ptr{Nothing}(0x00007f7fad279a8c), Ptr{Nothing}(0x00007f7fabb5276f), Ptr{Nothing}(0x00007f7fabf7f38f), Ptr{Nothing}(0x00007f7fab4c8317), Ptr{Nothing}(0x00007f7fab1282b1), Ptr{Nothing}(0x00007f7faa19ea24), Ptr{Nothing}(0x00007f7faa1cf63e), Ptr{Nothing}(0x00007f7faa1cfbbe), Ptr{Nothing}(0x00007f7fccc76444), Ptr{Nothing}(0x00007f7fccc75d34), Ptr{Nothing}(0x00007f7fccc76e35), Ptr{Nothing}(0x00007f7fccc77c62), Base.InterpreterIP in top-level CodeInfo for Main at statement 63, Ptr{Nothing}(0x00007f7fccc95742), Ptr{Nothing}(0x00007f7fccc95bf1), Ptr{Nothing}(0x00007f7fccc964f5), Ptr{Nothing}(0x00007f7fccc96b31), Ptr{Nothing}(0x00007f7fabc56352), Ptr{Nothing}(0x00007f7faa170bbe), Ptr{Nothing}(0x00007f7fccc64b3a), Ptr{Nothing}(0x00007f7fccc66008), Ptr{Nothing}(0x00007f7faa16db51), Ptr{Nothing}(0x00007f7faa16c67d), Ptr{Nothing}(0x00007f7faa1634b9), Ptr{Nothing}(0x00007f7faa16cd7e), Ptr{Nothing}(0x00007f7faa167bc8), Ptr{Nothing}(0x00007f7faa16df76), Ptr{Nothing}(0x00007f7faa162854), Ptr{Nothing}(0x00007f7faa16a502), Ptr{Nothing}(0x00007f7faa16a6fd), Ptr{Nothing}(0x00007f7fccc64b3a), Ptr{Nothing}(0x00007f7fccc66008), Ptr{Nothing}(0x00007f7faa12119b), Ptr{Nothing}(0x00007f7faa12143f), Ptr{Nothing}(0x00007f7fccc7bb29)]
@@ -5319,3 +5320,10 @@
 2025-12-17 16:32:39 [INFO] Saving pop_current.mat -> /home/baldr/JuliaBetaBurstsGA/GA_data/Gen1/Phenotype100/pop_current.mat
 2025-12-17 16:32:39 [INFO] Running generation-level HMM in /home/baldr/JuliaBetaBurstsGA/GA_data/Gen1
 >>>>>>> 975c5b4 (added parallel alg)
+=======
+2025-12-22 13:14:08 [INFO] Saving pop_current.jld2 -> /home/baldr/JuliaBetaBurstsGA/threshold_test_data/Phenotype1/pop_current.jld2
+2025-12-22 13:14:22 [INFO] Saving pop_current.jld2 -> /home/baldr/JuliaBetaBurstsGA/threshold_test_data/Phenotype2/pop_current.jld2
+2025-12-22 13:14:34 [INFO] Saving pop_current.jld2 -> /home/baldr/JuliaBetaBurstsGA/threshold_test_data/Phenotype3/pop_current.jld2
+2025-12-22 13:14:47 [INFO] Saving pop_current.jld2 -> /home/baldr/JuliaBetaBurstsGA/threshold_test_data/Phenotype4/pop_current.jld2
+2025-12-22 13:15:00 [INFO] Saving pop_current.jld2 -> /home/baldr/JuliaBetaBurstsGA/threshold_test_data/Phenotype5/pop_current.jld2
+>>>>>>> 77ab3b5 (trying to add a thresholding method)
