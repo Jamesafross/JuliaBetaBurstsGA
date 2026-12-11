@@ -141,16 +141,22 @@ end
     for (i, ph) in enumerate(pop)
         ph.fitness_history = [10.0 - i, 20.0 - i, 5.0 + i, 5.0 + i, 5.0 + i, 5.0 + i]
     end
-    # minimum fitness is 10 - i: the last is best
-    elites = select_elites_min(pop, 2)
-    @test elites == [pop[6], pop[5]]
-    @test select_top_min(pop) == (pop[6], 6)
+    # the minimum (10 - i) favours the last, but the mean ((50 + 2i) / 6)
+    # favours the first: selection goes by the mean
+    @test mean_fitness(pop[1]) ≈ 52 / 6
+    elites = select_elites_best(pop, 2)
+    @test elites == [pop[1], pop[2]]
+    @test select_top_best(pop) == (pop[1], 1)
     # mean of the last 6 values favours the first
     em, rest = select_elites_mean(pop, 2)
     @test em == [pop[1], pop[2]]
     @test length(rest) == 4 && !(pop[1] in rest)
     @test select_top_mean(pop) == (pop[1], 1)
-    @test all(ph -> ph === pop[6], tournament_select(pop, 5; k = 200))
+    @test all(ph -> ph === pop[1], tournament_select(pop, 5; k = 200))
+    # one lucky score does not beat a consistently good phenotype
+    lucky, steady = random_phenotype(), random_phenotype()
+    lucky.fitness_history = [0.5, 9.0, 9.0]; steady.fitness_history = [2.0, 2.0, 2.0]
+    @test select_elites_best([lucky, steady], 1) == [steady]
     @test select_elites_mean(pop, 0) == (Phenotype[], pop)
 end
 
@@ -173,9 +179,9 @@ end
     @test s.meg_data_dir == joinpath("/x", "meg_data")
     fs = cfg["solver"]["sampling_rate"]
     @test length(sp.time_range) == cfg["solver"]["trial_duration_ms"] * fs / 1000
-    @test length(sp.elite_time_range) == cfg["solver"]["elite_trial_duration_ms"] * fs / 1000
     @test first(sp.time_range) > cfg["solver"]["buffer_period"]
-    @test sp.elite_num_trials == cfg["ga"]["elite_num_trials"]
+    @test sp.num_trials == cfg["ga"]["num_trials"]
+    @test s.seed == cfg["ga"]["seed"]
     bad = deepcopy(cfg); bad["ga"]["n_children"] = 10_000
     @test_throws AssertionError ga_settings_from_config(bad; project_root = "/x")
 end
@@ -240,6 +246,13 @@ end
     @test all(isnan, run_mass_model(u0, dt, tr, bad, tspan))
     X = monte_carlo_loop((params = p,), dt, tr, tspan, 3)
     @test size(X) == (3, length(tr))
+    # common random numbers: the same seed gives the same draws, per trial
+    A = monte_carlo_loop((params = p,), dt, tr, tspan, 4; seed = 11)
+    @test A == monte_carlo_loop((params = p,), dt, tr, tspan, 4; seed = 11)
+    @test A[1:2, :] == monte_carlo_loop((params = p,), dt, tr, tspan, 2; seed = 11)
+    @test A != monte_carlo_loop((params = p,), dt, tr, tspan, 4; seed = 12)
+    @test A[1, :] != A[2, :]
+    @test generation_seed(1, 3) == generation_seed(1, 3) != generation_seed(1, 4)
 end
 
 @testset "fitness" begin
@@ -334,7 +347,7 @@ if get(ENV, "GA_TEST_FAST", "0") != "1"
     buffer = 500.0
     tmax = buffer + 30_000.0            # 30 s per trial
     tr = collect(buffer + saveat:saveat:tmax)
-    sp = SolverParameters(0.01, (0.0, tmax), tr, 2, (0.0, tmax), tr, 2)
+    sp = SolverParameters(0.01, (0.0, tmax), tr, 2)
     root = mktempdir()
     meg = joinpath(root, "meg_data"); mkpath(meg)
     for suffix in ("burst_duration", "burst_power", "num_bursts")
@@ -342,7 +355,7 @@ if get(ENV, "GA_TEST_FAST", "0") != "1"
     end
     s = (pop_size = 4, n_elites_min = 1, n_elites_mean = 0, n_selected = 2,
          n_children = 2, n_elite_offspring = 0, solver_parameters = sp,
-         sampling_rate = 100, project_root = root,
+         sampling_rate = 100, project_root = root, seed = 1,
          ga_data_dir = joinpath(root, "GA_data"), meg_data_dir = meg)
     pop = [random_phenotype() for _ in 1:4]
     nxt = run_ga!(pop, 1:1, s)

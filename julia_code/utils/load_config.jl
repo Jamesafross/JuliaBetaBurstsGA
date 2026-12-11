@@ -8,9 +8,9 @@ end
 """
     solver_parameters_from_config(cfg) -> SolverParameters
 
-Simulation settings from `[solver]`. Times are in ms. Trial lengths default
-to the previous hard-coded values (80 s, elites 120 s) and the elite trial
-count to 200.
+Simulation settings from `[solver]`, the same for every phenotype (elites
+included, so their scores are comparable). Times are in ms; the trial length
+defaults to 80 s.
 """
 function solver_parameters_from_config(cfg::AbstractDict)
     s  = cfg["solver"]
@@ -18,13 +18,9 @@ function solver_parameters_from_config(cfg::AbstractDict)
     saveat = 1000 / fs
     buffer = s["buffer_period"]
     trial_ms       = get(s, "trial_duration_ms", 80_000)
-    elite_trial_ms = get(s, "elite_trial_duration_ms", 120_000)
-    tmax, elite_tmax = trial_ms + buffer, elite_trial_ms + buffer
+    tmax = trial_ms + buffer
     return SolverParameters(
-        s["dt"],
-        (0.0, tmax), collect(buffer+saveat:saveat:tmax), cfg["ga"]["num_trials"],
-        (0.0, elite_tmax), collect(buffer+saveat:saveat:elite_tmax),
-        get(cfg["ga"], "elite_num_trials", 200))
+        s["dt"], (0.0, tmax), collect(buffer+saveat:saveat:tmax), cfg["ga"]["num_trials"])
 end
 
 """
@@ -43,6 +39,7 @@ function ga_settings_from_config(cfg::AbstractDict; project_root::AbstractString
         n_selected        = g["n_selected"],
         n_children        = g["n_children"],
         n_elite_offspring = g["n_elite_offspring"],
+        seed              = get(g, "seed", 1),
         solver_parameters = solver_parameters_from_config(cfg),
         sampling_rate     = cfg["solver"]["sampling_rate"],
         project_root      = project_root,

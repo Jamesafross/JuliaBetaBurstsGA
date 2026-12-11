@@ -1,13 +1,6 @@
 
-function run_monte_carlo(
-    ph::Phenotype,
-    dt,
-    time_range,
-    time_span,
-    num_trials,
-)
-    log_info("Starting Monte Carlo")
-    return monte_carlo_loop(ph, dt, time_range, time_span, num_trials)
+function run_monte_carlo(ph::Phenotype, dt, time_range, time_span, num_trials; seed = nothing)
+    return monte_carlo_loop(ph, dt, time_range, time_span, num_trials; seed)
 end
 
 
@@ -38,7 +31,8 @@ function simulate_generation!(
     population::Vector{Phenotype},
     gen_dir::AbstractString,
     solver_parameters::SolverParameters,
-    sampling_rate,
+    sampling_rate;
+    seed = nothing,
 )::Vector{Bool}
 
     mkpath(gen_dir)
@@ -48,21 +42,11 @@ function simulate_generation!(
         ph_dir = joinpath(gen_dir, "Phenotype$(i)")
         mkpath(ph_dir)
 
-        dt = solver_parameters.dt
-        if ph.elite
-            time_span  = solver_parameters.elite_time_span
-            time_range = solver_parameters.elite_time_range
-            num_trials = solver_parameters.elite_num_trials
-        else
-            time_span  = solver_parameters.time_span
-            time_range = solver_parameters.time_range
-            num_trials = solver_parameters.num_trials
-        end
-
+        sp = solver_parameters
         pop_current = nothing
         try
             log_info("Phenotype$(i): Monte Carlo (elite=$(ph.elite))")
-            pop_current = run_monte_carlo(ph, dt, time_range, time_span, num_trials)
+            pop_current = run_monte_carlo(ph, sp.dt, sp.time_range, sp.time_span, sp.num_trials; seed)
         catch e
             log_info("Phenotype$(i): Monte Carlo FAILED: $(e)")
             log_info("MC stacktrace: $(catch_backtrace())")
@@ -147,11 +131,12 @@ function evaluate_generation!(
     population::Vector{Phenotype},
     gen_dir::AbstractString,solver_parameters::SolverParameters,
     meg_data_dir::AbstractString,
-    sampling_rate,
+    sampling_rate;
+    seed = nothing,
 )::Vector{Float64}
 
     # 1) Monte Carlo + HMM burst statistics, per phenotype
-    ok = simulate_generation!(population, gen_dir, solver_parameters, sampling_rate)
+    ok = simulate_generation!(population, gen_dir, solver_parameters, sampling_rate; seed)
 
     any(ok) || log_info("No phenotype produced burst statistics; penalising all.")
 
