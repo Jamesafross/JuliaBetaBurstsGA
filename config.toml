@@ -40,5 +40,14 @@ seed = 1
 sampling_rate = 600   # Hz; 174000 samples = 290 s
 variable = "VEf_b_1_48"
 
+[fitness]
+# Burst statistics compared between model and MEG, and how each
+# Wasserstein distance is made unit-free before summing:
+# "meg_std" divides by the statistic's std across MEG regions,
+# "meg_mean" by its MEG mean, "none" keeps raw distances (ms dominate).
+stats = ["duration", "power", "num_bursts"]
+scale = "meg_std"
+weights = [1.0, 1.0, 1.0]
+
 [output]
 save_timeseries = false   # keep each phenotype's simulations as pop_current.jld2

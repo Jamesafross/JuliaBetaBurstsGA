@@ -22,7 +22,7 @@ end
 
 function compute_fitness(ph_dir::AbstractString, meg_data_dir::AbstractString)::Float64
     log_info("Computing fitness in $ph_dir")
-    return calculate_fitness(meg_data_dir, ph_dir)
+    return calculate_fitness(meg_data_dir, ph_dir; fitness_options...)
 end
 
 

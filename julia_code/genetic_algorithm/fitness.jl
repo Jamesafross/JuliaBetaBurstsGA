@@ -11,16 +11,73 @@ function read_burst_stat(path::AbstractString)
     return v
 end
 
-function calculate_fitness(meg_data_dir::AbstractString, model_data_dir::AbstractString)
-    total = 0.0
-    for suffix in (BURST_STAT_SUFFIXES.duration, BURST_STAT_SUFFIXES.power,
-                   BURST_STAT_SUFFIXES.num_bursts)
+const FITNESS_SCALES = (:meg_std, :meg_mean, :none)
+
+"""
+    fitness_options_from_config(cfg) -> NamedTuple
+
+Fitness settings from the optional `[fitness]` section of config.toml:
+
+- `stats`: which burst statistics to compare (names from
+  `BURST_STAT_SUFFIXES`: duration, power, num_bursts, interval).
+  Default: duration, power, num_bursts.
+- `scale`: how each Wasserstein distance is made unit-free before summing.
+  `"meg_std"` (default) divides by the standard deviation of that statistic
+  across the MEG regions, `"meg_mean"` by its MEG mean, `"none"` keeps the
+  raw distances (the old behaviour).
+- `weights`: one weight per statistic (default all 1).
+"""
+function fitness_options_from_config(cfg::AbstractDict)
+    f = get(cfg, "fitness", Dict{String,Any}())
+    stats = Tuple(Symbol.(get(f, "stats", ["duration", "power", "num_bursts"])))
+    scale = Symbol(get(f, "scale", "meg_std"))
+    weights = Tuple(Float64.(get(f, "weights", ones(length(stats)))))
+    return (; stats, scale, weights)
+end
+
+"""
+    stat_scale(real, scale) -> Float64
+
+The divisor that makes the distance for one statistic unit-free.
+"""
+function stat_scale(real::AbstractVector, scale::Symbol)
+    scale === :none     && return 1.0
+    scale === :meg_std  && return std(real)
+    scale === :meg_mean && return abs(mean(real))
+    throw(ArgumentError("unknown fitness scale :$scale; use one of $FITNESS_SCALES"))
+end
+
+"""
+    fitness_terms(meg_data_dir, model_data_dir; stats, scale, weights) -> NamedTuple
+
+The weighted, scaled Wasserstein-1 distance between the MEG and model
+distributions of each statistic in `stats`.
+"""
+function fitness_terms(meg_data_dir::AbstractString, model_data_dir::AbstractString;
+                       stats = (:duration, :power, :num_bursts), scale::Symbol = :meg_std,
+                       weights = ntuple(_ -> 1.0, length(stats)))
+    length(weights) == length(stats) || throw(ArgumentError(
+        "fitness weights ($(length(weights))) and stats ($(length(stats))) differ in length"))
+    terms = map(stats, Tuple(weights)) do name, w
+        suffix = getproperty(BURST_STAT_SUFFIXES, name)
         real  = read_burst_stat(joinpath(meg_data_dir, "real_data_$(suffix).txt"))
         model = read_burst_stat(joinpath(model_data_dir, "pop_current_$(suffix).txt"))
-        total += EMD(real, model)
+        s = stat_scale(real, scale)
+        (isfinite(s) && s > 0) || throw(ArgumentError(
+            "cannot scale $name by :$scale (MEG value $s)"))
+        w * EMD(real, model) / s
     end
-    return total
+    return NamedTuple{Tuple(stats)}(terms)
 end
+
+"""
+    calculate_fitness(meg_data_dir, model_data_dir; kwargs...) -> Float64
+
+Sum of `fitness_terms` (lower is better). Keyword arguments as in
+`fitness_options_from_config`.
+"""
+calculate_fitness(meg_data_dir::AbstractString, model_data_dir::AbstractString; kwargs...) =
+    sum(fitness_terms(meg_data_dir, model_data_dir; kwargs...))
 
 
 function EMD(real_data::AbstractVector{<:Real}, model_data::AbstractVector{<:Real})

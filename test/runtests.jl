@@ -12,6 +12,7 @@ using StochasticDiffEq, Random, Parameters, Dates, MAT, DelimitedFiles, JSON3,
 const PENALTY_FITNESS = 1e9
 const SAVE_TIMESERIES = false
 const hmm_options = (seed = 1,)
+const fitness_options = NamedTuple()
 
 include(joinpath(@__DIR__, "..", "julia_code", "load_code.jl"))
 
@@ -160,9 +161,36 @@ end
     writedlm(joinpath(model, "pop_current_burst_power.txt"), [2.0 3.0 4.0 5.0 6.0 7.0], ' ')
     writedlm(joinpath(model, "pop_current_num_bursts.txt"), [1.0 2.0 3.0 4.0 5.0 6.0], ' ')
     # NaN (collapsed trial) is dropped; only power differs, by a shift of 1
-    @test calculate_fitness(meg, model) ≈ 1.0
+    @test calculate_fitness(meg, model; scale = :none) ≈ 1.0
+    # MEG power values 1..6: std 1.8708, mean 3.5
+    @test calculate_fitness(meg, model) ≈ 1 / std(1.0:6.0)
+    @test calculate_fitness(meg, model; scale = :meg_mean) ≈ 1 / 3.5
+    terms = fitness_terms(meg, model; scale = :none, weights = (1.0, 3.0, 1.0))
+    @test keys(terms) == (:duration, :power, :num_bursts)
+    @test terms.power ≈ 3.0
+    @test terms.duration ≈ 0 atol = 1e-12
+    @test calculate_fitness(meg, model; stats = (:duration,), weights = (1.0,)) ≈ 0 atol = 1e-12
+    @test_throws ArgumentError calculate_fitness(meg, model; scale = :bogus)
+    @test_throws ArgumentError calculate_fitness(meg, model; weights = (1.0,))
+    # units no longer matter: duration in seconds or ms gives the same fitness
+    model2 = mktempdir(); meg2 = mktempdir()
+    for (suffix, f) in (("burst_duration", 1000.0), ("burst_power", 1.0), ("num_bursts", 1.0))
+        writedlm(joinpath(meg2, "real_data_$suffix.txt"), [1.0 2.0 4.0] .* f, ' ')
+        writedlm(joinpath(model2, "pop_current_$suffix.txt"), [2.0 3.0 5.0] .* f, ' ')
+    end
+    @test calculate_fitness(meg2, model2) ≈ 3 / std([1.0, 2.0, 4.0])
     writedlm(joinpath(model, "pop_current_num_bursts.txt"), [NaN NaN], ' ')
     @test_throws ArgumentError calculate_fitness(meg, model)
+end
+
+@testset "fitness options from config" begin
+    o = fitness_options_from_config(Dict{String,Any}())
+    @test o == (stats = (:duration, :power, :num_bursts), scale = :meg_std, weights = (1.0, 1.0, 1.0))
+    o = fitness_options_from_config(Dict("fitness" => Dict("stats" => ["duration", "interval"],
+                                                            "scale" => "none", "weights" => [2, 1])))
+    @test o == (stats = (:duration, :interval), scale = :none, weights = (2.0, 1.0))
+    cfg = load_config(joinpath(@__DIR__, "..", "config.toml"))
+    @test fitness_options_from_config(cfg).scale === :meg_std
 end
 
 @testset "HMM options from config" begin
