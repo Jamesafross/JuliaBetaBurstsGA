@@ -417,7 +417,7 @@ if get(ENV, "GA_TEST_FAST", "0") != "1"
     end
     s = (pop_size = 4, n_elites_min = 1, n_elites_mean = 0, n_selected = 2,
          n_children = 2, n_elite_offspring = 0, solver_parameters = sp,
-         sampling_rate = 100, project_root = root, seed = 1,
+         sampling_rate = 100, project_root = root, seed = 1, n_top = 3, plots = true,
          ga_data_dir = joinpath(root, "GA_data"), meg_data_dir = meg)
     pop = [random_phenotype() for _ in 1:4]
     out = IOBuffer()
@@ -431,7 +431,7 @@ if get(ENV, "GA_TEST_FAST", "0") != "1"
     @test occursin("Generation 1 finished", printed)
     @test occursin("MEG", printed)
     summary = read(joinpath(root, "GA_data", "Gen1", "summary.txt"), String)
-    @test occursin("Top 4 by mean fitness", summary)
+    @test occursin("Top 3 by mean fitness", summary)
     csv = readlines(joinpath(root, "GA_data", "progress.csv"))
     @test length(csv) == 2 && startswith(csv[1], "generation,best_mean_fitness")
     fit = [only(ph.fitness_history) for ph in pop]
@@ -442,6 +442,7 @@ if get(ENV, "GA_TEST_FAST", "0") != "1"
     @test all(i -> isfile(joinpath(root, "GA_data", "Gen1", "Phenotype$i", "phenotype$i.json")), 1:4)
     @test isfile(joinpath(root, "GA_data", "Gen1", "gen_info.json"))
     @test isfile(joinpath(root, "gen_info.json"))
+    @test filesize(joinpath(root, "GA_data", "Gen1", "violins.png")) > 10_000
 end
 end
 

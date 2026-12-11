@@ -82,6 +82,10 @@ To use a newer HMMMAR after it changes: `julia --project=. -e 'using Pkg; Pkg.up
   phenotypes by mean fitness with their fitness terms, their median burst
   statistics next to the MEG medians, and the best phenotype's parameters.
   `scripts/generation_report.jl GEN [N]` prints it again for any generation.
+- `GA_data/Gen<g>/violins.png`: violin plots of burst duration, amplitude,
+  rate and time between bursts for the top `n_top` phenotypes (their
+  simulated trials) next to the MEG regions, with the MEG median dashed.
+  Turn off with `[output] plots = false`.
 - `GA_data/progress.csv` gets one row per generation (best and median
   fitness, failures, stagnation, mutation, minutes) for plotting.
 

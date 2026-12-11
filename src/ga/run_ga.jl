@@ -86,6 +86,15 @@ function run_ga!(population::Vector{Phenotype}, generations, s;
                                    n_top = get(s, :n_top, 5), elapsed)
         print(io, report); flush(io)
         write(joinpath(gen_dir, "summary.txt"), report)
+        if get(s, :plots, true)
+            try
+                top = sortperm(mean_fitness.(population))[1:min(get(s, :n_top, 5), length(population))]
+                plot_generation_violins(joinpath(gen_dir, "violins.png"), gen_dir, top, s.meg_data_dir;
+                                        gen, fitness = mean_fitness.(population[top]))
+            catch e
+                log_info("Violin plot for generation $gen FAILED: $(sprint(showerror, e))")
+            end
+        end
         log_info("\n" * report)
         ok = fitnesses .< PENALTY_FITNESS
         append_progress_csv(joinpath(s.ga_data_dir, "progress.csv"), (
