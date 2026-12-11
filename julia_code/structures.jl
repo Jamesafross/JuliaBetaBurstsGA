@@ -67,8 +67,8 @@ const PARAM_BOUNDS = Dict{Symbol,Tuple{Float64,Float64}}(
 
     
     :VsynEE => (0.0, 20.0),
-    :VsynIE => (-20.0, 0.0),
-    :VsynEI => (0.0, 20.0),
+    :VsynIE => (0.0, 20.0),
+    :VsynEI => (-20, 0.0),
     :VsynII => (-20.0, 00.0),
 
    

@@ -1,14 +1,14 @@
 [ga]
 num_generations = 1000
-population_size = 130
+population_size = 140
 mutation_rate = 0.05
-crossover_rate = 0.9
+crossover_rate = 0.8
 num_trials = 80
-n_elites_min = 15
-n_elites_mean = 5
-n_selected = 50
+n_elites_min = 20
+n_elites_mean = 10
+n_selected = 30
 n_children = 80
-n_elite_offspring = 10
+n_elite_offspring = 30
 
 [solver]
 dt = 0.01

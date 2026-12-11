@@ -1,6 +1,6 @@
 include("init.jl")
 
-restart_gen = 242;
+restart_gen = 116;
 
 function restart_ga!(
     pop_size,

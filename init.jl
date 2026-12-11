@@ -66,7 +66,7 @@ const sampling_rate = cfg["solver"]["sampling_rate"]
 saveat = 1000/sampling_rate
 dt = cfg["solver"]["dt"]
 buffer_period = cfg["solver"]["buffer_period"]
-time_max = 70000 + buffer_period
+time_max = 80000 + buffer_period
 time_span = (0.0, time_max)
 time_range = collect(buffer_period+saveat:saveat:time_max)
 

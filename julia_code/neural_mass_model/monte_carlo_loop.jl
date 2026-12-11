@@ -104,7 +104,7 @@ function f(du, u, p, t)
     du[3] = (1.0 / τE) * (gEE * (VsynEE - vE) + gEI * (VsynEI - vE) + κVEI * (vI - vE) - (τE^2.0) * (π^2.0) * (rE^2) + vE^2.0 + η_0E + u[13])
     #vI
     du[4] = (1.0 / τI) * (gIE * (VsynIE - vI) + gII * (VsynII - vI) + κVIE * (vE - vI) - (τI^2.0) * (π^2.0) * (rI^2) + vI^2.0 + η_0I + u[14])
-    #psiEE
+    #pEE
     du[5] = αEE * (-pEE + κSEE * rE)
     #gEE
     du[6] = αEE * (-gEE + pEE)
