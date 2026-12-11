@@ -1,6 +1,6 @@
 
 function update_progress!(st::ProgressState, best_ph::Phenotype; tol::Float64=0.0)
-    best_gen = minimum(best_ph.fitness_history)
+    best_gen = mean_fitness(best_ph)
 
     improved = best_gen < st.best_so_far - tol
     if improved

@@ -15,7 +15,7 @@ function tournament_select(population::Vector{Phenotype},
         # compete with k-1 others
         for _ in 2:k
             challenger = rand(population)
-            if minimum(challenger.fitness_history) < minimum(best.fitness_history)   # lower is better
+            if mean_fitness(challenger) < mean_fitness(best)   # lower is better
                 best = challenger
             end
         end
@@ -28,13 +28,20 @@ end
 
 
 
-function select_elites_min(population::Vector{Phenotype}, n_elites_min::Int)::Vector{Phenotype}
+"""
+Mean fitness over all of a phenotype's evaluations. Selection uses this
+rather than the best (minimum) score, which would favour lucky noise.
+"""
+mean_fitness(ph::Phenotype) = mean(ph.fitness_history)
+
+"""The `n` phenotypes with the lowest mean fitness."""
+function select_elites_best(population::Vector{Phenotype}, n_elites_min::Int)::Vector{Phenotype}
     @assert 0 < n_elites_min ≤ length(population)
 
      # require that everyone has at least one fitness value
     @assert all(!isempty(ph.fitness_history) for ph in population) "Empty fitness_history found"
 
-    sorted = sort(population; by = ph -> minimum(ph.fitness_history))
+    sorted = sort(population; by = mean_fitness)
 
     return sorted[1:n_elites_min]
 end
@@ -78,15 +85,16 @@ end
 
 
 
-function select_top_min(population::Vector{Phenotype})::Tuple{Phenotype, Int}
+"""The phenotype with the lowest mean fitness, and its index."""
+function select_top_best(population::Vector{Phenotype})::Tuple{Phenotype, Int}
     @assert !isempty(population) "Population is empty"
     @assert all(!isempty(ph.fitness_history) for ph in population) "Empty fitness_history found"
 
     best_idx = 1
-    best_val = minimum(population[1].fitness_history)
+    best_val = mean_fitness(population[1])
 
     @inbounds for i in 2:length(population)
-        m = minimum(population[i].fitness_history)
+        m = mean_fitness(population[i])
         if m < best_val
             best_val = m
             best_idx = i

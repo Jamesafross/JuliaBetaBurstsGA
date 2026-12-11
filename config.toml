@@ -5,9 +5,9 @@ population_size = 140
 # stagnation (utils/adaptive_mutation.jl) and crossover uses 0.9
 mutation_rate = 0.05
 crossover_rate = 0.8
-num_trials = 80
-elite_num_trials = 200
-n_elites_min = 20
+num_trials = 80            # trials per phenotype (elites included)
+seed = 1                   # base seed; all phenotypes in a generation share the noise
+n_elites_min = 20          # elites by mean fitness over all evaluations
 n_elites_mean = 10
 n_selected = 30
 n_children = 80
@@ -18,7 +18,6 @@ dt = 0.01
 buffer_period = 2000             # ms discarded at the start of each trial
 sampling_rate = 100              # Hz of the saved model output
 trial_duration_ms = 80000        # length of each trial after the buffer
-elite_trial_duration_ms = 120000
 
 
 

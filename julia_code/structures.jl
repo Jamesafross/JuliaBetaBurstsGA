@@ -98,9 +98,6 @@ struct SolverParameters
     time_span::Tuple{Float64, Float64}
     time_range::AbstractVector{Float64}
     num_trials::Int
-    elite_time_span::Tuple{Float64, Float64}
-    elite_time_range::AbstractVector{Float64}
-    elite_num_trials::Int
 end
 
 mutable struct ProgressState
