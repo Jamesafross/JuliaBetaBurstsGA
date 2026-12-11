@@ -18,3 +18,22 @@ sampling_rate = 100
 
 
 
+
+[hmm]
+# Settings of the HMM burst pipeline (HMMMAR.jl), used for both the model
+# and the MEG data. These are the HMMMAR defaults.
+new_fs = 100          # downsample to this rate (Hz)
+trial_length = 4      # dummy trial length (s)
+lags = 11             # embedded lags -lags:lags
+n_states = 3
+dirichlet_diag = 10
+gamma_thresh = 0.6666666666666666
+band = [13, 30]       # beta band (Hz)
+seed = 1
+
+[meg]
+sampling_rate = 600   # Hz; 174000 samples = 290 s
+variable = "VEf_b_1_48"
+
+[output]
+save_timeseries = false   # keep each phenotype's simulations as pop_current.jld2

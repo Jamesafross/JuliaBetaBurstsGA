@@ -1,0 +1,65 @@
+# MEG reference burst statistics, computed with the same HMM pipeline as the
+# model (see hmm_bursts.jl).
+
+"""
+    load_meg_matrix(path; varname = nothing) -> Matrix{Float64}
+
+Read a regions × time matrix from a .mat or .jld2 file. With no `varname`,
+the largest numeric matrix in the file is used. The matrix is transposed if
+needed so that time is the longer dimension (columns).
+"""
+function load_meg_matrix(path::AbstractString; varname = nothing)
+    ext = lowercase(splitext(path)[2])
+    vars = ext == ".mat"  ? MAT.matread(path) :
+           ext == ".jld2" ? JLD2.load(path) :
+           throw(ArgumentError("unsupported file type: $path"))
+    if varname === nothing
+        cands = [(k, v) for (k, v) in vars if v isa AbstractMatrix{<:Real}]
+        isempty(cands) && throw(ArgumentError("no numeric matrix in $path"))
+        varname = first(cands[argmax([length(v) for (_, v) in cands])])
+    end
+    haskey(vars, varname) || throw(ArgumentError(
+        "variable '$varname' not in $path; it has $(join(keys(vars), ", "))"))
+    X = Matrix{Float64}(vars[varname])
+    return size(X, 1) > size(X, 2) ? permutedims(X) : X
+end
+
+"""
+    meg_files(raw_dir) -> Vector{String}
+
+The .jld2 and .mat files in `raw_dir`, sorted, preferring the .jld2 copy
+when a file exists in both formats.
+"""
+function meg_files(raw_dir::AbstractString)
+    all = filter(f -> lowercase(splitext(f)[2]) in (".mat", ".jld2"), readdir(raw_dir))
+    bases = unique(first.(splitext.(all)))
+    return [joinpath(raw_dir, (b * ".jld2") in all ? b * ".jld2" : b * ".mat") for b in sort(bases)]
+end
+
+"""
+    meg_reference_stats(files, fs; varname = nothing, outdir = nothing, kwargs...)
+
+Burst statistics for each MEG file (one row of 78 regions per file). With
+`outdir`, writes `real_data_<suffix>.txt`, one row per file, in the format
+`calculate_fitness` reads. Extra keyword arguments go to `hmm_burst_stats`.
+"""
+function meg_reference_stats(files::AbstractVector{<:AbstractString}, fs::Real;
+                             varname = nothing, outdir = nothing, kwargs...)
+    rows = Dict(name => Vector{Vector{Float64}}() for name in keys(BURST_STAT_SUFFIXES))
+    for f in files
+        X = load_meg_matrix(f; varname)
+        log_info("MEG reference: $(basename(f)), $(size(X, 1)) regions × $(size(X, 2)) samples, $(size(X, 2) / fs) s at $fs Hz")
+        s = hmm_burst_stats(X, fs; kwargs...)
+        for name in keys(BURST_STAT_SUFFIXES)
+            push!(rows[name], getproperty(s, name))
+        end
+    end
+    out = (; (name => reduce(vcat, permutedims.(rows[name])) for name in keys(BURST_STAT_SUFFIXES))...)
+    if outdir !== nothing
+        mkpath(outdir)
+        for (name, suffix) in pairs(BURST_STAT_SUFFIXES)
+            writedlm(joinpath(outdir, "real_data_$(suffix).txt"), getproperty(out, name), ' ')
+        end
+    end
+    return out
+end

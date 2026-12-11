@@ -77,7 +77,7 @@ function generate_threshold_test_data(pop_size::Int;
 
 
    
-    run_hmm_for_generation(thr_data_dir, sampling_rate)
+    run_hmm_on_generation(thr_data_dir, sampling_rate; hmm_options...)
        
         
             

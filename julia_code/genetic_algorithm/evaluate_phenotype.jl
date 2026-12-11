@@ -10,9 +10,6 @@ function evaluate_phenotype!(
 )::Float64
     mkpath(ph_dir)
 
-    popcurrent_path = ph_dir
-    output_path     = ph_dir
-
     # --- 1) Monte Carlo simulation ---
     pop_current = nothing
     try
@@ -24,28 +21,19 @@ function evaluate_phenotype!(
         return PENALTY_FITNESS
     end
 
-    # --- 2) Save MC output ---
-    try
-        log_info("Saving pop_current.mat for phenotype in $ph_dir")
-        matwrite(joinpath(ph_dir, "pop_current.mat"),
-                 Dict("pop_current" => pop_current))
-    catch e
-        log_info("Saving pop_current.mat FAILED for $ph_dir: $(e)")
-        log_info("Save stacktrace: $(catch_backtrace())")
-        return PENALTY_FITNESS
-    end
+    SAVE_TIMESERIES && save_pop_current_jld2(ph_dir, pop_current)
 
-    # --- 3) Run HMM / MATLAB ---
+    # --- 2) HMM burst statistics (HMMMAR.jl) ---
     try
         log_info("Running HMM for phenotype in $ph_dir")
-        run_hmm_from_julia(popcurrent_path, output_path, sampling_rate)
+        run_hmm_on_phenotype(ph_dir, pop_current, sampling_rate; hmm_options...)
     catch e
-        log_info("run_hmm_from_julia FAILED for $ph_dir: $(e)")
+        log_info("HMM FAILED for $ph_dir: $(sprint(showerror, e))")
         log_info("HMM stacktrace: $(catch_backtrace())")
         return PENALTY_FITNESS
     end
 
-    # --- 4) Compute fitness ---
+    # --- 3) Compute fitness ---
     try
         log_info("Computing fitness for phenotype in $ph_dir")
         fitness = calculate_fitness(meg_data_dir, ph_dir)
