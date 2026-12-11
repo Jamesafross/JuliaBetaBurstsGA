@@ -1,27 +1,20 @@
-const LOGFILE = Ref{String}()
+const LOGFILE = Ref{Union{Nothing,String}}(nothing)
+const LOGLOCK = ReentrantLock()
 
-function logger_init(project_root::String; filename="ga_log.txt")
+"""Start logging to `project_root/filename`, moving an old log to `<filename>.old`."""
+function logger_init(project_root::AbstractString; filename = "ga_log.txt")
     logfile = normpath(joinpath(project_root, filename))
-    oldfile = logfile * ".old"
-
-    # Rotate existing log
-    if isfile(logfile)
-        mv(logfile, oldfile; force = true)
-    end
-
-    # Set the global reference
+    isfile(logfile) && mv(logfile, logfile * ".old"; force = true)
     LOGFILE[] = logfile
-
     return logfile
 end
 
 function _logwrite(level, msg)
     logfile = LOGFILE[]
     logfile === nothing && error("Logger not initialised. Call logger_init first.")
-
     t = Dates.format(now(), "yyyy-mm-dd HH:MM:SS")
-    open(logfile, "a") do io
-        println(io, "$t [$level] $msg")
+    lock(LOGLOCK) do
+        open(io -> println(io, "$t [$level] $msg"), logfile, "a")
     end
 end
 

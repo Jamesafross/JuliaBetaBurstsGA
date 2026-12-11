@@ -1,9 +1,12 @@
 [ga]
 num_generations = 1000
 population_size = 140
+# mutation_rate and crossover_rate are not used: mutation adapts to
+# stagnation (utils/adaptive_mutation.jl) and crossover uses 0.9
 mutation_rate = 0.05
 crossover_rate = 0.8
 num_trials = 80
+elite_num_trials = 200
 n_elites_min = 20
 n_elites_mean = 10
 n_selected = 30
@@ -12,8 +15,10 @@ n_elite_offspring = 30
 
 [solver]
 dt = 0.01
-buffer_period = 2000
-sampling_rate = 100
+buffer_period = 2000             # ms discarded at the start of each trial
+sampling_rate = 100              # Hz of the saved model output
+trial_duration_ms = 80000        # length of each trial after the buffer
+elite_trial_duration_ms = 120000
 
 
 

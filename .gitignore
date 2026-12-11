@@ -5,3 +5,6 @@ meg_data/raw_data/
 
 
 Manifest.toml
+ga_log.txt
+ga_log.txt.old
+gen_info.json
