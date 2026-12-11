@@ -13,13 +13,15 @@ function load_meg_matrix(path::AbstractString; varname = nothing)
     vars = ext == ".mat"  ? MAT.matread(path) :
            ext == ".jld2" ? JLD2.load(path) :
            throw(ArgumentError("unsupported file type: $path"))
+    if varname !== nothing && !haskey(vars, varname)
+        log_info("$(basename(path)) has no variable '$varname'; using its largest numeric matrix")
+        varname = nothing
+    end
     if varname === nothing
         cands = [(k, v) for (k, v) in vars if v isa AbstractMatrix{<:Real}]
         isempty(cands) && throw(ArgumentError("no numeric matrix in $path"))
         varname = first(cands[argmax([length(v) for (_, v) in cands])])
     end
-    haskey(vars, varname) || throw(ArgumentError(
-        "variable '$varname' not in $path; it has $(join(keys(vars), ", "))"))
     X = Matrix{Float64}(vars[varname])
     return size(X, 1) > size(X, 2) ? permutedims(X) : X
 end
@@ -48,7 +50,8 @@ function meg_reference_stats(files::AbstractVector{<:AbstractString}, fs::Real;
     rows = Dict(name => Vector{Vector{Float64}}() for name in keys(BURST_STAT_SUFFIXES))
     for f in files
         X = load_meg_matrix(f; varname)
-        log_info("MEG reference: $(basename(f)), $(size(X, 1)) regions × $(size(X, 2)) samples, $(size(X, 2) / fs) s at $fs Hz")
+        msg = "$(basename(f)): $(size(X, 1)) regions × $(size(X, 2)) samples = $(round(size(X, 2) / fs; digits = 1)) s"
+        println(msg); log_info(msg)
         s = hmm_burst_stats(X, fs; kwargs...)
         for name in keys(BURST_STAT_SUFFIXES)
             push!(rows[name], getproperty(s, name))
