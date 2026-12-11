@@ -10,7 +10,7 @@ burst statistics from the same time-delay embedded HMM pipeline in
 Julia 1.11 or later. HMMMAR is a private repository, so git on this machine
 needs access to it.
 
-    julia --project=. -e 'using Pkg; Pkg.instantiate()'
+    julia --project=. -e 'using Pkg; Pkg.resolve(); Pkg.instantiate()'
 
 ## Run
 
