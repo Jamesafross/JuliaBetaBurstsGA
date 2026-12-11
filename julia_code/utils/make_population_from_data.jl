@@ -1,6 +1,10 @@
-function make_population_from_data(restart_gen::Integer,pop_size::Integer)
+"""
+    make_population_from_data(gen_dir, pop_size) -> Vector{Phenotype}
 
-    gen_dir = joinpath(project_root, "GA_data", "Gen$(restart_gen)")
+Rebuild a population from the `Phenotype<i>/phenotype<i>.json` files of an
+evaluated generation folder.
+"""
+function make_population_from_data(gen_dir::AbstractString, pop_size::Integer)
    
     population = Vector{Phenotype}()
 

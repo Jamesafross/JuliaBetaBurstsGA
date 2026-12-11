@@ -13,9 +13,17 @@ machine needs access to it):
 
 Run:
 
-    julia --project=. -t auto main_par.jl            # GA
+    julia --project=. -t auto main.jl                # GA
+    julia --project=. -t auto restart.jl GEN         # restart from GA_data/Gen<GEN-1>
     julia --project=. -t auto make_meg_reference.jl  # recompute meg_data/real_data_*.txt
     julia --project=. -t auto test/runtests.jl       # tests
+
+Other scripts are in scripts/ (converting MEG .mat files to .jld2, the
+fitness of one phenotype, threshold-based burst statistics).
+
+Code layout: julia_code/load_code.jl loads everything; the GA loop is
+julia_code/genetic_algorithm/run_ga.jl (run_ga!, next_generation) and
+evaluate_generation.jl (simulation + HMM + fitness for one generation).
 
 Settings are in config.toml: [ga] and [solver] for the GA and the model,
 [hmm] for the burst pipeline, [meg] for the MEG sampling rate and variable

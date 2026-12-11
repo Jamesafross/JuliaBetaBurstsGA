@@ -107,6 +107,50 @@ end
     @test r ≈ 0.2 && s ≈ 0.08
 end
 
+@testset "config" begin
+    cfg = load_config(joinpath(@__DIR__, "..", "config.toml"))
+    s = ga_settings_from_config(cfg; project_root = "/x")
+    sp = s.solver_parameters
+    @test s.pop_size == cfg["ga"]["population_size"]
+    @test s.meg_data_dir == joinpath("/x", "meg_data")
+    fs = cfg["solver"]["sampling_rate"]
+    @test length(sp.time_range) == cfg["solver"]["trial_duration_ms"] * fs / 1000
+    @test length(sp.elite_time_range) == cfg["solver"]["elite_trial_duration_ms"] * fs / 1000
+    @test first(sp.time_range) > cfg["solver"]["buffer_period"]
+    @test sp.elite_num_trials == cfg["ga"]["elite_num_trials"]
+    bad = deepcopy(cfg); bad["ga"]["n_children"] = 10_000
+    @test_throws AssertionError ga_settings_from_config(bad; project_root = "/x")
+end
+
+@testset "next generation" begin
+    s = (pop_size = 20, n_elites_min = 3, n_elites_mean = 2, n_selected = 6,
+         n_children = 10, n_elite_offspring = 4)
+    pop = [random_phenotype() for _ in 1:20]
+    for (i, ph) in enumerate(pop)
+        ph.fitness_history = fill(Float64(i), 6)
+    end
+    nxt = next_generation(pop, 3, s; mutation_rate = 0.1, mutation_strength = 0.05)
+    @test length(nxt) == 20
+    @test nxt[1:5] == pop[1:5]                    # best mean, then best min
+    @test all(ph -> ph.elite, nxt[1:5])
+    @test count(ph -> ph.birth_generation == 3, nxt) == 15   # 10 children + 5 random
+    @test all(ph -> !ph.elite && isempty(ph.fitness_history), nxt[6:end])
+end
+
+@testset "restart from saved generation" begin
+    gen_dir = mktempdir()
+    pop = [random_phenotype(birth_gen = 2) for _ in 1:3]
+    for (i, ph) in enumerate(pop)
+        ph.fitness_history = [1.0 * i, 2.0]
+        mkpath(joinpath(gen_dir, "Phenotype$i"))
+        save_phenotype_json(ph, joinpath(gen_dir, "Phenotype$i", "phenotype$i.json"))
+    end
+    back = make_population_from_data(gen_dir, 3)
+    @test [b.chromosome for b in back] ≈ [p.chromosome for p in pop]
+    @test [b.fitness_history for b in back] == [p.fitness_history for p in pop]
+    @test all(b -> b.birth_generation == 2, back)
+end
+
 @testset "fitness" begin
     meg, model = mktempdir(), mktempdir()
     for suffix in ("burst_duration", "burst_power", "num_bursts")
@@ -172,19 +216,26 @@ if get(ENV, "GA_TEST_FAST", "0") != "1"
     buffer = 500.0
     tmax = buffer + 30_000.0            # 30 s per trial
     tr = collect(buffer + saveat:saveat:tmax)
-    sp = SolverParameters(0.01, (0.0, Int(tmax)), tr, 2, (0.0, Int(tmax)), tr, 2)
-    pop = [random_phenotype() for _ in 1:2]
-    gen_dir = mktempdir()
-    meg = mktempdir()
+    sp = SolverParameters(0.01, (0.0, tmax), tr, 2, (0.0, tmax), tr, 2)
+    root = mktempdir()
+    meg = joinpath(root, "meg_data"); mkpath(meg)
     for suffix in ("burst_duration", "burst_power", "num_bursts")
         writedlm(joinpath(meg, "real_data_$suffix.txt"), rand(2, 5), ' ')
     end
-    fit = evaluate_generation!(pop, gen_dir, sp, meg, 100)
-    @test length(fit) == 2
-    # the penalty would mean the simulation or the HMM failed
-    @test all(f -> isfinite(f) && 0 < f < PENALTY_FITNESS, fit)
-    @test all(ph -> length(ph.fitness_history) == 1, pop)
-    @test all(i -> isfile(joinpath(gen_dir, "Phenotype$i", "phenotype$i.json")), 1:2)
+    s = (pop_size = 4, n_elites_min = 1, n_elites_mean = 0, n_selected = 2,
+         n_children = 2, n_elite_offspring = 0, solver_parameters = sp,
+         sampling_rate = 100, project_root = root,
+         ga_data_dir = joinpath(root, "GA_data"), meg_data_dir = meg)
+    pop = [random_phenotype() for _ in 1:4]
+    nxt = run_ga!(pop, 1:1, s)
+    fit = [only(ph.fitness_history) for ph in pop]
+    # a random phenotype can blow up (penalty), but most should be scored
+    @test all(f -> 0 < f <= PENALTY_FITNESS, fit)
+    @test count(<(PENALTY_FITNESS), fit) >= 2
+    @test length(nxt) == 4 && nxt[1].elite
+    @test all(i -> isfile(joinpath(root, "GA_data", "Gen1", "Phenotype$i", "phenotype$i.json")), 1:4)
+    @test isfile(joinpath(root, "GA_data", "Gen1", "gen_info.json"))
+    @test isfile(joinpath(root, "gen_info.json"))
 end
 end
 
