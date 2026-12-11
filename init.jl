@@ -1,45 +1,29 @@
 
-using DifferentialEquations,Random,Parameters,Dates,MAT,DelimitedFiles,JSON3, Base.Threads, ProgressMeter,Statistics,DSP,StatsBase,JLD2
+using StochasticDiffEq,Random,Parameters,Dates,MAT,DelimitedFiles,JSON3, Base.Threads, ProgressMeter,Statistics,DSP,StatsBase,JLD2
 
 const project_root = @__DIR__
 const julia_code_dir = joinpath(project_root, "julia_code")
-const matlab_code_dir = joinpath(project_root, "matlab_code")
-const hmmcode_dir      = joinpath(matlab_code_dir, "HMM","HMM")
-const hmmmar_dir = joinpath(matlab_code_dir, "HMM","HMM-MAR")
 
 const utils_dir  = joinpath(julia_code_dir, "utils")
 const ga_dir     = joinpath(julia_code_dir, "genetic_algorithm")
 const nmm_dir    = joinpath(julia_code_dir, "neural_mass_model")
 const thr_dir    = joinpath(julia_code_dir, "thresholding")
+const hmm_dir    = joinpath(julia_code_dir, "hmm")
 
 const meg_data_dir   = joinpath(project_root,"meg_data")
 const ga_data_dir = joinpath(project_root,"GA_data")
 
 const PENALTY_FITNESS = 1e9  
 
-const MATLAB = "/usr/local/bin/matlab"
-
 include(joinpath(utils_dir, "load_config.jl"))
 
 cfg = load_config()
 
-include(joinpath(julia_code_dir,"structures.jl"))
+include(joinpath(julia_code_dir, "load_code.jl"))
 
-for file in sort(readdir(utils_dir))
-    endswith(file, ".jl") && include(joinpath(utils_dir, file))
-end
-
-for file in sort(readdir(nmm_dir))
-    endswith(file, ".jl") && include(joinpath(nmm_dir, file))
-end
-
-for file in sort(readdir(ga_dir))
-    endswith(file, ".jl") && include(joinpath(ga_dir, file))
-end
-
-for file in sort(readdir(thr_dir))
-    endswith(file, ".jl") && include(joinpath(thr_dir, file))
-end
+# HMM burst pipeline settings ([hmm] in config.toml) and output options
+const hmm_options = hmm_options_from_config(cfg)
+const SAVE_TIMESERIES = get(get(cfg, "output", Dict()), "save_timeseries", false)
 
 
 

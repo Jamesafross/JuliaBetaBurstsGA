@@ -11,26 +11,12 @@ function run_monte_carlo(
 end
 
 
-function save_pop_current_mat(ph_dir::AbstractString, pop_current)
-    mkpath(ph_dir)
-    mat_path = joinpath(ph_dir, "pop_current.mat")
-    log_info("Saving pop_current.mat -> $mat_path")
-    matwrite(mat_path, Dict("pop_current" => pop_current))
-    return mat_path
-end
-
 function save_pop_current_jld2(ph_dir::AbstractString, pop_current)
     mkpath(ph_dir)
     path = joinpath(ph_dir, "pop_current.jld2")
     log_info("Saving pop_current.jld2 -> $path")
     @save path pop_current
     return path
-end
-
-function run_hmm_for_generation(gen_dir::AbstractString, sampling_rate)
-    log_info("Running generation-level HMM in $gen_dir")
-    run_hmm_from_julia_par(gen_dir, sampling_rate)
-    return nothing
 end
 
 
@@ -40,10 +26,19 @@ function compute_fitness(ph_dir::AbstractString, meg_data_dir::AbstractString)::
 end
 
 
+"""
+    simulate_generation!(population, gen_dir, solver_parameters, sampling_rate) -> Vector{Bool}
+
+For each phenotype: run the Monte Carlo simulations, then the HMM burst
+pipeline (HMMMAR.jl) on them, writing `pop_current_burst_*.txt` to its
+folder. Returns which phenotypes succeeded. The time series are kept only
+when `SAVE_TIMESERIES` is set (config `[output] save_timeseries`).
+"""
 function simulate_generation!(
     population::Vector{Phenotype},
     gen_dir::AbstractString,
     solver_parameters::SolverParameters,
+    sampling_rate,
 )::Vector{Bool}
 
     mkpath(gen_dir)
@@ -53,14 +48,12 @@ function simulate_generation!(
         ph_dir = joinpath(gen_dir, "Phenotype$(i)")
         mkpath(ph_dir)
 
-       
-        if ph.elite # assumes Phenotype has field `elite::Bool`
-            dt         = solver_parameters.dt
+        dt = solver_parameters.dt
+        if ph.elite
             time_span  = solver_parameters.elite_time_span
             time_range = solver_parameters.elite_time_range
             num_trials = solver_parameters.elite_num_trials
         else
-            dt         = solver_parameters.dt
             time_span  = solver_parameters.time_span
             time_range = solver_parameters.time_range
             num_trials = solver_parameters.num_trials
@@ -68,23 +61,29 @@ function simulate_generation!(
 
         pop_current = nothing
         try
-            log_info("Phenotype$(i): Monte Carlo (elite=$(getfield(ph, :elite)))")
+            log_info("Phenotype$(i): Monte Carlo (elite=$(ph.elite))")
             pop_current = run_monte_carlo(ph, dt, time_range, time_span, num_trials)
         catch e
             log_info("Phenotype$(i): Monte Carlo FAILED: $(e)")
             log_info("MC stacktrace: $(catch_backtrace())")
-            ok[i] = false
             continue
         end
 
+        if SAVE_TIMESERIES
+            try
+                save_pop_current_jld2(ph_dir, pop_current)
+            catch e
+                log_info("Phenotype$(i): saving time series FAILED: $(e)")
+            end
+        end
+
         try
-            log_info("Phenotype$(i): Save pop_current.mat")
-            save_pop_current_mat(ph_dir, pop_current)
+            log_info("Phenotype$(i): HMM burst statistics")
+            run_hmm_on_phenotype(ph_dir, pop_current, sampling_rate; hmm_options...)
             ok[i] = true
         catch e
-            log_info("Phenotype$(i): Save FAILED: $(e)")
-            log_info("Save stacktrace: $(catch_backtrace())")
-            ok[i] = false
+            log_info("Phenotype$(i): HMM FAILED: $(sprint(showerror, e))")
+            log_info("HMM stacktrace: $(catch_backtrace())")
         end
     end
 
@@ -151,24 +150,10 @@ function evaluate_generation!(
     sampling_rate,
 )::Vector{Float64}
 
-    # 1) MC + save
-    ok = simulate_generation!(population, gen_dir, solver_parameters)
+    # 1) Monte Carlo + HMM burst statistics, per phenotype
+    ok = simulate_generation!(population, gen_dir, solver_parameters, sampling_rate)
 
-    # If nothing succeeded, no point running HMM
-    if !any(ok)
-        log_info("No phenotypes produced pop_current.mat; skipping HMM and penalising all.")
-        return fill(PENALTY_FITNESS, length(population))
-    end
-
-    # 2) HMM once (for the phenotypes that produced pop_current.mat)
-    try
-        run_hmm_for_generation(gen_dir, sampling_rate)
-    catch e
-        log_info("Generation HMM FAILED for $gen_dir: $(e)")
-        log_info("HMM stacktrace: $(catch_backtrace())")
-        # If HMM fails, fitness will fail for the good ones too -> penalise all
-        return fill(PENALTY_FITNESS, length(population))
-    end
+    any(ok) || log_info("No phenotype produced burst statistics; penalising all.")
 
     # 3) Fitness: compute only for ok phenotypes, skipped ones keep penalty
     return score_generation!(population, meg_data_dir, gen_dir, ok)

@@ -1,0 +1,191 @@
+# Tests for JuliaBetaBurstsGA.
+#
+#   julia --project=. -t auto test/runtests.jl
+#
+# Set GA_TEST_FAST=1 to skip the end-to-end generation test (it runs the
+# neural mass model and the HMM, a minute or two).
+
+using Test
+using StochasticDiffEq, Random, Parameters, Dates, MAT, DelimitedFiles, JSON3,
+      ProgressMeter, Statistics, DSP, StatsBase, JLD2
+
+const PENALTY_FITNESS = 1e9
+const SAVE_TIMESERIES = false
+const hmm_options = (seed = 1,)
+
+include(joinpath(@__DIR__, "..", "julia_code", "load_code.jl"))
+
+logger_init(mktempdir())
+
+"""Signal with 20 Hz bursts of random length in pink-ish noise."""
+function bursty_signal(n, fs; rng)
+    x = cumsum(randn(rng, n)) .* 0.02
+    x .-= range(x[1], x[end]; length = n)
+    t = (0:n-1) ./ fs
+    on = falses(n)
+    i = 1
+    while i < n
+        i += round(Int, fs * (0.5 + 1.5 * rand(rng)))
+        len = round(Int, fs * (0.1 + 0.3 * rand(rng)))
+        on[i:min(i + len, n)] .= true
+        i += len
+    end
+    return x .+ 0.3 .* randn(rng, n) .+ 2.0 .* on .* sin.(2π * 20 .* t)
+end
+
+@testset "JuliaBetaBurstsGA" begin
+
+@testset "wasserstein1d / EMD" begin
+    x = randn(MersenneTwister(1), 50)
+    @test wasserstein1d(x, x) ≈ 0 atol = 1e-12
+    @test wasserstein1d(x, x .+ 2.5) ≈ 2.5
+    @test wasserstein1d([0.0, 1.0], [0.0, 0.0, 1.0, 1.0]) ≈ 0 atol = 1e-12
+    @test wasserstein1d([0.0], [1.0, 3.0]) ≈ 2.0
+    @test EMD([1.0, 2.0], [1.0, 2.0]) == 0
+end
+
+@testset "parameter coding" begin
+    rng = MersenneTwister(2)
+    p = random_mass_model_parameters(rng)
+    for name in GA_PARAM_ORDER
+        lo, hi = PARAM_BOUNDS[name]
+        @test lo <= getfield(p, name) <= hi
+    end
+    x = encode_params(p)
+    @test all(0 .<= x .<= 1)
+    p2 = decode_params(x)
+    @test params_to_vector(p2) ≈ params_to_vector(p)
+    @test params_to_vector(vector_to_params(params_to_vector(p))) == params_to_vector(p)
+end
+
+@testset "genetic operators" begin
+    Random.seed!(3)
+    a, b = rand(25), rand(25)
+    c1, c2 = crossover_intermediate(a, b; pc = 1.0)
+    @test c1 .+ c2 ≈ a .+ b
+    @test all(min.(a, b) .- 1e-12 .<= c1 .<= max.(a, b) .+ 1e-12)
+    d1, d2 = crossover_intermediate(a, b; pc = 0.0)
+    @test d1 == a && d2 == b && d1 !== a
+
+    ph = random_phenotype()
+    @test mutate(ph, 1; mutation_rate = 0.0).chromosome == ph.chromosome
+    m = mutate(ph, 1; mutation_rate = 1.0, mutation_strength = 5.0)
+    @test all(0 .<= m.chromosome .<= 1)
+    @test m.birth_generation == 1 && isempty(m.fitness_history)
+
+    kids = make_children([random_phenotype() for _ in 1:4], 2, 7)
+    @test length(kids) == 7
+    @test all(k -> k.birth_generation == 2, kids)
+end
+
+@testset "selection" begin
+    pop = [random_phenotype() for _ in 1:6]
+    for (i, ph) in enumerate(pop)
+        ph.fitness_history = [10.0 - i, 20.0 - i, 5.0 + i, 5.0 + i, 5.0 + i, 5.0 + i]
+    end
+    # minimum fitness is 10 - i: the last is best
+    elites = select_elites_min(pop, 2)
+    @test elites == [pop[6], pop[5]]
+    @test select_top_min(pop) == (pop[6], 6)
+    # mean of the last 6 values favours the first
+    em, rest = select_elites_mean(pop, 2)
+    @test em == [pop[1], pop[2]]
+    @test length(rest) == 4 && !(pop[1] in rest)
+    @test select_top_mean(pop) == (pop[1], 1)
+    @test all(ph -> ph === pop[6], tournament_select(pop, 5; k = 200))
+    @test select_elites_mean(pop, 0) == (Phenotype[], pop)
+end
+
+@testset "adaptive mutation" begin
+    st = ProgressState(Inf, 0)
+    ph = random_phenotype(); ph.fitness_history = [3.0]
+    @test update_progress!(st, ph) == (true, 3.0)
+    @test update_progress!(st, ph) == (false, 3.0)
+    @test st.stagnation == 1
+    @test mutation_from_stagnation(0) == (0.05, 0.05)
+    r, s = mutation_from_stagnation(1000)
+    @test r ≈ 0.2 && s ≈ 0.08
+end
+
+@testset "fitness" begin
+    meg, model = mktempdir(), mktempdir()
+    for suffix in ("burst_duration", "burst_power", "num_bursts")
+        writedlm(joinpath(meg, "real_data_$suffix.txt"), [1.0 2.0 3.0; 4.0 5.0 6.0], ' ')
+    end
+    writedlm(joinpath(model, "pop_current_burst_duration.txt"), [1.0 2.0 3.0 4.0 5.0 6.0 NaN], ' ')
+    writedlm(joinpath(model, "pop_current_burst_power.txt"), [2.0 3.0 4.0 5.0 6.0 7.0], ' ')
+    writedlm(joinpath(model, "pop_current_num_bursts.txt"), [1.0 2.0 3.0 4.0 5.0 6.0], ' ')
+    # NaN (collapsed trial) is dropped; only power differs, by a shift of 1
+    @test calculate_fitness(meg, model) ≈ 1.0
+    writedlm(joinpath(model, "pop_current_num_bursts.txt"), [NaN NaN], ' ')
+    @test_throws ArgumentError calculate_fitness(meg, model)
+end
+
+@testset "HMM options from config" begin
+    cfg = Dict("hmm" => Dict("new_fs" => 100, "lags" => 7, "n_states" => 4,
+                             "band" => [15, 25], "gamma_thresh" => 0.5))
+    o = hmm_options_from_config(cfg)
+    @test Dict(pairs(o)) == Dict(:new_fs => 100, :lags => 7, :K => 4,
+                                 :gamma_thresh => 0.5, :band => (15, 25))
+    @test hmm_options_from_config(Dict{String,Any}()) == NamedTuple()
+end
+
+@testset "HMM burst statistics" begin
+    rng = MersenneTwister(4)
+    fs = 200
+    X = permutedims(reduce(hcat, [bursty_signal(60 * fs, fs; rng) for _ in 1:3]))
+    s = hmm_burst_stats(X, fs; seed = 1)
+    @test length(s.duration) == 3
+    ok = .!s.collapsed
+    @test any(ok)
+    @test all(s.duration[ok] .> 0) && all(s.num_bursts[ok] .> 0)
+    @test all(s.power[ok] .> 0) && all(s.interval[ok] .> 0)
+
+    dir = mktempdir()
+    run_hmm_on_phenotype(dir, X, fs; seed = 1)
+    for suffix in values(BURST_STAT_SUFFIXES)
+        @test isfile(joinpath(dir, "pop_current_$suffix.txt"))
+    end
+    @test vec(readdlm(joinpath(dir, "pop_current_burst_duration.txt"))) ≈ s.duration nans = true
+
+    # MEG reference: one .mat stored time × regions, one .jld2 regions × time
+    raw = mktempdir()
+    matwrite(joinpath(raw, "a.mat"), Dict("VE" => permutedims(X)))
+    jldsave(joinpath(raw, "b.jld2"); VE = X)
+    matwrite(joinpath(raw, "b.mat"), Dict("VE" => X))      # .jld2 copy is preferred
+    files = meg_files(raw)
+    @test basename.(files) == ["a.mat", "b.jld2"]
+    @test size(load_meg_matrix(files[1]; varname = "VE")) == size(X)
+    out = mktempdir()
+    ref = meg_reference_stats(files, fs; varname = "VE", outdir = out, seed = 1)
+    @test size(ref.duration) == (2, 3)
+    @test ref.duration[1, :] ≈ s.duration nans = true
+    @test size(readdlm(joinpath(out, "real_data_burst_duration.txt"))) == (2, 3)
+    # the model and the MEG side are identical here, so the fitness is 0
+    @test calculate_fitness(out, dir) ≈ 0 atol = 1e-12
+end
+
+if get(ENV, "GA_TEST_FAST", "0") != "1"
+@testset "end-to-end generation" begin
+    Random.seed!(5)
+    saveat = 10.0                       # 100 Hz
+    buffer = 500.0
+    tmax = buffer + 30_000.0            # 30 s per trial
+    tr = collect(buffer + saveat:saveat:tmax)
+    sp = SolverParameters(0.01, (0.0, Int(tmax)), tr, 2, (0.0, Int(tmax)), tr, 2)
+    pop = [random_phenotype() for _ in 1:2]
+    gen_dir = mktempdir()
+    meg = mktempdir()
+    for suffix in ("burst_duration", "burst_power", "num_bursts")
+        writedlm(joinpath(meg, "real_data_$suffix.txt"), rand(2, 5), ' ')
+    end
+    fit = evaluate_generation!(pop, gen_dir, sp, meg, 100)
+    @test length(fit) == 2
+    # the penalty would mean the simulation or the HMM failed
+    @test all(f -> isfinite(f) && 0 < f < PENALTY_FITNESS, fit)
+    @test all(ph -> length(ph.fitness_history) == 1, pop)
+    @test all(i -> isfile(joinpath(gen_dir, "Phenotype$i", "phenotype$i.json")), 1:2)
+end
+end
+
+end
