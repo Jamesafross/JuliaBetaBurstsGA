@@ -264,6 +264,17 @@ end
     l2 = progress_line(3, 8, 140, random_phenotype(), PENALTY_FITNESS, nothing,
                        "HMM failed: boom", 1.2, 5.0, 300.0)
     @test occursin("FAILED (HMM failed: boom)", l2)
+    st = (:duration, :power, :num_bursts)
+    r = progress_row(7, 140, ph, 3.0, (duration = 1.0, power = 1.5, num_bursts = 0.5),
+                     nothing, 1.2, 21.0, 300.0, st)
+    @test occursin("2.5 (2)*", r) && startswith(r, "    7")
+    r2 = progress_row(8, 140, random_phenotype(), PENALTY_FITNESS, nothing, "HMM failed: boom",
+                      1.2, 5.0, 300.0, st)
+    @test occursin("failed   HMM failed: boom", r2)
+    @test length(r2) == length(progress_row(9, 140, ph, 3.0, (duration = 1.0, power = 1.5, num_bursts = 0.5),
+                                            nothing, 1.2, 5.0, 300.0, st))
+    sp = SolverParameters(0.01, (0.0, 3000.0), collect(1010.0:10.0:3000.0), 4)
+    @test occursin("Generation 2/9  ·  5 phenotypes × 4 trials × 2.0 s", progress_header(2, 5, sp, st; ngens = 9))
     d = mktempdir()
     writedlm(joinpath(d, "x_burst_duration.txt"), [1.0 NaN 3.0], ' ')
     s = burst_summary(d, "x")
@@ -378,7 +389,10 @@ if get(ENV, "GA_TEST_FAST", "0") != "1"
     nxt = run_ga!(pop, 1:1, s; io = out)
     printed = String(take!(out))
     print(printed)
-    @test count(l -> startswith(l, "[Gen 1] "), split(printed, '\n')) == 4
+    lines = split(printed, '\n')
+    @test any(l -> startswith(l, "Generation 1/1  ·  4 phenotypes × 2 trials"), lines)
+    @test count(l -> occursin(r"^\s+[1-4]\s{2,}\S", l), lines) >= 4
+    @test count(l -> occursin("[INFO] [Gen 1] ", l), readlines(LOGFILE[])) == 4
     @test occursin("Generation 1 finished", printed)
     @test occursin("MEG", printed)
     summary = read(joinpath(root, "GA_data", "Gen1", "summary.txt"), String)

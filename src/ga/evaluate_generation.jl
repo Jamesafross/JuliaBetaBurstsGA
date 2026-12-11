@@ -22,7 +22,7 @@ function evaluate_phenotype(ph::Phenotype, ph_dir::AbstractString, sp::SolverPar
         pop_current = monte_carlo_loop(ph, sp.dt, sp.time_range, sp.time_span, sp.num_trials; seed)
         if !all(isfinite, pop_current)
             nbad = count(r -> !all(isfinite, r), eachrow(pop_current))
-            return PENALTY_FITNESS, nothing, "simulation blew up in $nbad of $(size(pop_current, 1)) trials"
+            return PENALTY_FITNESS, nothing, "simulation blew up ($nbad/$(size(pop_current, 1)) trials)"
         end
         SAVE_TIMESERIES && save_pop_current_jld2(ph_dir, pop_current)
         stage = "HMM"
@@ -33,7 +33,9 @@ function evaluate_phenotype(ph::Phenotype, ph_dir::AbstractString, sp::SolverPar
     catch e
         log_info("$(ph_dir): $stage FAILED: $(sprint(showerror, e))")
         log_info("stacktrace: $(sprint(Base.show_backtrace, catch_backtrace()))")
-        return PENALTY_FITNESS, nothing, "$stage failed: $(first(sprint(showerror, e), 120))"
+        msg = stage == "fitness" && e isa ArgumentError && occursin("no finite values", e.msg) ?
+              "no bursts found in any trial" : "$stage failed: $(first(sprint(showerror, e), 120))"
+        return PENALTY_FITNESS, nothing, msg
     end
 end
 
@@ -43,7 +45,8 @@ end
 
 Evaluate every phenotype in turn (simulation, HMM burst statistics,
 fitness), append the fitness to its history, save `phenotype<i>.json`, and
-print a progress line for each (see `progress_line`). Failed phenotypes get
+print an aligned row for each to `io` (`progress_row`; the log gets the
+longer `progress_line`). Failed phenotypes get
 `PENALTY_FITNESS`.
 """
 function evaluate_generation!(
@@ -54,10 +57,13 @@ function evaluate_generation!(
     sampling_rate;
     seed = nothing,
     gen::Integer = 0,
+    ngens = nothing,
     io::IO = stdout,
 )::Vector{Float64}
     mkpath(gen_dir)
     n = length(population)
+    stats = fitness_options_stats()
+    println(io, progress_header(gen, n, solver_parameters, stats; ngens)); flush(io)
     fitnesses = fill(PENALTY_FITNESS, n)
     t0 = time()
     for (i, ph) in enumerate(population)
@@ -73,9 +79,9 @@ function evaluate_generation!(
             log_info("Phenotype$(i): JSON save FAILED: $(e)")
         end
         best = minimum(fitnesses[1:i])
-        line = progress_line(gen, i, n, ph, f, terms, err, best, time() - t1, time() - t0)
-        println(io, line); flush(io)
-        log_info(line)
+        dt, el = time() - t1, time() - t0
+        println(io, progress_row(i, n, ph, f, terms, err, best, dt, el, stats)); flush(io)
+        log_info(progress_line(gen, i, n, ph, f, terms, err, best, dt, el))
     end
     return fitnesses
 end

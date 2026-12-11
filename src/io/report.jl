@@ -33,6 +33,50 @@ function progress_line(gen, i, n, ph, fitness, terms, err, best, dt, elapsed)
     return s
 end
 
+const ROW_STATS_W = 7
+
+"""Column header printed at the start of each generation."""
+function progress_header(gen, n, sp::SolverParameters, stats; ngens = nothing)
+    g = ngens === nothing ? "$gen" : "$gen/$ngens"
+    dur = round(length(sp.time_range) * (sp.time_range[2] - sp.time_range[1]) / 1000; digits = 1)
+    head = "Generation $g  ·  $n phenotypes × $(sp.num_trials) trials × $(fmt(dur)) s"
+    cols = lpad("#", 5) * lpad("fitness", 10) * join(lpad.(short_stat.(stats), ROW_STATS_W)) *
+           "   " * rpad("mean (n)", 12) * lpad("best", 8) * lpad("time", 8) * lpad("ETA", 9)
+    return "\n" * head * "\n" * cols
+end
+
+"""
+One aligned row per evaluated phenotype for the terminal: fitness and its
+terms, the mean over all evaluations for survivors (`*` marks elites), the
+best fitness so far this generation, time taken and ETA.
+"""
+function progress_row(i, n, ph, fitness, terms, err, best, dt, elapsed, stats)
+    eta = fmt_duration(elapsed / i * (n - i))
+    if err !== nothing
+        w = length(stats) * ROW_STATS_W + 3 + 12
+        msg = length(err) > w - 2 ? first(err, w - 3) * "…" : err
+        return lpad(i, 5) * lpad("failed", 10) * "   " * rpad(msg, w - 3) *
+               lpad(fmt(best), 8) * lpad(fmt_duration(dt), 8) * lpad(eta, 9)
+    end
+    t = terms === nothing ? fill("-", length(stats)) : [fmt(get(terms, k, NaN)) for k in stats]
+    m = length(ph.fitness_history) > 1 ?
+        "$(fmt(mean_fitness(ph))) ($(length(ph.fitness_history)))$(ph.elite ? "*" : "")" : ""
+    return lpad(i, 5) * lpad(fmt(fitness), 10) * join(lpad.(t, ROW_STATS_W)) * "   " *
+           rpad(m, 12) * lpad(fmt(best), 8) * lpad(fmt_duration(dt), 8) * lpad(eta, 9)
+end
+
+"""Short description of a run, printed once at the start."""
+function run_header(s, generations)
+    sp = s.solver_parameters
+    dur = round(length(sp.time_range) * (sp.time_range[2] - sp.time_range[1]) / 1000; digits = 1)
+    return """
+    JuliaBetaBurstsGA  ·  generations $(first(generations))-$(last(generations))  ·  population $(s.pop_size)  ·  $(Threads.nthreads()) threads
+    trials $(sp.num_trials) × $(fmt(dur)) s at $(s.sampling_rate) Hz  ·  seed $(s.seed)  ·  fitness $(fmt_fitness_options())
+    output $(s.ga_data_dir)  ·  details in ga_log.txt"""
+end
+
+fmt_fitness_options() = "$(join(fitness_options_stats(), ", ")) scaled by $(get(fitness_options, :scale, :meg_std))"
+
 short_stat(k::Symbol) = get((duration = "dur", power = "pow", num_bursts = "rate", interval = "int"), k, string(k))
 
 """
@@ -111,7 +155,9 @@ function generation_report(gen::Integer, gen_dir::AbstractString, population::Ve
 
     println(io, "\nParameters of the best phenotype (#$(top[1])):")
     p = population[top[1]].params
-    println(io, join(("$k=$(round(getfield(p, k); sigdigits = 4))" for k in GA_PARAM_ORDER), "  "))
+    for chunk in Iterators.partition(GA_PARAM_ORDER, 7)
+        println(io, "  ", join((rpad("$k=$(round(getfield(p, k); sigdigits = 4))", 14) for k in chunk)))
+    end
     println(io, "="^78)
     return String(take!(io))
 end

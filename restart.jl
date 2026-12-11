@@ -7,6 +7,7 @@ include("init.jl")
 
 isempty(ARGS) && error("usage: julia --project=. -t auto restart.jl RESTART_GEN")
 restart_gen = parse(Int, ARGS[1])
+log_info("Config: $cfg")
 
 population = make_population_from_data(joinpath(ga_data_dir, "Gen$(restart_gen - 1)"),
                                        ga_settings.pop_size)

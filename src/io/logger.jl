@@ -1,3 +1,5 @@
+using Logging
+
 const LOGFILE = Ref{Union{Nothing,String}}(nothing)
 const LOGLOCK = ReentrantLock()
 
@@ -6,6 +8,9 @@ function logger_init(project_root::AbstractString; filename = "ga_log.txt")
     logfile = normpath(joinpath(project_root, filename))
     isfile(logfile) && mv(logfile, logfile * ".old"; force = true)
     LOGFILE[] = logfile
+    # Send Julia's own @info/@warn messages (from packages too) to the log
+    # file rather than the terminal, so the terminal shows only the GA output.
+    global_logger(SimpleLogger(open(logfile, "a"), Logging.Info))
     return logfile
 end
 

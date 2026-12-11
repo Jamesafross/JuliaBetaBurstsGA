@@ -61,6 +61,7 @@ from the draws. Elites are re-evaluated on the next generation's draws.
 """
 function run_ga!(population::Vector{Phenotype}, generations, s;
                  progress_state::ProgressState = ProgressState(Inf, 0), io::IO = stdout)
+    println(io, run_header(s, generations)); flush(io)
     for gen in generations
         log_info("Starting generation $gen")
         gen_dir = joinpath(s.ga_data_dir, "Gen$(gen)")
@@ -68,7 +69,8 @@ function run_ga!(population::Vector{Phenotype}, generations, s;
         t0 = time()
 
         fitnesses = evaluate_generation!(population, gen_dir, s.solver_parameters, s.meg_data_dir,
-                                         s.sampling_rate; seed = generation_seed(s.seed, gen), gen, io)
+                                         s.sampling_rate; seed = generation_seed(s.seed, gen), gen,
+                                         ngens = last(generations), io)
         elapsed = time() - t0
 
         top_min,  idx_min  = select_top_best(population)
