@@ -255,6 +255,22 @@ end
     @test generation_seed(1, 3) == generation_seed(1, 3) != generation_seed(1, 4)
 end
 
+@testset "progress line" begin
+    ph = random_phenotype(); ph.fitness_history = [2.0, 3.0]; ph.elite = true
+    l = progress_line(3, 7, 140, ph, 3.0, (duration = 1.0, power = 1.5, num_bursts = 0.5),
+                      nothing, 1.2, 21.0, 300.0)
+    @test startswith(l, "[Gen 3] 7/140 Phenotype7  fitness 3.0 = dur 1.0 + pow 1.5 + rate 0.5")
+    @test occursin("(elite, mean 2.5 over 2)", l) && occursin("ETA", l)
+    l2 = progress_line(3, 8, 140, random_phenotype(), PENALTY_FITNESS, nothing,
+                       "HMM failed: boom", 1.2, 5.0, 300.0)
+    @test occursin("FAILED (HMM failed: boom)", l2)
+    d = mktempdir()
+    writedlm(joinpath(d, "x_burst_duration.txt"), [1.0 NaN 3.0], ' ')
+    s = burst_summary(d, "x")
+    @test s.duration == 2.0 && isnan(s.power) && s.finite ≈ 2 / 3
+    @test fmt(PENALTY_FITNESS) == "penalty" && fmt(1.23456) == "1.23"
+end
+
 @testset "fitness" begin
     meg, model = mktempdir(), mktempdir()
     for suffix in ("burst_duration", "burst_power", "num_bursts")
@@ -358,7 +374,17 @@ if get(ENV, "GA_TEST_FAST", "0") != "1"
          sampling_rate = 100, project_root = root, seed = 1,
          ga_data_dir = joinpath(root, "GA_data"), meg_data_dir = meg)
     pop = [random_phenotype() for _ in 1:4]
-    nxt = run_ga!(pop, 1:1, s)
+    out = IOBuffer()
+    nxt = run_ga!(pop, 1:1, s; io = out)
+    printed = String(take!(out))
+    print(printed)
+    @test count(l -> startswith(l, "[Gen 1] "), split(printed, '\n')) == 4
+    @test occursin("Generation 1 finished", printed)
+    @test occursin("MEG", printed)
+    summary = read(joinpath(root, "GA_data", "Gen1", "summary.txt"), String)
+    @test occursin("Top 4 by mean fitness", summary)
+    csv = readlines(joinpath(root, "GA_data", "progress.csv"))
+    @test length(csv) == 2 && startswith(csv[1], "generation,best_mean_fitness")
     fit = [only(ph.fitness_history) for ph in pop]
     # a random phenotype can blow up (penalty), but most should be scored
     @test all(f -> 0 < f <= PENALTY_FITNESS, fit)

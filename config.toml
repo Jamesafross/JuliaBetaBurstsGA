@@ -50,3 +50,4 @@ weights = [1.0, 1.0, 1.0]
 
 [output]
 save_timeseries = false   # keep each phenotype's simulations as pop_current.jld2
+n_top = 5                 # phenotypes compared with the MEG data in each generation's summary

@@ -40,6 +40,7 @@ function ga_settings_from_config(cfg::AbstractDict; project_root::AbstractString
         n_children        = g["n_children"],
         n_elite_offspring = g["n_elite_offspring"],
         seed              = get(g, "seed", 1),
+        n_top             = get(get(cfg, "output", Dict()), "n_top", 5),
         solver_parameters = solver_parameters_from_config(cfg),
         sampling_rate     = cfg["solver"]["sampling_rate"],
         project_root      = project_root,

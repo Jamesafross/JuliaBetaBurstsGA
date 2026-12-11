@@ -1,145 +1,81 @@
-
-function run_monte_carlo(ph::Phenotype, dt, time_range, time_span, num_trials; seed = nothing)
-    return monte_carlo_loop(ph, dt, time_range, time_span, num_trials; seed)
-end
-
-
 function save_pop_current_jld2(ph_dir::AbstractString, pop_current)
     mkpath(ph_dir)
     path = joinpath(ph_dir, "pop_current.jld2")
-    log_info("Saving pop_current.jld2 -> $path")
     @save path pop_current
     return path
 end
 
+"""
+    evaluate_phenotype(ph, ph_dir, solver_parameters, meg_data_dir, sampling_rate; seed)
+        -> (fitness, terms, error)
 
-function compute_fitness(ph_dir::AbstractString, meg_data_dir::AbstractString)::Float64
-    log_info("Computing fitness in $ph_dir")
-    return calculate_fitness(meg_data_dir, ph_dir; fitness_options...)
+Simulate one phenotype's trials, run the HMM burst pipeline on them (writing
+`pop_current_burst_*.txt` to `ph_dir`) and score them against the MEG
+statistics. On any failure returns `PENALTY_FITNESS`, `nothing` and a short
+description of what failed.
+"""
+function evaluate_phenotype(ph::Phenotype, ph_dir::AbstractString, sp::SolverParameters,
+                            meg_data_dir::AbstractString, sampling_rate; seed = nothing)
+    mkpath(ph_dir)
+    stage = "simulation"
+    try
+        pop_current = monte_carlo_loop(ph, sp.dt, sp.time_range, sp.time_span, sp.num_trials; seed)
+        if !all(isfinite, pop_current)
+            nbad = count(r -> !all(isfinite, r), eachrow(pop_current))
+            return PENALTY_FITNESS, nothing, "simulation blew up in $nbad of $(size(pop_current, 1)) trials"
+        end
+        SAVE_TIMESERIES && save_pop_current_jld2(ph_dir, pop_current)
+        stage = "HMM"
+        run_hmm_on_phenotype(ph_dir, pop_current, sampling_rate; hmm_options...)
+        stage = "fitness"
+        terms = fitness_terms(meg_data_dir, ph_dir; fitness_options...)
+        return sum(terms), terms, nothing
+    catch e
+        log_info("$(ph_dir): $stage FAILED: $(sprint(showerror, e))")
+        log_info("stacktrace: $(sprint(Base.show_backtrace, catch_backtrace()))")
+        return PENALTY_FITNESS, nothing, "$stage failed: $(first(sprint(showerror, e), 120))"
+    end
 end
 
-
 """
-    simulate_generation!(population, gen_dir, solver_parameters, sampling_rate) -> Vector{Bool}
+    evaluate_generation!(population, gen_dir, solver_parameters, meg_data_dir,
+                         sampling_rate; seed, gen) -> Vector{Float64}
 
-For each phenotype: run the Monte Carlo simulations, then the HMM burst
-pipeline (HMMMAR.jl) on them, writing `pop_current_burst_*.txt` to its
-folder. Returns which phenotypes succeeded. The time series are kept only
-when `SAVE_TIMESERIES` is set (config `[output] save_timeseries`).
+Evaluate every phenotype in turn (simulation, HMM burst statistics,
+fitness), append the fitness to its history, save `phenotype<i>.json`, and
+print a progress line for each (see `progress_line`). Failed phenotypes get
+`PENALTY_FITNESS`.
 """
-function simulate_generation!(
+function evaluate_generation!(
     population::Vector{Phenotype},
     gen_dir::AbstractString,
     solver_parameters::SolverParameters,
+    meg_data_dir::AbstractString,
     sampling_rate;
     seed = nothing,
-)::Vector{Bool}
-
+    gen::Integer = 0,
+    io::IO = stdout,
+)::Vector{Float64}
     mkpath(gen_dir)
-    ok = fill(false, length(population))
-
+    n = length(population)
+    fitnesses = fill(PENALTY_FITNESS, n)
+    t0 = time()
     for (i, ph) in enumerate(population)
         ph_dir = joinpath(gen_dir, "Phenotype$(i)")
-        mkpath(ph_dir)
-
-        sp = solver_parameters
-        pop_current = nothing
+        t1 = time()
+        f, terms, err = evaluate_phenotype(ph, ph_dir, solver_parameters, meg_data_dir,
+                                           sampling_rate; seed)
+        fitnesses[i] = f
+        push!(ph.fitness_history, f)
         try
-            log_info("Phenotype$(i): Monte Carlo (elite=$(ph.elite))")
-            pop_current = run_monte_carlo(ph, sp.dt, sp.time_range, sp.time_span, sp.num_trials; seed)
-        catch e
-            log_info("Phenotype$(i): Monte Carlo FAILED: $(e)")
-            log_info("MC stacktrace: $(catch_backtrace())")
-            continue
-        end
-
-        if SAVE_TIMESERIES
-            try
-                save_pop_current_jld2(ph_dir, pop_current)
-            catch e
-                log_info("Phenotype$(i): saving time series FAILED: $(e)")
-            end
-        end
-
-        try
-            log_info("Phenotype$(i): HMM burst statistics")
-            run_hmm_on_phenotype(ph_dir, pop_current, sampling_rate; hmm_options...)
-            ok[i] = true
-        catch e
-            log_info("Phenotype$(i): HMM FAILED: $(sprint(showerror, e))")
-            log_info("HMM stacktrace: $(catch_backtrace())")
-        end
-    end
-
-    return ok
-end
-
-
-function score_generation!(
-    population::Vector{Phenotype},
-    meg_data_dir::AbstractString,
-    gen_dir::AbstractString,
-    ok::Vector{Bool},
-)::Vector{Float64}
-
-    fitnesses = fill(PENALTY_FITNESS, length(ok))
-
-   for i in eachindex(ok)
-    phenotype     = population[i]
-    phenotype_dir = joinpath(gen_dir, "Phenotype$(i)")
-    json_path     = joinpath(phenotype_dir, "phenotype$(i).json")
-
-    # if this phenotype was skipped earlier => penalty, record, save, continue
-    if !ok[i]
-        fitnesses[i] = PENALTY_FITNESS
-        push!(phenotype.fitness_history, fitnesses[i])
-
-        try
-            save_phenotype_json(phenotype, json_path)
+            save_phenotype_json(ph, joinpath(ph_dir, "phenotype$(i).json"))
         catch e
             log_info("Phenotype$(i): JSON save FAILED: $(e)")
-            log_info("JSON stacktrace: $(catch_backtrace())")
         end
-
-        continue
+        best = minimum(fitnesses[1:i])
+        line = progress_line(gen, i, n, ph, f, terms, err, best, time() - t1, time() - t0)
+        println(io, line); flush(io)
+        log_info(line)
     end
-
-    # otherwise compute fitness (or penalty on failure)
-    try
-        fitnesses[i] = compute_fitness(phenotype_dir, meg_data_dir)
-    catch e
-        log_info("Phenotype$(i): Fitness FAILED: $(e)")
-        log_info("Fitness stacktrace: $(catch_backtrace())")
-        fitnesses[i] = PENALTY_FITNESS
-    end
-
-    # record result and save phenotype JSON
-    push!(phenotype.fitness_history, fitnesses[i])
-
-    try
-        save_phenotype_json(phenotype, json_path)
-    catch e
-        log_info("Phenotype$(i): JSON save FAILED: $(e)")
-        log_info("JSON stacktrace: $(catch_backtrace())")
-    end
-end
-
     return fitnesses
-end
-
-function evaluate_generation!(
-    population::Vector{Phenotype},
-    gen_dir::AbstractString,solver_parameters::SolverParameters,
-    meg_data_dir::AbstractString,
-    sampling_rate;
-    seed = nothing,
-)::Vector{Float64}
-
-    # 1) Monte Carlo + HMM burst statistics, per phenotype
-    ok = simulate_generation!(population, gen_dir, solver_parameters, sampling_rate; seed)
-
-    any(ok) || log_info("No phenotype produced burst statistics; penalising all.")
-
-    # 3) Fitness: compute only for ok phenotypes, skipped ones keep penalty
-    return score_generation!(population, meg_data_dir, gen_dir, ok)
 end

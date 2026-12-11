@@ -49,21 +49,27 @@ Evaluate and evolve `population` for each generation in `generations`
 `GA_data/Gen<g>/` and appending to `gen_info.json`. Returns the population
 built after the last generation.
 
+Tracking: a progress line is printed (and logged) after each phenotype; at
+the end of each generation a report of the top `s.n_top` phenotypes against
+the MEG statistics is printed and saved as `Gen<g>/summary.txt`, and a row
+is appended to `GA_data/progress.csv`.
+
 Common random numbers: every phenotype in a generation is simulated with the
 same noise (trial `j` of generation `g` is seeded from `(s.seed, g, j)`), so
 differences in fitness within a generation come from the parameters, not
 from the draws. Elites are re-evaluated on the next generation's draws.
 """
 function run_ga!(population::Vector{Phenotype}, generations, s;
-                 progress_state::ProgressState = ProgressState(Inf, 0))
+                 progress_state::ProgressState = ProgressState(Inf, 0), io::IO = stdout)
     for gen in generations
         log_info("Starting generation $gen")
         gen_dir = joinpath(s.ga_data_dir, "Gen$(gen)")
         mkpath(gen_dir)
+        t0 = time()
 
-        evaluate_generation!(population, gen_dir, s.solver_parameters, s.meg_data_dir,
-                             s.sampling_rate; seed = generation_seed(s.seed, gen))
-        log_info("Finished simulations (generation $gen)")
+        fitnesses = evaluate_generation!(population, gen_dir, s.solver_parameters, s.meg_data_dir,
+                                         s.sampling_rate; seed = generation_seed(s.seed, gen), gen, io)
+        elapsed = time() - t0
 
         top_min,  idx_min  = select_top_best(population)
         top_mean, idx_mean = select_top_mean(population; min_history_len = 5)
@@ -73,6 +79,25 @@ function run_ga!(population::Vector{Phenotype}, generations, s;
         save_gen_summary(gen, s.project_root, top_min, idx_min, top_mean, idx_mean,
                          progress_state.stagnation, mutation_strength, mutation_rate)
         save_generation_info(gen, gen_dir, top_min, idx_min, top_mean, idx_mean)
+
+        report = generation_report(gen, gen_dir, population, fitnesses, s.meg_data_dir;
+                                   n_top = get(s, :n_top, 5), elapsed)
+        print(io, report); flush(io)
+        write(joinpath(gen_dir, "summary.txt"), report)
+        log_info("\n" * report)
+        ok = fitnesses .< PENALTY_FITNESS
+        append_progress_csv(joinpath(s.ga_data_dir, "progress.csv"), (
+            generation = gen,
+            best_mean_fitness = mean_fitness(top_min),
+            best_this_gen = any(ok) ? minimum(fitnesses[ok]) : NaN,
+            median_this_gen = any(ok) ? median(fitnesses[ok]) : NaN,
+            n_failed = count(!, ok),
+            best_phenotype = idx_min,
+            stagnation = progress_state.stagnation,
+            mutation_rate = mutation_rate,
+            mutation_strength = mutation_strength,
+            minutes = round(elapsed / 60; digits = 2),
+        ))
 
         population = next_generation(population, gen, s; mutation_rate, mutation_strength)
     end

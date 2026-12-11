@@ -19,8 +19,8 @@ needs access to it.
     julia --project=. -t auto scripts/make_meg_reference.jl  # recompute meg_data/real_data_*.txt
     julia --project=. -t auto test/runtests.jl               # tests
 
-Other scripts in `scripts/`: `convert_meg_to_jld2.jl`, `fitness_of_phenotype.jl GEN PH`,
-`threshold_test_data.jl`.
+Other scripts in `scripts/`: `generation_report.jl GEN`, `convert_meg_to_jld2.jl`,
+`fitness_of_phenotype.jl GEN PH`, `threshold_test_data.jl`.
 
 ## How HMMMAR.jl is used
 
@@ -57,6 +57,19 @@ To use a newer HMMMAR after it changes: `julia --project=. -e 'using Pkg; Pkg.up
     test/runtests.jl
     meg_data/              MEG reference statistics (raw_data/ is not tracked)
     GA_data/               GA output (not tracked)
+
+## Tracking a run
+
+- While a generation runs, one line per phenotype is printed (and logged to
+  `ga_log.txt`): its fitness split into terms, its mean over earlier
+  evaluations if it is a survivor, the best so far, time taken and an ETA.
+- When a generation ends, a report is printed and saved as
+  `GA_data/Gen<g>/summary.txt`: the fitness spread, the top `n_top`
+  phenotypes by mean fitness with their fitness terms, their median burst
+  statistics next to the MEG medians, and the best phenotype's parameters.
+  `scripts/generation_report.jl GEN [N]` prints it again for any generation.
+- `GA_data/progress.csv` gets one row per generation (best and median
+  fitness, failures, stagnation, mutation, minutes) for plotting.
 
 Each generation writes `GA_data/Gen<g>/Phenotype<i>/` with
 `pop_current_burst_{duration,power,num_bursts,interval}.txt` (one value per
