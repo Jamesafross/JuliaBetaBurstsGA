@@ -44,38 +44,38 @@ const PARAM_BOUNDS = Dict{Symbol,Tuple{Float64,Float64}}(
     :σE    => (0.0001, 0.1),
     :σI    => (0.0001, 0.1),
 
-    # synaptic time constants
-    :τxE   => (1.0, 30.0),
-    :τxI   => (1.0, 40.0),
+   
+    :τxE   => (10.0, 60.0),
+    :τxI   => (10.0, 60.0),
 
-    # coupling strengths (example ranges)
+   
     :κSEE  => (0.0, 20.0),
     :κSIE  => (0.0, 20.0),
     :κSEI  => (0.0, 20.0),
     :κSII  => (0.0, 20.0),
 
     # α parameters
-    :αEE   => (0.0, 5.0),
-    :αIE   => (0.0, 5.0),
-    :αEI   => (0.0, 5.0),
-    :αII   => (0.0, 5.0),
+    :αEE   => (0.01, 1.0),
+    :αIE   => (0.01, 1.0),
+    :αEI   => (0.01, 1.0),
+    :αII   => (0.01, 1.0),
 
     # voltage coupling gains
-    :κVEE  => (0.0, 0.5),
-    :κVEI  => (0.0, 0.5),
-    :κVII  => (0.0, 0.5),
+    :κVEE  => (0.0, 0.4),
+    :κVEI  => (0.0, 0.4),
+    :κVII  => (0.0, 0.8),
 
-    # synaptic reversal potentials (example: mV)
-    :VsynEE => (0.0, 10.0),
-    :VsynIE => (-15.0, 0.0),
-    :VsynEI => (0.0, 10.0),
-    :VsynII => (-15.0, 00.0),
+    
+    :VsynEE => (0.0, 20.0),
+    :VsynIE => (0.0, 20.0),
+    :VsynEI => (-20, 0.0),
+    :VsynII => (-20.0, 00.0),
 
-    # background / width / time constants
-    :ΔE    => (0.05, 1.0),
-    :ΔI    => (0.05, 1.0),
-    :η_0E  => (0.0, 5.0),
-    :η_0I  => (0.0, 5.0),
+   
+    :ΔE    => (0.02, 1.0),
+    :ΔI    => (0.02, 1.0),
+    :η_0E  => (-5.0, 10.0),
+    :η_0I  => (-5.0, 10.0),
     :τE    => (5.0, 20.0),
     :τI    => (5.0, 20.0),
 )
@@ -88,6 +88,22 @@ mutable struct Phenotype
     chromosome::Vector{Float64}
     fitness_history::Vector{Float64}  
     generations::Int   
-    birth_generation::Int               
+    birth_generation::Int      
+    elite::Bool         
 end
 
+
+struct SolverParameters
+    dt::Float64
+    time_span::Tuple{Float64, Int}
+    time_range::AbstractVector{Float64}
+    num_trials::Int
+    elite_time_span::Tuple{Float64, Int}
+    elite_time_range::AbstractVector{Float64}
+    elite_num_trials::Int
+end
+
+mutable struct ProgressState
+    best_so_far::Float64
+    stagnation::Int
+end
