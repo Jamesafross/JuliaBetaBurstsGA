@@ -17,6 +17,7 @@ const cfg = load_config()
 # HMM burst pipeline settings ([hmm]) and output options ([output])
 const hmm_options     = hmm_options_from_config(cfg)
 const SAVE_TIMESERIES = get(get(cfg, "output", Dict()), "save_timeseries", false)
+const fitness_options = fitness_options_from_config(cfg)
 
 const ga_settings = ga_settings_from_config(cfg; project_root)
 const sampling_rate = ga_settings.sampling_rate
