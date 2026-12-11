@@ -1,12 +1,12 @@
 # Recompute the MEG reference burst statistics (meg_data/real_data_*.txt)
 # with the HMMMAR.jl pipeline the GA uses for the model.
 #
-#   julia --project=. -t auto make_meg_reference.jl
+#   julia --project=. -t auto scripts/make_meg_reference.jl
 #
 # Reads every .jld2/.mat file in meg_data/raw_data (regions × time). The
 # sampling rate and variable name come from the [meg] section of config.toml.
 
-include("init.jl")
+include(joinpath(@__DIR__, "..", "init.jl"))
 
 meg_cfg = get(cfg, "meg", Dict{String,Any}())
 meg_fs  = meg_cfg["sampling_rate"]

@@ -1,0 +1,65 @@
+# JuliaBetaBurstsGA
+
+A genetic algorithm that fits a stochastic neural mass model to the
+beta-burst statistics of MEG data. The model and the MEG data both get their
+burst statistics from the same time-delay embedded HMM pipeline in
+[HMMMAR.jl](https://github.com/jamesafross/julia_hmmmar). No MATLAB is needed.
+
+## Setup
+
+Julia 1.11 or later. HMMMAR is a private repository, so git on this machine
+needs access to it.
+
+    julia --project=. -e 'using Pkg; Pkg.instantiate()'
+
+## Run
+
+    julia --project=. -t auto main.jl                        # GA from a random population
+    julia --project=. -t auto restart.jl GEN                 # restart from GA_data/Gen<GEN-1>
+    julia --project=. -t auto scripts/make_meg_reference.jl  # recompute meg_data/real_data_*.txt
+    julia --project=. -t auto test/runtests.jl               # tests
+
+Other scripts in `scripts/`: `convert_meg_to_jld2.jl`, `fitness_of_phenotype.jl GEN PH`,
+`threshold_test_data.jl`.
+
+## How HMMMAR.jl is used
+
+- `Project.toml` lists `HMMMAR` with a git source (`[sources]`), so
+  `Pkg.instantiate()` installs it from GitHub at the `main` branch.
+  To work on both at once, use a local checkout instead:
+  `julia --project=. -e 'using Pkg; Pkg.develop(path="../julia_hmmmar")'`.
+- `src/bursts/hmm_bursts.jl` imports `HMMMAR.hmm_burst_detect_and_stats` and
+  wraps it as `hmm_burst_stats(data, fs)` (rows × time → per-row burst
+  duration, power, rate and interval). Settings come from `[hmm]` in
+  config.toml.
+- GA: `src/ga/evaluate_generation.jl` simulates each phenotype's trials and
+  calls `run_hmm_on_phenotype`, which runs `hmm_burst_stats` on the trials
+  (one HMM per trial, threaded) and writes `pop_current_burst_*.txt`.
+- MEG: `scripts/make_meg_reference.jl` runs the same `hmm_burst_stats` on
+  each MEG file (one HMM per region) and writes `meg_data/real_data_*.txt`.
+- `src/ga/fitness.jl` compares the two with Wasserstein distances.
+
+To use a newer HMMMAR after it changes: `julia --project=. -e 'using Pkg; Pkg.update("HMMMAR")'`.
+
+## Layout
+
+    main.jl, restart.jl    entry points
+    init.jl                loads the code, config.toml and the log
+    config.toml            all settings: [ga] [solver] [hmm] [meg] [fitness] [output]
+    src/
+      load_code.jl         includes everything below (used by init.jl and the tests)
+      structures.jl        MassModelParameters, Phenotype, SolverParameters
+      model/               neural mass model, Euler-Maruyama, parameter bounds
+      ga/                  run_ga!, evaluation, fitness, selection, operators
+      bursts/              HMM burst statistics, MEG reference, threshold method
+      io/                  config, logging, JSON output, restart, .mat conversion
+    scripts/               one-off tools
+    test/runtests.jl
+    meg_data/              MEG reference statistics (raw_data/ is not tracked)
+    GA_data/               GA output (not tracked)
+
+Each generation writes `GA_data/Gen<g>/Phenotype<i>/` with
+`pop_current_burst_{duration,power,num_bursts,interval}.txt` (one value per
+simulated trial) and `phenotype<i>.json`.
+
+Contact: jamesafross@hotmail.co.uk
