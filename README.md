@@ -22,6 +22,20 @@ needs access to it.
 Other scripts in `scripts/`: `generation_report.jl GEN`, `convert_meg_to_jld2.jl`,
 `fitness_of_phenotype.jl GEN PH`, `threshold_test_data.jl`.
 
+## Config
+
+All settings are in `config.toml`. It is checked when a run starts: an
+unknown section or key (a typo), a missing required key, a wrong type or an
+out-of-range value stops the run with a list of every problem. Optional keys
+get their defaults (see `CONFIG_SCHEMA` in `src/io/load_config.jl`).
+
+Any setting can be overridden on the command line without editing the file:
+
+    julia --project=. -t auto main.jl --ga.population_size=200 --solver.trial_duration_ms=80000
+
+Each run saves the config it actually used (overrides and defaults included)
+to `GA_data/config_<timestamp>.toml` and `GA_data/config_latest.toml`.
+
 ## How HMMMAR.jl is used
 
 - `Project.toml` lists `HMMMAR` with a git source (`[sources]`), so

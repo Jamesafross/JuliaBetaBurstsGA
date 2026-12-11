@@ -5,9 +5,10 @@
 
 include("init.jl")
 
-isempty(ARGS) && error("usage: julia --project=. -t auto restart.jl RESTART_GEN")
-restart_gen = parse(Int, ARGS[1])
-log_info("Config: $cfg")
+args = script_args()
+isempty(args) && error("usage: julia --project=. -t auto restart.jl RESTART_GEN [--section.key=value ...]")
+restart_gen = parse(Int, args[1])
+log_info("Config saved to " * save_config_used(cfg, ga_data_dir))
 
 population = make_population_from_data(joinpath(ga_data_dir, "Gen$(restart_gen - 1)"),
                                        ga_settings.pop_size)

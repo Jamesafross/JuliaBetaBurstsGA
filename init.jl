@@ -16,7 +16,9 @@ Threads.nthreads() > 1 && BLAS.set_num_threads(1)
 
 include(joinpath(project_root, "src", "load_code.jl"))
 
-const cfg = load_config()
+# config.toml, checked (see src/io/load_config.jl), with any
+# --section.key=value overrides from the command line applied
+const cfg = load_config(; args = ARGS)
 
 # HMM burst pipeline settings ([hmm]) and output options ([output])
 const hmm_options     = hmm_options_from_config(cfg)

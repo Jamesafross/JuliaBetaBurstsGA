@@ -11,10 +11,9 @@
 
 include(joinpath(@__DIR__, "..", "init.jl"))
 
-meg_cfg = get(cfg, "meg", Dict{String,Any}())
-meg_fs  = meg_cfg["sampling_rate"]
-varname = get(meg_cfg, "variable", nothing)
-raw_dir = abspath(get(ARGS, 1, joinpath(meg_data_dir, "raw_data")))
+meg_fs  = cfg["meg"]["sampling_rate"]
+varname = isempty(cfg["meg"]["variable"]) ? nothing : cfg["meg"]["variable"]
+raw_dir = abspath(get(script_args(), 1, joinpath(meg_data_dir, "raw_data")))
 
 files = meg_files(raw_dir)
 isempty(files) && error("no .jld2 or .mat files in $raw_dir")

@@ -6,7 +6,7 @@
 # neural mass model and the HMM, a minute or two).
 
 using Test
-using LinearAlgebra, StaticArrays, Random, Parameters, Dates, MAT, DelimitedFiles, JSON3,
+using TOML, LinearAlgebra, StaticArrays, Random, Parameters, Dates, MAT, DelimitedFiles, JSON3,
       ProgressMeter, Statistics, DSP, StatsBase, JLD2
 
 const PENALTY_FITNESS = 1e9
@@ -182,8 +182,43 @@ end
     @test first(sp.time_range) > cfg["solver"]["buffer_period"]
     @test sp.num_trials == cfg["ga"]["num_trials"]
     @test s.seed == cfg["ga"]["seed"]
-    bad = deepcopy(cfg); bad["ga"]["n_children"] = 10_000
-    @test_throws AssertionError ga_settings_from_config(bad; project_root = "/x")
+    bad = TOML.parsefile(joinpath(@__DIR__, "..", "config.toml")); bad["ga"]["n_children"] = 10_000
+    @test_throws ConfigError check_config(bad)
+end
+
+@testset "config checking" begin
+    path = joinpath(@__DIR__, "..", "config.toml")
+    raw = TOML.parsefile(path)
+    c = check_config(deepcopy(raw))
+    @test c["hmm"]["lags"] == 11 && c["output"]["plots"] isa Bool
+    @test c["fitness"]["weights"] == ones(length(c["fitness"]["stats"]))
+    bad(f) = (r = deepcopy(raw); f(r); try check_config(r); "" catch e; sprint(showerror, e) end)
+    @test occursin("unknown key ga.populaton_size", bad(r -> r["ga"]["populaton_size"] = 3))
+    @test occursin("unknown section [gaa]", bad(r -> r["gaa"] = Dict()))
+    @test occursin("missing required key ga.num_trials", bad(r -> delete!(r["ga"], "num_trials")))
+    @test occursin("should be Int", bad(r -> r["ga"]["num_trials"] = "many"))
+    @test occursin("must be between 0 and 1", bad(r -> (r["hmm"] = get(r, "hmm", Dict()); r["hmm"]["gamma_thresh"] = 1.5)))
+    @test occursin("exceeds population_size", bad(r -> r["ga"]["n_children"] = 1000))
+    @test occursin("multiples of dt", bad(r -> r["solver"]["dt"] = 0.03))
+    @test occursin("fitness.weights has 2 entries", bad(r -> (r["fitness"] = Dict("weights" => [1, 2]))))
+    # several problems are reported together
+    e = bad(r -> (r["ga"]["foo"] = 1; delete!(r["ga"], "seed"); r["ga"]["num_trials"] = 0))
+    @test occursin("ga.foo", e) && occursin("num_trials = 0 must be ≥ 1", e)
+    # command-line overrides
+    r = deepcopy(raw)
+    rest = apply_overrides!(r, ["7", "--ga.population_size=200", "--fitness.scale=none",
+                                "--hmm.band=[15,25]", "--output.plots=false"])
+    @test rest == ["7"]
+    c = check_config(r)
+    @test c["ga"]["population_size"] == 200 && c["fitness"]["scale"] == "none"
+    @test c["hmm"]["band"] == [15.0, 25.0] && c["output"]["plots"] == false
+    @test_throws ConfigError apply_overrides!(deepcopy(raw), ["--population_size=3"])
+    @test script_args(["3", "--ga.seed=2"]) == ["3"]
+    # the resolved config is saved and reads back the same
+    d = mktempdir()
+    p = save_config_used(c, d)
+    @test check_config(TOML.parsefile(p)) == c
+    @test isfile(joinpath(d, "config_latest.toml"))
 end
 
 @testset "next generation" begin
