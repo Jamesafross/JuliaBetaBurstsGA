@@ -14,7 +14,7 @@ const PENALTY_FITNESS = 1e9
 # of that only compete for the same cores (about 30% slower HMM fits).
 Threads.nthreads() > 1 && BLAS.set_num_threads(1)
 
-include(joinpath(project_root, "julia_code", "load_code.jl"))
+include(joinpath(project_root, "src", "load_code.jl"))
 
 const cfg = load_config()
 

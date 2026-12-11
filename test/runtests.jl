@@ -14,7 +14,7 @@ const SAVE_TIMESERIES = false
 const hmm_options = (seed = 1,)
 const fitness_options = NamedTuple()
 
-include(joinpath(@__DIR__, "..", "julia_code", "load_code.jl"))
+include(joinpath(@__DIR__, "..", "src", "load_code.jl"))
 
 logger_init(mktempdir())
 

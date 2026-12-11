@@ -1,5 +1,5 @@
 # Simulate a few random phenotypes and compare the threshold-based burst
-# statistics (julia_code/thresholding) with the HMM ones.
+# statistics (src/bursts/threshold_beta.jl) with the HMM ones.
 #
 #   julia --project=. -t auto scripts/threshold_test_data.jl
 
