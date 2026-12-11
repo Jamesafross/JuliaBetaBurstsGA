@@ -6,7 +6,7 @@
 # neural mass model and the HMM, a minute or two).
 
 using Test
-using StochasticDiffEq, Random, Parameters, Dates, MAT, DelimitedFiles, JSON3,
+using LinearAlgebra, StaticArrays, Random, Parameters, Dates, MAT, DelimitedFiles, JSON3,
       ProgressMeter, Statistics, DSP, StatsBase, JLD2
 
 const PENALTY_FITNESS = 1e9
@@ -17,6 +17,63 @@ const fitness_options = NamedTuple()
 include(joinpath(@__DIR__, "..", "julia_code", "load_code.jl"))
 
 logger_init(mktempdir())
+
+# The original in-place model equations (used with StochasticDiffEq before),
+# kept as a reference for the hand-written Euler-Maruyama.
+function reference_f!(du, u, p, t)
+    @unpack σE, σI, τxE, τxI,
+    κSEE, κSIE, κSEI, κSII,
+    αEE, αIE, αEI, αII,
+    κVEE, κVEI, κVII,
+    VsynEE, VsynIE, VsynEI, VsynII, ΔE, ΔI, η_0E, η_0I, τE, τI = p
+
+    κVIE = κVEI;
+
+    rE = u[1]
+    rI = u[2]
+    vE = u[3]
+    vI = u[4]
+    pEE = u[5]
+    gEE = u[6]
+    pIE = u[7]
+    gIE = u[8]
+    pEI = u[9]
+    gEI = u[10]
+    pII = u[11]
+    gII = u[12]
+    #rE
+    du[1] = (1.0 / τE) * (-gEE * rE - gEI * rE - κVEE * rE - κVEI * rE + 2.0 * rE * vE + (ΔE / (τE * π)))
+    #rI
+    du[2] = (1.0 / τI) * (-gII * rI - gIE * rI - κVIE * rI - κVII * rI + 2.0 * rI * vI + (ΔI / (τI * π)))
+    #vE
+    du[3] = (1.0 / τE) * (gEE * (VsynEE - vE) + gEI * (VsynEI - vE) + κVEI * (vI - vE) - (τE^2.0) * (π^2.0) * (rE^2) + vE^2.0 + η_0E + u[13])
+    #vI
+    du[4] = (1.0 / τI) * (gIE * (VsynIE - vI) + gII * (VsynII - vI) + κVIE * (vE - vI) - (τI^2.0) * (π^2.0) * (rI^2) + vI^2.0 + η_0I + u[14])
+    #pEE
+    du[5] = αEE * (-pEE + κSEE * rE)
+    #gEE
+    du[6] = αEE * (-gEE + pEE)
+    #pIE
+    du[7] = αIE * (-pIE + κSIE * rE)
+    #gIE
+    du[8] = αIE * (-gIE + pIE)
+    #pEI
+    du[9] = αEI * (-pEI + κSEI * rI)
+    #gEI
+    du[10] = αEI * (-gEI + pEI)
+    #pII
+    du[11] = αII * (-pII + κSII * rI)
+    #gII
+    du[12] = αII * (-gII + pII)
+
+    du[13] = -u[13] / τxE
+
+    du[14] = -u[14] / τxI
+
+
+end
+
+
 
 """Signal with 20 Hz bursts of random length in pink-ish noise."""
 function bursty_signal(n, fs; rng)
@@ -150,6 +207,39 @@ end
     @test [b.chromosome for b in back] ≈ [p.chromosome for p in pop]
     @test [b.fitness_history for b in back] == [p.fitness_history for p in pop]
     @test all(b -> b.birth_generation == 2, back)
+end
+
+@testset "mass model" begin
+    rng = MersenneTwister(7)
+    p = random_mass_model_parameters(rng)
+    # the drift matches the original in-place model equations
+    for _ in 1:20
+        u = randn(rng, 14)
+        du = zeros(14)
+        reference_f!(du, u, p, 0.0)
+        @test mass_model_drift(SVector{14}(u), p) ≈ du
+    end
+    # Euler-Maruyama matches a plain reference loop draw for draw
+    dt, tr, tspan = 0.01, collect(10.0:10.0:500.0), (0.0, 500.0)
+    u0 = [zeros(12); 0.3; -0.2]
+    got = run_mass_model(u0, dt, tr, p, tspan; rng = MersenneTwister(8))
+    r = MersenneTwister(8)
+    u = copy(u0); du = zeros(14); ref = Float64[]
+    for n in 1:round(Int, 500 / dt)
+        reference_f!(du, u, p, 0.0)
+        u .+= dt .* du
+        u[13] += p.σE * sqrt(dt) * randn(r)
+        u[14] += p.σI * sqrt(dt) * randn(r)
+        n % 1000 == 0 && push!(ref, u[6] * (p.VsynEE - u[3]) + u[10] * (p.VsynEI - u[3]) +
+                                    u[8] * (p.VsynIE - u[4]) + u[12] * (p.VsynII - u[4]))
+    end
+    @test got ≈ ref nans = true
+    @test_throws ArgumentError run_mass_model(u0, dt, [10.005], p, tspan)
+    # a blow-up gives NaNs rather than an error
+    bad = MassModelParameters(; (k => getfield(p, k) for k in GA_PARAM_ORDER)..., η_0E = 1e6)
+    @test all(isnan, run_mass_model(u0, dt, tr, bad, tspan))
+    X = monte_carlo_loop((params = p,), dt, tr, tspan, 3)
+    @test size(X) == (3, length(tr))
 end
 
 @testset "fitness" begin

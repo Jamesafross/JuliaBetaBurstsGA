@@ -1,7 +1,7 @@
 # Loads the code and config.toml, and starts the log (ga_log.txt).
 # Included by main.jl, restart.jl and the scripts.
 
-using StochasticDiffEq, Random, Parameters, Dates, MAT, DelimitedFiles, JSON3,
+using LinearAlgebra, Random, Parameters, Dates, MAT, DelimitedFiles, JSON3,
       ProgressMeter, Statistics, DSP, StatsBase, JLD2
 
 const project_root = @__DIR__
@@ -9,6 +9,10 @@ const meg_data_dir = joinpath(project_root, "meg_data")
 const ga_data_dir  = joinpath(project_root, "GA_data")
 
 const PENALTY_FITNESS = 1e9
+
+# Trials are already run in parallel on Julia threads; BLAS threads on top
+# of that only compete for the same cores (about 30% slower HMM fits).
+Threads.nthreads() > 1 && BLAS.set_num_threads(1)
 
 include(joinpath(project_root, "julia_code", "load_code.jl"))
 
