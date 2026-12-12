@@ -52,7 +52,7 @@ save its state as a readable JSON file.
 | `num_generations` | 300 | generations to run |
 | `population_size` | 30 | candidates per generation `λ`; 0 means Hansen's textbook default `4 + ⌊3 ln n⌋`, 13 for 25 genes (see [Noisy fitness](@ref)) |
 | `sigma0` | 0.3 | initial step size in gene units (genes run 0 to 1) |
-| `start` | `""` | a `phenotype<i>.json` to start from (e.g. the GA's best); empty: the centre of the gene box |
+| `start` | `""` | a `phenotype<i>.json` to start from, or `"ga_best"` for the best phenotype of the last finished GA generation; empty: the centre of the gene box |
 | `evaluate_mean` | true | also score the distribution mean each generation, as `Phenotype1` |
 | `num_trials` | 0 | trials per phenotype; 0 means `[ga] num_trials` |
 | `seed` | 1 | seeds the candidates and the noise |
@@ -97,9 +97,12 @@ full, counts). `cmaes_ranking` then ranks:
    cutoff, so they go after the full ones);
 3. the failed ones (blew up, no bursts) last.
 
-With the default `μ = λ/2`, a stopped candidate only affects the update if
-more than half were stopped or failed, and then it still counts in the
-right order. Turn early stopping off for CMA-ES only with
+Only fully scored candidates become parents. When fewer than `μ` were fully
+scored, the mean moves to a weighted average of just those
+(`parent_weights`), so early-stopped and failed candidates, which lie in
+bad regions, never pull the mean towards them. If no candidate is fully
+scored, the mean stays put and σ is halved. σ is also capped at 0.5: beyond
+that the candidates already cover the whole gene box. Turn early stopping off for CMA-ES only with
 `--early_stop.enabled=false`.
 
 ## Bounds
@@ -123,9 +126,34 @@ no candidate is wasted or clipped onto the edge.
 
 `progress.csv` has `mean_fitness` (the distribution mean's score),
 `best_this_gen`, `median_this_gen`, `n_failed`, `n_early_stopped`,
+`n_parents` (fully scored candidates that moved the mean), `mean_step`
+(how far the mean moved, in genes),
 `sigma`, `spread` (largest standard deviation along a gene) and
 `axis_ratio` (longest / shortest principal axis: how much CMA-ES has learnt
 that some directions matter more), and `minutes`.
+
+## Global search or refinement?
+
+CMA-ES follows one search distribution downhill, so it is at its best
+refining a good region rather than searching the whole box. The fitness
+landscape here is rugged: about a quarter of random phenotypes blow up or
+have no bursts, and fast-bursting regions score 50 or more. Started at the
+centre of the box with `sigma0 = 0.3`, the candidates are close to random
+phenotypes, the mean of the good ones can itself land somewhere bad, and
+the mean wanders (in the first test run the population median jumped from
+about 5 to 35 at generation 8). The GA, with 140 phenotypes a generation
+spread over the whole box, is better at finding the right region.
+
+So the recommended use is to start CMA-ES from the GA's best phenotype with
+small first steps:
+
+    julia -t auto cmaes.jl --cmaes.start=ga_best --cmaes.sigma0=0.1 --cmaes.out_dir=CMAES_from_ga
+
+Watch `mean_fitness`, `sigma` and `mean_step` in `progress.csv`: the mean's
+fitness should fall and stay near the best, σ should shrink slowly, and
+`mean_step` should get smaller. A σ that grows while `mean_fitness` gets
+worse means the steps are too big for the landscape: restart with a smaller
+`sigma0`.
 
 ## Stopping and resuming
 

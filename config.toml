@@ -91,7 +91,7 @@ plots = true              # save Gen<g>/violins.png (top phenotypes vs MEG)
 num_generations = 300
 population_size = 30         # candidates per generation; 30 averages out the fitness noise (0: textbook 4 + 3 ln 25 = 13)
 sigma0 = 0.3                 # initial step size, in gene units (genes run 0-1)
-start = ""                   # phenotype<i>.json to start from (empty: centre of the gene box)
+start = ""                   # phenotype<i>.json to start from, or "ga_best" (the GA's latest best; use with sigma0 = 0.1); empty: centre of the gene box
 evaluate_mean = true         # also score the distribution mean each generation (Phenotype1)
 num_trials = 0               # trials per phenotype (0: same as ga.num_trials)
 seed = 1

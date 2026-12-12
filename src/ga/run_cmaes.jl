@@ -29,8 +29,9 @@ function cmaes_settings_from_config(cfg::AbstractDict; project_root::AbstractStr
     solver_cfg = deepcopy(cfg)
     solver_cfg["ga"]["num_trials"] = num_trials
     out_dir = isabspath(section["out_dir"]) ? section["out_dir"] : joinpath(project_root, section["out_dir"])
-    start = isempty(section["start"]) ? fill(0.5, n_genes) :
-            chromosome_from_json(section["start"], project_root)
+    start_file = section["start"] == "ga_best" ? best_ga_phenotype_file(joinpath(project_root, "GA_data")) :
+                 section["start"]
+    start = isempty(start_file) ? fill(0.5, n_genes) : chromosome_from_json(start_file, project_root)
     output = cfg["output"]
     return (
         num_generations   = section["num_generations"],
@@ -38,7 +39,7 @@ function cmaes_settings_from_config(cfg::AbstractDict; project_root::AbstractStr
                             default_cmaes_population(n_genes),
         sigma0            = section["sigma0"],
         start             = start,
-        start_file        = section["start"],
+        start_file        = start_file,
         evaluate_mean     = section["evaluate_mean"],
         seed              = section["seed"],
         stop_spread       = section["stop_spread"],
@@ -66,6 +67,32 @@ function chromosome_from_json(path::AbstractString, project_root::AbstractString
     haskey(saved, :param_vec) || return Float64.(saved.chromosome)
     return encode_params(vector_to_params(Float64.(saved.param_vec)))
 end
+
+"""
+    best_ga_phenotype_file(ga_data_dir) -> String
+
+The `phenotype<i>.json` of the GA's best phenotype (lowest mean fitness) in
+its last finished generation: the highest `Gen<g>` with a `gen_info.json`.
+Used for `[cmaes] start = "ga_best"`.
+"""
+function best_ga_phenotype_file(ga_data_dir::AbstractString)
+    generations = Int[]
+    if isdir(ga_data_dir)
+        for name in readdir(ga_data_dir)
+            m = match(r"^Gen(\d+)$", name)
+            m !== nothing && isfile(joinpath(ga_data_dir, name, "gen_info.json")) &&
+                push!(generations, parse(Int, m.captures[1]))
+        end
+    end
+    isempty(generations) && throw(ArgumentError(
+        "cmaes.start = \"ga_best\": no finished GA generation in $ga_data_dir"))
+    gen_dir = joinpath(ga_data_dir, "Gen$(maximum(generations))")
+    index = JSON3.read(read(joinpath(gen_dir, "gen_info.json"), String)).top_min.index
+    return joinpath(gen_dir, "Phenotype$index", "phenotype$index.json")
+end
+
+"""Largest step size allowed: beyond this the candidates already cover the whole gene box."""
+const CMAES_MAX_SIGMA = 0.5
 
 """
 What the genes mean (parameter order and log10 coding). Saved with the
@@ -182,14 +209,26 @@ function run_cmaes!(settings; restart_gen = nothing, io::IO = stdout)
         is_candidate = (1 + offset):length(population)
         ranking = cmaes_ranking(fitnesses[is_candidate], partials[is_candidate], stopped[is_candidate])
         mean_fitness_now = settings.evaluate_mean ? fitnesses[1] : NaN
-        update_cmaes!(state, candidates, ranking, params)
+        n_scored = count(<(PENALTY_FITNESS), fitnesses[is_candidate])
+        old_mean = copy(state.mean)
+        if n_scored == 0
+            # nothing to learn from: stay put and search closer to the mean
+            state.sigma /= 2
+            log_info("CMA-ES generation $gen: no candidate fully scored; halved sigma, mean unchanged")
+        else
+            update_cmaes!(state, candidates, ranking, params; n_scored, max_sigma = CMAES_MAX_SIGMA)
+        end
+        n_parents = n_scored == 0 ? 0 : min(n_scored, params.μ)
+        mean_step = norm(reflect_into_unit.(state.mean) .- reflect_into_unit.(old_mean))
 
         top_min, idx_min = select_top_best(population)
         save_generation_info(gen, gen_dir, top_min, idx_min, nothing, nothing)
         report = generation_report(gen, gen_dir, population, fitnesses, settings.meg_data_dir;
                                    n_top = settings.n_top, elapsed, stopped)
         mean_line = settings.evaluate_mean ? "Distribution mean (Phenotype1): fitness $(fmt(mean_fitness_now))\n" : ""
-        report *= mean_line * "CMA-ES after generation $gen: $(fmt_cmaes_state(state))\n"
+        report *= mean_line * "CMA-ES after generation $gen: $(fmt_cmaes_state(state)), " *
+                  "$n_parents parents ($n_scored of $(params.λ) candidates fully scored), " *
+                  "mean moved $(fmt(mean_step)) in genes\n"
         print(io, report); flush(io)
         write(joinpath(gen_dir, "summary.txt"), report)
         log_info("\n" * report)
@@ -205,6 +244,8 @@ function run_cmaes!(settings; restart_gen = nothing, io::IO = stdout)
             n_phenotypes = length(population),
             n_failed = count(!, evaluated) - count(stopped),
             n_early_stopped = count(stopped),
+            n_parents = n_parents,
+            mean_step = mean_step,
             sigma = state.sigma,
             spread = spread_in_genes(state),
             axis_ratio = axis_ratio(state),

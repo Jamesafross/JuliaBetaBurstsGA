@@ -33,7 +33,10 @@ julia -t auto cmaes.jl
 # 30 candidates per generation (the value in config.toml); 0 gives the textbook 13
 julia -t auto cmaes.jl --cmaes.population_size=30
 
-# start from the GA's best phenotype, with smaller first steps
+# refine the GA's best phenotype (recommended), in its own folder
+julia -t auto cmaes.jl --cmaes.start=ga_best --cmaes.sigma0=0.1 --cmaes.out_dir=CMAES_from_ga
+
+# start from a chosen phenotype instead
 julia -t auto cmaes.jl --cmaes.start=GA_data/Gen40/Phenotype3/phenotype3.json --cmaes.sigma0=0.1
 
 # a second, separate run (fresh start, another folder and seed)

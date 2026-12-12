@@ -95,9 +95,14 @@ early stopping, reports and violins), and moves the distribution towards
 the better half. The distribution mean is scored too (`Phenotype1`) and is
 the answer. Settings are in `[cmaes]`; output goes to `CMAES_data/`, with
 the state saved each generation, so rerunning `cmaes.jl` carries on
-(`cmaes.jl GEN` reruns from generation GEN). Early-stopped candidates are
-ranked after the fully scored ones by their partial fitness. Genes are
-reflected into [0, 1] at the bounds.
+(`cmaes.jl GEN` reruns from generation GEN). Only fully scored candidates
+move the mean; σ is capped at 0.5. Genes are reflected into [0, 1] at the
+bounds.
+
+CMA-ES is best at refining a good region, so start it from the GA's best:
+`julia -t auto cmaes.jl --cmaes.start=ga_best --cmaes.sigma0=0.1 --cmaes.out_dir=CMAES_from_ga`.
+Started from the centre of the box with `sigma0 = 0.3` it wanders in this
+rugged landscape.
 
 To compare with the GA on the same budget, run both with the same trial
 settings and plot against computing time with

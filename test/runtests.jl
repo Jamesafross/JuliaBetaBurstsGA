@@ -618,6 +618,29 @@ end
     stopped   = [false, true, false, true, false, false]
     @test cmaes_ranking(fitnesses, partials, stopped) == [3, 6, 1, 4, 2, 5]
 
+    # only fully scored candidates are parents
+    w, μ_eff = parent_weights(p, 3)
+    @test length(w) == 3 && sum(w) ≈ 1 && μ_eff < p.μ_eff
+    @test parent_weights(p, 100) == (p.weights, p.μ_eff) && length(parent_weights(p, 0)[1]) == 1
+    state = initial_cmaes_state(fill(0.5, 25), 0.3)
+    X = sample_candidates(state, p.λ, Xoshiro(4))
+    update_cmaes!(state, X, collect(1:p.λ), p; n_scored = 2)
+    @test state.mean ≈ X[:, 1:2] * parent_weights(p, 2)[1]
+    # sigma is capped
+    state = initial_cmaes_state(fill(0.5, 25), 0.49)
+    update_cmaes!(state, 0.5 .+ 3 .* randn(Xoshiro(5), 25, p.λ), collect(1:p.λ), p; max_sigma = 0.5)
+    @test state.sigma <= 0.5
+
+    # start = "ga_best": the best phenotype of the last finished GA generation
+    ga = mktempdir()
+    for g in (3, 12)
+        mkpath(joinpath(ga, "Gen$g"))
+        write(joinpath(ga, "Gen$g", "gen_info.json"), "{\"top_min\": {\"index\": $(g == 12 ? 7 : 2)}}")
+    end
+    mkpath(joinpath(ga, "Gen13"))      # unfinished: no gen_info.json
+    @test best_ga_phenotype_file(ga) == joinpath(ga, "Gen12", "Phenotype7", "phenotype7.json")
+    @test_throws ArgumentError best_ga_phenotype_file(mktempdir())
+
     # the state saves and loads back exactly
     state = initial_cmaes_state(rand(Xoshiro(2), 25), 0.2)
     X = sample_candidates(state, p.λ, Xoshiro(3))

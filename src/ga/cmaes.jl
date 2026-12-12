@@ -123,32 +123,51 @@ function sample_candidates(state::CMAESState, λ::Integer, rng::AbstractRNG)
 end
 
 """
-    update_cmaes!(state, candidates, ranking, params) -> state
+    parent_weights(params, n_scored) -> (weights, μ_eff)
+
+Recombination weights for a generation in which only `n_scored` candidates
+were fully scored. Normally the best `μ` are parents with `params.weights`.
+When fewer than `μ` were fully scored, only those become parents (their
+weights renormalised): early-stopped and failed candidates are never
+averaged into the mean, because their order says little and they lie in
+bad regions.
+"""
+function parent_weights(params::CMAESParameters, n_scored::Integer)
+    n_parents = clamp(n_scored, 1, params.μ)
+    n_parents == params.μ && return params.weights, params.μ_eff
+    weights = params.weights[1:n_parents] ./ sum(params.weights[1:n_parents])
+    return weights, 1 / sum(abs2, weights)
+end
+
+"""
+    update_cmaes!(state, candidates, ranking, params; n_scored = λ, max_sigma = Inf) -> state
 
 One CMA-ES update from the candidates of a generation. `candidates` are the
 sampled columns (before reflection into the box) and `ranking` lists their
-column indices from best to worst. The best `μ` move the mean; the evolution
-paths and the best `μ` steps adapt the covariance; the length of the step
-size path adapts `sigma`.
+column indices from best to worst. The best `μ` (or the `n_scored` fully
+scored candidates, if fewer; see `parent_weights`) move the mean; the
+evolution paths and their steps adapt the covariance; the length of the step
+size path adapts `sigma`, which is kept at or below `max_sigma`.
 """
 function update_cmaes!(state::CMAESState, candidates::AbstractMatrix, ranking::AbstractVector{<:Integer},
-                       params::CMAESParameters)
-    n, μ = params.n, params.μ
+                       params::CMAESParameters; n_scored::Integer = params.λ, max_sigma::Real = Inf)
+    n = params.n
     size(candidates) == (n, params.λ) || throw(ArgumentError(
         "expected $(n) × $(params.λ) candidates, got $(size(candidates))"))
+    weights, μ_eff = parent_weights(params, n_scored)
     old_mean, sigma = copy(state.mean), state.sigma
-    # steps of the best μ candidates, in units of sigma
-    best_steps = (candidates[:, ranking[1:μ]] .- old_mean) ./ sigma
-    mean_step = best_steps * params.weights
+    # steps of the parents, in units of sigma
+    best_steps = (candidates[:, ranking[1:length(weights)]] .- old_mean) ./ sigma
+    mean_step = best_steps * weights
 
-    # the new mean: weighted average of the best μ
+    # the new mean: weighted average of the parents
     state.mean = old_mean .+ sigma .* mean_step
 
     # step size path, in coordinates where the distribution is round
     B, D = covariance_factors(state)
     inverse_sqrt_covariance = B * Diagonal(1 ./ max.(D, 1e-300)) * B'
     state.path_sigma = (1 - params.c_σ) .* state.path_sigma .+
-                       sqrt(params.c_σ * (2 - params.c_σ) * params.μ_eff) .* (inverse_sqrt_covariance * mean_step)
+                       sqrt(params.c_σ * (2 - params.c_σ) * μ_eff) .* (inverse_sqrt_covariance * mean_step)
 
     # covariance path; held back (h_σ = 0) while the step size path is long,
     # so the covariance does not grow too fast just after a big move
@@ -157,17 +176,18 @@ function update_cmaes!(state::CMAESState, candidates::AbstractMatrix, ranking::A
     expected_norm = sqrt(1 - (1 - params.c_σ)^(2 * state.updates)) * params.chi_n
     h_σ = path_sigma_norm / expected_norm < 1.4 + 2 / (n + 1) ? 1.0 : 0.0
     state.path_c = (1 - params.c_c) .* state.path_c .+
-                   h_σ * sqrt(params.c_c * (2 - params.c_c) * params.μ_eff) .* mean_step
+                   h_σ * sqrt(params.c_c * (2 - params.c_c) * μ_eff) .* mean_step
 
     # covariance: rank-one update (the path) plus rank-μ update (the best steps)
     rank_one = state.path_c * state.path_c'
-    rank_μ = best_steps * Diagonal(params.weights) * best_steps'
+    rank_μ = best_steps * Diagonal(weights) * best_steps'
     keep = 1 - params.c_1 - params.c_μ + (1 - h_σ) * params.c_1 * params.c_c * (2 - params.c_c)
     new_covariance = keep .* state.covariance .+ params.c_1 .* rank_one .+ params.c_μ .* rank_μ
     state.covariance = (new_covariance .+ new_covariance') ./ 2
 
     # step size: longer than expected path -> bigger steps, shorter -> smaller
     state.sigma *= exp((params.c_σ / params.d_σ) * (path_sigma_norm / params.chi_n - 1))
+    state.sigma = min(state.sigma, max_sigma)
     return state
 end
 
