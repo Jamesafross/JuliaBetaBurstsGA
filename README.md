@@ -168,7 +168,9 @@ To use a newer HMMMAR after it changes: `julia --project=. -e 'using Pkg; Pkg.up
   matplotlib) reads the same files:
   `python scripts/plot_violins.py 12` (top 5 of Gen12),
   `--top 8 --rank mean`, `--phenotypes 3 17 41`, `--style new` (light violins + points), `--no-tails`, `--gens 1 5 10 20` (best
-  phenotype per generation), `--out fig.pdf`. See `--help`.
+  phenotype per generation), `--out fig.pdf`. `--meg-only` plots just the
+  MEG data (no generation needed), and `--by-recording` splits the MEG
+  violins into one per recording. See `--help`.
 - `scripts/plot_fitness.py [RUN ...] [UP_TO_GEN]` draws fitness against
   generation: the best phenotype bold, ranks 2-5 thinner, the best so far
   as a step line, the population median and interquartile range, and one

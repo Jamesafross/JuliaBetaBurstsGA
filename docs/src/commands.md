@@ -76,6 +76,8 @@ julia scripts/fitness_of_phenotype.jl 12 3
 python scripts/plot_violins.py 12
 python scripts/plot_violins.py 12 --top 8 --rank mean --out gen12.pdf
 python scripts/plot_violins.py --gens 1 5 10 20
+python scripts/plot_violins.py --meg-only                  # MEG data only
+python scripts/plot_violins.py --meg-only --by-recording   # one violin per MEG recording
 
 # fitness by generation: best (bold), ranks 2-5 (thin), best so far, population
 # median + IQR, and one small panel per fitness term

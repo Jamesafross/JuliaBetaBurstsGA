@@ -568,6 +568,7 @@ end
     @test size(ref.duration) == (2, 3)
     @test ref.duration[1, :] ≈ s.duration nans = true
     @test size(readdlm(joinpath(out, "real_data_burst_duration.txt"))) == (2, 3)
+    @test readlines(joinpath(out, "real_data_files.txt")) == ["a.mat", "b.jld2"]
     # the model and the MEG side are identical here, so the fitness is 0
     @test calculate_fitness(out, dir) ≈ 0 atol = 1e-12
 end

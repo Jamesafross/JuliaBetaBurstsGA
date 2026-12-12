@@ -12,6 +12,10 @@ Examples (from the repository root):
     # top 8, ranked by mean fitness over each phenotype's life, saved as PDF
     python scripts/plot_violins.py 12 --top 8 --rank mean --out gen12.pdf
 
+    # only the MEG data, all regions together or split by recording
+    python scripts/plot_violins.py --meg-only
+    python scripts/plot_violins.py --meg-only --by-recording
+
     # chosen phenotypes only
     python scripts/plot_violins.py 12 --phenotypes 3 17 41
 
@@ -58,6 +62,36 @@ def read_stat(path):
     except ValueError:
         return np.array([])
     return x[np.isfinite(x)]
+
+
+def read_stat_rows(path):
+    """Each row of a stat file (one MEG recording per row) as finite values; [] if missing."""
+    if not os.path.isfile(path):
+        return []
+    try:
+        rows = np.loadtxt(path, ndmin=2)
+    except ValueError:
+        return []
+    return [row[np.isfinite(row)] for row in rows]
+
+
+def meg_recording(meg_dir, suffix, k):
+    """Values of one statistic for MEG recording k (row k of real_data_<suffix>.txt)."""
+    rows = read_stat_rows(os.path.join(meg_dir, f"real_data_{suffix}.txt"))
+    return rows[k] if k < len(rows) else np.array([])
+
+
+def recording_names(meg_dir):
+    """Labels for the MEG recordings: names from real_data_files.txt if present,
+    otherwise "Recording 1", "Recording 2", ... (one per row of the stat files)."""
+    n = max(len(read_stat_rows(os.path.join(meg_dir, f"real_data_{suffix}.txt"))) for suffix, _ in STATS.values())
+    names_file = os.path.join(meg_dir, "real_data_files.txt")
+    if os.path.isfile(names_file):
+        with open(names_file) as f:
+            names = [os.path.splitext(line.strip())[0] for line in f if line.strip()]
+        if len(names) == n:
+            return names
+    return [f"Recording {k + 1}" for k in range(n)]
 
 
 def phenotype_dirs(gen_dir):
@@ -109,9 +143,9 @@ def kde(v, cut, n=256):
     return y, d
 
 
-def draw_panel(ax, groups, labels, colors, title, show_points, cut=2.0):
+def draw_panel(ax, groups, labels, colors, title, show_points, cut=2.0, n_meg=1):
     ax.set_title(title, fontsize=12, fontweight="bold", loc="left")
-    meg = groups[0]
+    meg = np.concatenate(groups[:n_meg])  # the MEG band uses every MEG group
     if meg.size:
         q1, med, q3 = np.percentile(meg, [25, 50, 75])
         ax.axhspan(q1, q3, color=MEG_COLOR, alpha=0.12, lw=0, zorder=0)
@@ -179,6 +213,9 @@ def draw_panel_old(ax, groups, labels, colors, title, show_points, cut=2.0):
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("gen", nargs="?", type=int, help="generation number (folder GA_data/Gen<gen>)")
+    p.add_argument("--meg-only", action="store_true", help="plot only the MEG data (no generation needed)")
+    p.add_argument("--by-recording", action="store_true",
+                   help="split the MEG violins by recording (one row of real_data_*.txt per MEG file)")
     p.add_argument("--gens", type=int, nargs="+", help="plot the best phenotype of each of these generations")
     p.add_argument("--top", type=int, default=5, help="number of phenotypes to show (default 5)")
     p.add_argument("--rank", choices=["current", "mean"], default="current",
@@ -200,12 +237,26 @@ def main():
     p.add_argument("--show", action="store_true", help="also open an interactive window")
     a = p.parse_args()
 
-    if (a.gen is None) == (a.gens is None):
-        p.error("give a generation number or --gens, not both")
+    if a.meg_only and (a.gen is not None or a.gens):
+        p.error("--meg-only takes no generation")
+    if not a.meg_only and (a.gen is None) == (a.gens is None):
+        p.error("give a generation number, --gens or --meg-only")
 
-    # groups: list of (label, dir) to compare against MEG
+    # MEG groups: all regions together, or one group per recording
+    if a.by_recording:
+        meg_groups = [(name, lambda suffix, k=k: meg_recording(a.meg, suffix, k))
+                      for k, name in enumerate(recording_names(a.meg))]
+    else:
+        meg_groups = [("MEG", lambda suffix: read_stat(os.path.join(a.meg, f"real_data_{suffix}.txt")))]
+
+    # model groups: list of (label, dir) to compare against MEG
     entries = []
-    if a.gens:
+    if a.meg_only:
+        n_rec = len(meg_groups) if a.by_recording else None
+        title = (f"MEG burst statistics by recording ({n_rec} recordings)" if a.by_recording
+                 else "MEG burst statistics (all regions of all recordings)")
+        default_out = os.path.join(a.meg, "violins_meg_by_recording.png" if a.by_recording else "violins_meg.png")
+    elif a.gens:
         for g in a.gens:
             gen_dir = os.path.join(a.ga_data, f"Gen{g}")
             if not os.path.isdir(gen_dir):
@@ -234,15 +285,18 @@ def main():
         entries = [(f"#{i}\n{fmt(f)}", d) for i, f, d in chosen]
         title = f"Generation {a.gen}: phenotypes (simulated trials) vs MEG (regions)"
         default_out = os.path.join(gen_dir, "violins_py.png")
-    if not entries:
+    if not entries and not a.meg_only:
         sys.exit("nothing to plot: no scored phenotypes found")
 
-    labels = ["MEG"] + [e[0] for e in entries]
+    if a.meg_only:  # leave out statistics with no MEG data (e.g. interval before the reference is rerun)
+        a.stats = [k for k in a.stats if any(values(STATS[k][0]).size for _, values in meg_groups)]
+    n_meg = len(meg_groups)
+    labels = [name for name, _ in meg_groups] + [e[0] for e in entries]
     old = a.style == "old"
     if old:
         colors = [OLD_PALETTE[k % len(OLD_PALETTE)] for k in range(len(labels))]
     else:
-        colors = [MEG_COLOR] + [PALETTE[k % len(PALETTE)] for k in range(len(entries))]
+        colors = [MEG_COLOR] * n_meg + [PALETTE[k % len(PALETTE)] for k in range(len(entries))]
     n = len(a.stats)
     ncol = 2 if n > 1 else 1
     nrow = math.ceil(n / ncol)
@@ -250,13 +304,13 @@ def main():
     fig, axes = plt.subplots(nrow, ncol, figsize=(width, 3.8 * nrow), squeeze=False)
     for ax, key in zip(axes.flat, a.stats):
         suffix, panel_title = STATS[key]
-        groups = [read_stat(os.path.join(a.meg, f"real_data_{suffix}.txt"))]
+        groups = [values(suffix) for _, values in meg_groups]
         groups += [read_stat(os.path.join(d, f"pop_current_{suffix}.txt")) for _, d in entries]
         cut = 0.0 if a.no_tails else a.cut
         if old:
             draw_panel_old(ax, groups, labels, colors, panel_title, a.points, cut)
         else:
-            draw_panel(ax, groups, labels, colors, panel_title, not a.no_points, cut)
+            draw_panel(ax, groups, labels, colors, panel_title, not a.no_points, cut, n_meg)
     for ax in list(axes.flat)[n:]:
         ax.set_visible(False)
     fig.suptitle(title, fontsize=14, fontweight="bold")

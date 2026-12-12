@@ -45,7 +45,8 @@ end
 
 Burst statistics for each MEG file (one row of 78 regions per file). With
 `outdir`, writes `real_data_<suffix>.txt`, one row per file, in the format
-`calculate_fitness` reads. Extra keyword arguments go to `hmm_burst_stats`.
+`calculate_fitness` reads, and `real_data_files.txt` with the file names in
+row order. Extra keyword arguments go to `hmm_burst_stats`.
 """
 function meg_reference_stats(files::AbstractVector{<:AbstractString}, fs::Real;
                              varname = nothing, outdir = nothing, kwargs...)
@@ -69,6 +70,8 @@ function meg_reference_stats(files::AbstractVector{<:AbstractString}, fs::Real;
         for (name, suffix) in pairs(BURST_STAT_SUFFIXES)
             writedlm(joinpath(outdir, "real_data_$(suffix).txt"), getproperty(reference, name), ' ')
         end
+        # which recording each row came from (used to label plots by recording)
+        writedlm(joinpath(outdir, "real_data_files.txt"), basename.(files))
     end
     return reference
 end
