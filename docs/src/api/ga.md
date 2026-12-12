@@ -1,10 +1,11 @@
 # Genetic algorithm
 
-The GA loop, evaluation of a generation, fitness, selection, mutation, crossover, the genotype coding and the parameter sweep.
+The GA loop, evaluation of a generation, fitness, selection, duplicate checks, mutation, crossover, the genotype coding and the parameter sweep.
 
 Files:
 
 - `src/ga/adaptive_mutation.jl`
+- `src/ga/duplicates.jl`
 - `src/ga/evaluate_generation.jl`
 - `src/ga/fitness.jl`
 - `src/ga/genetic_operators.jl`
@@ -19,6 +20,7 @@ Files:
 Modules = [JuliaBetaBurstsGA]
 Pages = [
     "ga/adaptive_mutation.jl",
+    "ga/duplicates.jl",
     "ga/evaluate_generation.jl",
     "ga/fitness.jl",
     "ga/genetic_operators.jl",
