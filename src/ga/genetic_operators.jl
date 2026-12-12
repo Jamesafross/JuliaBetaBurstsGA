@@ -3,11 +3,12 @@
 
 """
     make_children(parents, gen, n_children; pc = 0.9, mutation_rate = 0.1,
-                  mutation_strength = 0.1, existing = Phenotype[]) -> Vector{Phenotype}
+                  mutation_strength = 0.1, min_genes_mutated = 0,
+                  existing = Phenotype[]) -> Vector{Phenotype}
 
 Breed `n_children` children born in generation `gen`. Each time, two
 different parents are picked at random, crossed over (with probability
-`pc`) into two children, and both children are mutated.
+`pc`) into two children, and both children are mutated (see `mutate`).
 
 Every child is new: a child with the same genes as a parent, as a
 phenotype in `existing` (e.g. the elites already in the next generation),
@@ -19,6 +20,7 @@ function make_children(parents::Vector{Phenotype}, gen::Int, n_children::Int;
                        pc::Float64 = 0.9,
                        mutation_rate::Float64 = 0.1,
                        mutation_strength::Float64 = 0.1,
+                       min_genes_mutated::Int = 0,
                        existing = Phenotype[],
                        max_attempts::Int = 10_000)::Vector{Phenotype}
     @assert length(parents) ≥ 2 "Need at least two parents for crossover"
@@ -31,7 +33,7 @@ function make_children(parents::Vector{Phenotype}, gen::Int, n_children::Int;
         i == j && continue
         for child in crossover(parents[i], parents[j], gen; pc)
             length(children) ≥ n_children && break
-            child = mutate(child, gen; mutation_rate, mutation_strength)
+            child = mutate(child, gen; mutation_rate, mutation_strength, min_genes_mutated)
             if is_duplicate(child, parents) || is_duplicate(child, existing) ||
                is_duplicate(child, children)
                 failed_attempts += 1
@@ -81,20 +83,28 @@ function crossover_intermediate(chromosome1::Vector{Float64}, chromosome2::Vecto
 end
 
 """
-    mutate(phenotype, gen; mutation_rate = 0.1, mutation_strength = 0.1) -> Phenotype
+    mutate(phenotype, gen; mutation_rate = 0.1, mutation_strength = 0.1,
+           min_genes_mutated = 0) -> Phenotype
 
 A mutated copy born in generation `gen`: each gene, with probability
 `mutation_rate`, gets Gaussian noise with standard deviation
-`mutation_strength` added and is clamped back into [0, 1].
+`mutation_strength` added and is clamped back into [0, 1]. If fewer than
+`min_genes_mutated` genes were picked that way, more genes are picked at
+random until there are that many, so every child really moves.
 """
 function mutate(phenotype::Phenotype, gen::Int;
                 mutation_rate::Float64 = 0.1,
-                mutation_strength::Float64 = 0.1)::Phenotype
+                mutation_strength::Float64 = 0.1,
+                min_genes_mutated::Int = 0)::Phenotype
     chromosome = copy(phenotype.chromosome)
-    for i in eachindex(chromosome)
-        if rand() < mutation_rate
-            chromosome[i] = clamp(chromosome[i] + randn() * mutation_strength, 0.0, 1.0)
-        end
+    genes_to_mutate = [i for i in eachindex(chromosome) if rand() < mutation_rate]
+    if length(genes_to_mutate) < min_genes_mutated
+        others = shuffle(setdiff(eachindex(chromosome), genes_to_mutate))
+        n_extra = min(min_genes_mutated - length(genes_to_mutate), length(others))
+        append!(genes_to_mutate, others[1:n_extra])
+    end
+    for i in genes_to_mutate
+        chromosome[i] = clamp(chromosome[i] + randn() * mutation_strength, 0.0, 1.0)
     end
     return from_chromosome_phenotype(chromosome, gen)
 end

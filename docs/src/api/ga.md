@@ -1,11 +1,12 @@
 # Genetic algorithm
 
-The GA loop, the CMA-ES optimiser, evaluation of a generation, fitness, selection, duplicate checks, mutation, crossover, the genotype coding and the parameter sweep.
+The GA loop, the CMA-ES optimiser, evaluation of a generation, fitness, selection, duplicate checks, diversity, mutation, crossover, the genotype coding and the parameter sweep.
 
 Files:
 
 - `src/ga/adaptive_mutation.jl`
 - `src/ga/cmaes.jl`
+- `src/ga/diversity.jl`
 - `src/ga/duplicates.jl`
 - `src/ga/evaluate_generation.jl`
 - `src/ga/fitness.jl`
@@ -23,6 +24,7 @@ Modules = [JuliaBetaBurstsGA]
 Pages = [
     "ga/adaptive_mutation.jl",
     "ga/cmaes.jl",
+    "ga/diversity.jl",
     "ga/duplicates.jl",
     "ga/evaluate_generation.jl",
     "ga/fitness.jl",

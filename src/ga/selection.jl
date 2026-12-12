@@ -38,37 +38,47 @@ function tournament_select(population::Vector{Phenotype}, n_selected::Int; k::In
 end
 
 """
-    select_elites_best(population, n_elites) -> Vector{Phenotype}
+    select_elites_best(population, n_elites; min_distance = 0.0,
+                       already_chosen = Phenotype[]) -> Vector{Phenotype}
 
-The `n_elites` phenotypes with the lowest mean fitness.
+The `n_elites` phenotypes with the lowest mean fitness. With
+`min_distance > 0`, a phenotype closer than that (`gene_distance`) to a
+better elite or to one in `already_chosen` is skipped, so the elites are
+spread out instead of being near copies of the best; there may then be
+fewer than `n_elites`.
 """
-function select_elites_best(population::Vector{Phenotype}, n_elites::Int)::Vector{Phenotype}
+function select_elites_best(population::Vector{Phenotype}, n_elites::Int;
+                            min_distance::Real = 0.0,
+                            already_chosen::Vector{Phenotype} = Phenotype[])::Vector{Phenotype}
     @assert 0 < n_elites ≤ length(population)
     @assert all(!isempty(ph.fitness_history) for ph in population) "Empty fitness_history found"
-    return sort(population; by = mean_fitness)[1:n_elites]
+    best_first = sort(population; by = mean_fitness)
+    return pick_spread_out(best_first, n_elites; min_distance, already_chosen)
 end
 
 """
-    select_elites_mean(population, n_elites; min_history_len = 6, last_k = 6)
-        -> (elites, remainder)
+    select_elites_mean(population, n_elites; min_history_len = 6, last_k = 6,
+                       min_distance = 0.0) -> (elites, remainder)
 
 Long-run elites: among phenotypes evaluated at least `min_history_len`
 times, the `n_elites` with the lowest mean of their last `last_k` fitness
-values. Returns them and the rest of the population (in its original order).
+values (skipping any closer than `min_distance` to a better one, see
+`select_elites_best`). Returns them and the rest of the population (in its
+original order).
 """
 function select_elites_mean(population::Vector{Phenotype}, n_elites::Int;
                             min_history_len::Int = 6,
-                            last_k::Int = 6)::Tuple{Vector{Phenotype}, Vector{Phenotype}}
+                            last_k::Int = 6,
+                            min_distance::Real = 0.0)::Tuple{Vector{Phenotype}, Vector{Phenotype}}
     @assert n_elites ≥ 0
     n_elites == 0 && return Phenotype[], population
-    candidates = [i for i in eachindex(population)
-                  if length(population[i].fitness_history) ≥ min_history_len]
+    candidates = [ph for ph in population if length(ph.fitness_history) ≥ min_history_len]
     isempty(candidates) && return Phenotype[], population
 
-    sort!(candidates; by = i -> recent_mean_fitness(population[i], last_k))
-    elite_indices = candidates[1:min(n_elites, length(candidates))]
-    other_indices = setdiff(eachindex(population), elite_indices)
-    return population[elite_indices], population[other_indices]
+    sort!(candidates; by = ph -> recent_mean_fitness(ph, last_k))
+    elites = pick_spread_out(candidates, n_elites; min_distance)
+    remainder = [ph for ph in population if !any(elite -> elite === ph, elites)]
+    return elites, remainder
 end
 
 """

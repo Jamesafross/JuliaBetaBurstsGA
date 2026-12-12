@@ -250,6 +250,65 @@ end
     @test mutation_from_stagnation(0) == (0.05, 0.05)
     r, s = mutation_from_stagnation(1000)
     @test r ≈ 0.2 && s ≈ 0.08
+    # the configurable version gives the same numbers with the default settings
+    @test mutation_for_stagnation(0, DEFAULT_MUTATION_SETTINGS) == (0.05, 0.05)
+    @test all(mutation_for_stagnation(1000, DEFAULT_MUTATION_SETTINGS) .≈ (0.2, 0.08))
+    custom = merge(DEFAULT_MUTATION_SETTINGS, (strength = 0.1, strength_max = 0.3,
+                                               stagnation_soft = 2, stagnation_hard = 10))
+    @test mutation_for_stagnation(2, custom)[2] ≈ 0.1
+    @test mutation_for_stagnation(10, custom)[2] ≈ 0.3
+
+    # an improvement smaller than the tolerance does not reset the stagnation count
+    st = ProgressState(3.0, 4)
+    ph.fitness_history = [2.99]
+    @test update_progress!(st, ph; tol = 0.05) == (false, 2.99)
+    @test st.stagnation == 5 && st.best_so_far == 3.0
+    ph.fitness_history = [2.9]
+    @test update_progress!(st, ph; tol = 0.05) == (true, 2.9)
+    @test st.stagnation == 0
+end
+
+@testset "mutation of a minimum number of genes" begin
+    Random.seed!(5)
+    ph = random_phenotype()
+    for _ in 1:20
+        m = mutate(ph, 1; mutation_rate = 0.0, mutation_strength = 0.3, min_genes_mutated = 3)
+        @test count(m.chromosome .!= ph.chromosome) == 3
+    end
+    @test mutate(ph, 1; mutation_rate = 0.0, min_genes_mutated = 0).chromosome == ph.chromosome
+    # with no crossover, every child still differs from its parent
+    parents = [random_phenotype() for _ in 1:3]
+    kids = make_children(parents, 2, 20; pc = 0.0, mutation_rate = 0.0,
+                         mutation_strength = 0.05, min_genes_mutated = 1)
+    @test length(kids) == 20
+end
+
+@testset "diversity" begin
+    Random.seed!(7)
+    a = random_phenotype()
+    near = new_phenotype(clamp.(a.chromosome .+ 0.001, 0, 1); birth_gen = 1)
+    far = random_phenotype()
+    @test gene_distance(a, a) == 0
+    @test gene_distance(a, near) < 0.002
+    @test gene_spread([a]) === NaN
+    @test gene_spread([a, near]) ≈ gene_distance(a, near)
+    # uniformly random phenotypes are about 0.41 apart
+    @test 0.35 < gene_spread([random_phenotype() for _ in 1:40]) < 0.47
+
+    @test pick_spread_out([a, near, far], 2) == [a, near]
+    @test pick_spread_out([a, near, far], 2; min_distance = 0.05) == [a, far]
+    @test pick_spread_out([a, near, far], 3; min_distance = 0.05) == [a, far]
+    @test pick_spread_out([near, far], 2; min_distance = 0.05, already_chosen = [a]) == [far]
+
+    # the elites skip a near copy of the best when elite_min_distance is set
+    a.fitness_history = [1.0]; near.fitness_history = [1.1]; far.fitness_history = [2.0]
+    @test select_elites_best([a, near, far], 2) == [a, near]
+    @test select_elites_best([a, near, far], 2; min_distance = 0.05) == [a, far]
+
+    locals = local_random_phenotypes(30, [a], [a]; spread = 0.05, birth_gen = 4)
+    @test length(locals) == 30 && isempty(duplicate_indices(vcat([a], locals)))
+    @test all(ph -> 0 < gene_distance(ph, a) < 0.15, locals)
+    @test all(ph -> all(0 .<= ph.chromosome .<= 1) && ph.birth_generation == 4, locals)
 end
 
 @testset "config" begin
@@ -327,6 +386,21 @@ end
     @test_throws ConfigError check_config(raw)
     c2 = load_config(joinpath(@__DIR__, "..", "config.toml"); args = ["--sweep.vary=[\"κSEE\"]"])
     @test_throws ArgumentError sweep_settings_from_config(c2; project_root = "/p")  # needs a centre
+
+    # [mutation] and [diversity]: missing keys give the GA's original settings
+    raw = TOML.parsefile(joinpath(@__DIR__, "..", "config.toml"))
+    delete!(raw, "mutation"); delete!(raw, "diversity")
+    s = ga_settings_from_config(check_config(raw); project_root = "/x")
+    @test s.mutation == DEFAULT_MUTATION_SETTINGS
+    @test s.diversity == DEFAULT_DIVERSITY_SETTINGS
+    c3 = load_config(joinpath(@__DIR__, "..", "config.toml");
+                     args = ["--mutation.strength=0.12", "--diversity.n_local_random=5"])
+    s = ga_settings_from_config(c3; project_root = "/x")
+    @test s.mutation.strength == 0.12 && s.diversity.n_local_random == 5
+    @test_throws ConfigError load_config(joinpath(@__DIR__, "..", "config.toml");
+                                         args = ["--diversity.n_local_random=500"])
+    @test_throws ConfigError load_config(joinpath(@__DIR__, "..", "config.toml");
+                                         args = ["--mutation.stagnation_hard=2"])
 end
 
 @testset "next generation" begin
@@ -342,6 +416,21 @@ end
     @test all(ph -> ph.elite, nxt[1:5])
     @test count(ph -> ph.birth_generation == 3, nxt) == 15   # 10 children + 5 random
     @test all(ph -> !ph.elite && isempty(ph.fitness_history), nxt[6:end])
+
+    # with the diversity settings: spread-out elites, local random phenotypes
+    pop = [random_phenotype() for _ in 1:20]
+    for (i, ph) in enumerate(pop)
+        ph.fitness_history = fill(Float64(i), 6)
+    end
+    pop[2] = new_phenotype(clamp.(pop[1].chromosome .+ 0.001, 0, 1); birth_gen = 1,
+                           fitness_history = fill(2.0, 6))     # a near copy of the best
+    s_div = merge(s, (mutation = merge(DEFAULT_MUTATION_SETTINGS, (min_genes_mutated = 1, tournament_size = 2)),
+                      diversity = (elite_min_distance = 0.05, n_local_random = 3, local_random_spread = 0.05)))
+    nxt = next_generation(pop, 3, s_div; mutation_rate = 0.1, mutation_strength = 0.05)
+    @test length(nxt) == 20 && isempty(duplicate_indices(nxt))
+    @test count(ph -> ph.elite, nxt) == 5
+    @test pop[1] in nxt && !(pop[2] in nxt)                    # near copy skipped
+    @test count(ph -> ph.birth_generation == 3, nxt) == 15
 end
 
 @testset "no duplicate phenotypes" begin

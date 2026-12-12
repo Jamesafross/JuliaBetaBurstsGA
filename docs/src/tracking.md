@@ -30,7 +30,8 @@
   `GA CMAES --x evals` (both runs against phenotype evaluations), `--top 3`,
   `--rank mean`, `--linear`, `--from-gen 10`, `--no-terms`, `--out fig.pdf`.
 - `GA_data/progress.csv` gets one row per generation (best and median
-  fitness, failures, stagnation, mutation, minutes) for plotting.
+  fitness, failures, stagnation, mutation, minutes, gene spread of the
+  population and of its top 10) for plotting.
 
 Each generation writes `GA_data/Gen<g>/Phenotype<i>/` with
 `pop_current_burst_{duration,power,num_bursts,interval}.txt` (one value per

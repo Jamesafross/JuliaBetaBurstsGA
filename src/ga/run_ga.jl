@@ -11,11 +11,20 @@ Build the population for generation `gen + 1` from the evaluated
 1. `n_elites_mean` mean-elites (best mean of their last 6 fitness values,
    among phenotypes evaluated at least 6 times), then `n_elites_min` elites
    from the rest by mean fitness over all their evaluations;
-   both are flagged `elite` and carried over unchanged;
+   both are flagged `elite` and carried over unchanged. With
+   `[diversity] elite_min_distance > 0`, an elite must be at least that far
+   (`gene_distance`) from every better elite, so near copies of the best
+   are skipped; unfilled elite slots go to random phenotypes;
 2. `n_children` children: `n_elite_offspring` of them bred from the
    mean-elites (when there are at least two), the rest from
    `n_selected` tournament-selected parents with the adaptive mutation;
-3. random phenotypes to fill up to `pop_size`.
+3. random phenotypes to fill up to `pop_size`: `[diversity] n_local_random`
+   of them scattered around the elites (see `local_random_phenotypes`), the
+   rest uniform over the parameter bounds.
+
+The mutation, crossover and tournament settings come from
+`settings.mutation` and the diversity settings from `settings.diversity`
+(`DEFAULT_MUTATION_SETTINGS` and `DEFAULT_DIVERSITY_SETTINGS` if missing).
 
 No phenotype appears twice. Duplicates in `population` are dropped before
 the elites are chosen (the copy with the longest fitness history is kept),
@@ -25,33 +34,48 @@ repeat a phenotype already in the next generation are replaced
 """
 function next_generation(population::Vector{Phenotype}, gen::Integer, settings;
                          mutation_rate::Real, mutation_strength::Real)
+    mutation = get(settings, :mutation, DEFAULT_MUTATION_SETTINGS)
+    diversity = get(settings, :diversity, DEFAULT_DIVERSITY_SETTINGS)
+
     n_duplicates = length(duplicate_indices(population))
     n_duplicates > 0 && log_info("Dropped $n_duplicates duplicate phenotypes before selection")
     population = remove_duplicates(population)
 
-    elites_mean, remainder = select_elites_mean(population, settings.n_elites_mean)
-    elites_min = select_elites_best(remainder, settings.n_elites_min)
+    min_distance = diversity.elite_min_distance
+    elites_mean, remainder = select_elites_mean(population, settings.n_elites_mean; min_distance)
+    elites_min = select_elites_best(remainder, settings.n_elites_min; min_distance,
+                                    already_chosen = elites_mean)
     elites = vcat(elites_mean, elites_min)
     @assert length(elites) < settings.pop_size
     log_info("Selected $(length(elites_min)) best-mean elites and $(length(elites_mean)) long-run mean-elites")
     foreach(phenotype -> phenotype.elite = true, elites)
 
-    parents = tournament_select(population, settings.n_selected)
+    parents = tournament_select(population, settings.n_selected; k = mutation.tournament_size)
     children = Phenotype[]
     if length(elites_mean) > 1
         append!(children, make_children(elites_mean, gen, settings.n_elite_offspring;
+                                        pc = mutation.crossover_probability,
+                                        mutation_rate = mutation.elite_offspring_rate,
+                                        mutation_strength = mutation.elite_offspring_strength,
+                                        min_genes_mutated = mutation.min_genes_mutated,
                                         existing = elites))
     end
     append!(children, make_children(parents, gen, settings.n_children - length(children);
-                                    pc = 0.9,
+                                    pc = mutation.crossover_probability,
                                     mutation_rate = Float64(mutation_rate),
                                     mutation_strength = Float64(mutation_strength),
+                                    min_genes_mutated = mutation.min_genes_mutated,
                                     existing = vcat(elites, children)))
 
     next_population = vcat(elites, children)
     n_random = settings.pop_size - length(next_population)
-    append!(next_population, unique_random_phenotypes(n_random, next_population; birth_gen = gen))
-    log_info("Next population: $(length(elites)) elites, $(length(children)) children, $n_random random")
+    n_local = isempty(elites) ? 0 : min(diversity.n_local_random, n_random)
+    append!(next_population, local_random_phenotypes(n_local, elites, next_population;
+                                                     spread = diversity.local_random_spread,
+                                                     birth_gen = gen))
+    append!(next_population, unique_random_phenotypes(n_random - n_local, next_population; birth_gen = gen))
+    log_info("Next population: $(length(elites)) elites, $(length(children)) children, " *
+             "$n_random random ($n_local of them near the elites)")
 
     @assert length(next_population) == settings.pop_size "population needs to be of size $(settings.pop_size)"
     return next_population
@@ -99,21 +123,29 @@ function run_ga!(population::Vector{Phenotype}, generations, settings;
 
         top_min,  idx_min  = select_top_best(population)
         top_mean, idx_mean = select_top_mean(population; min_history_len = 5)
-        update_progress!(progress_state, top_min)
-        mutation_rate, mutation_strength = mutation_from_stagnation(progress_state.stagnation)
+        mutation = get(settings, :mutation, DEFAULT_MUTATION_SETTINGS)
+        update_progress!(progress_state, top_min; tol = mutation.improvement_tol)
+        mutation_rate, mutation_strength = mutation_for_stagnation(progress_state.stagnation, mutation)
 
         save_gen_summary(gen, settings.project_root, top_min, idx_min, top_mean, idx_mean,
                          progress_state.stagnation, mutation_strength, mutation_rate)
         save_generation_info(gen, gen_dir, top_min, idx_min, top_mean, idx_mean)
 
+        evaluated = fitnesses .< PENALTY_FITNESS
+        spread_population, spread_top10 = population_gene_spreads(population, evaluated)
         report = generation_report(gen, gen_dir, population, fitnesses, settings.meg_data_dir;
                                    n_top, elapsed, stopped)
+        report *= "Gene spread (mean RMS gene distance; random phenotypes ≈ 0.41): " *
+                  "population $(round(spread_population; digits = 3)), " *
+                  "top 10 $(round(spread_top10; digits = 3)); " *
+                  "mutation rate $(round(mutation_rate; digits = 3)), " *
+                  "strength $(round(mutation_strength; digits = 3)), " *
+                  "stagnation $(progress_state.stagnation)\n"
         print(io, report); flush(io)
         write(joinpath(gen_dir, "summary.txt"), report)
         log_info("\n" * report)
         get(settings, :plots, true) && save_violin_plot(gen, gen_dir, population, n_top, settings)
 
-        evaluated = fitnesses .< PENALTY_FITNESS
         append_progress_csv(joinpath(settings.ga_data_dir, "progress.csv"), (
             generation = gen,
             best_mean_fitness = mean_fitness(top_min),
@@ -126,6 +158,8 @@ function run_ga!(population::Vector{Phenotype}, generations, settings;
             mutation_strength = mutation_strength,
             minutes = round(elapsed / 60; digits = 2),
             n_early_stopped = count(stopped),
+            gene_spread_population = round(spread_population; digits = 4),
+            gene_spread_top10 = round(spread_top10; digits = 4),
         ))
 
         population = next_generation(population, gen, settings; mutation_rate, mutation_strength)
@@ -148,6 +182,21 @@ function save_violin_plot(gen, gen_dir, population, n_top, settings)
     catch e
         log_info("Violin plot for generation $gen FAILED: $(sprint(showerror, e))")
     end
+end
+
+"""
+    population_gene_spreads(population, evaluated) -> (spread_population, spread_top10)
+
+How spread out the generation is (see `gene_spread`): over every phenotype
+that was evaluated (`evaluated[i]` true, i.e. not failed or early-stopped),
+and over the 10 with the best mean fitness. A top-10 spread near 0 means
+the best phenotypes have converged onto one point.
+"""
+function population_gene_spreads(population::Vector{Phenotype}, evaluated::AbstractVector{Bool})
+    scored = population[evaluated]
+    best_first = sort(population; by = mean_fitness)
+    top10 = best_first[1:min(10, length(best_first))]
+    return gene_spread(scored), gene_spread(top10)
 end
 
 """Seed shared by all phenotypes of generation `gen`."""

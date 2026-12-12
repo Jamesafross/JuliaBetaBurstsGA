@@ -29,6 +29,7 @@ the same `--section.key=value` overrides. Examples you can copy are in
 |---|---|
 | `scripts/generation_report.jl GEN [N_TOP]` | print a generation's report again and redraw its violin plot |
 | `scripts/fitness_of_phenotype.jl GEN PHENOTYPE` | print the fitness of one evaluated phenotype |
+| `scripts/population_diversity.jl GEN [N_TOP]` | how spread out a saved generation and its best phenotypes are (gene distances), to choose `[diversity] elite_min_distance` |
 | `scripts/rescore_phenotypes.jl FILE.json ...` | score saved phenotypes again on the same fresh trials, to compare runs fairly |
 | `python scripts/compare_optimisers.py` | GA vs CMA-ES progress against computing time (numpy, matplotlib) |
 | `python scripts/plot_violins.py GEN` | violin plots by hand (numpy, matplotlib); see `--help` |

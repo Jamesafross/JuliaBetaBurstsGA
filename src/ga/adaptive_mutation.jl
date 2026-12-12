@@ -1,14 +1,33 @@
 # Adaptive mutation: the mutation rate and strength stay low while the GA is
 # improving and ramp up when the best fitness has stagnated for a while.
+# All the numbers come from [mutation] in config.toml (see
+# mutation_settings_from_config); DEFAULT_MUTATION_SETTINGS (src/types.jl) are
+# the values the GA used before they were configurable.
+
+"""
+    mutation_for_stagnation(stagnation, mutation_settings) -> (mutation_rate, mutation_strength)
+
+`mutation_from_stagnation` with its limits taken from `mutation_settings`
+(a NamedTuple like `DEFAULT_MUTATION_SETTINGS`).
+"""
+function mutation_for_stagnation(stagnation::Int, mutation_settings)
+    m = mutation_settings
+    return mutation_from_stagnation(stagnation;
+                                    rate0 = m.rate, strength0 = m.strength,
+                                    rate_max = m.rate_max, strength_max = m.strength_max,
+                                    s_soft = m.stagnation_soft, s_hard = m.stagnation_hard)
+end
 
 """
     update_progress!(progress, best_phenotype; tol = 0.0) -> (improved, best_fitness)
 
 Compare this generation's best mean fitness with the best so far. On an
 improvement (by more than `tol`) record it and reset the stagnation count;
-otherwise add one to the count.
+otherwise add one to the count. A `tol` about the size of the fitness noise
+stops lucky re-scores of the same basin from resetting the count, so the
+mutation can grow when the GA is really stuck.
 """
-function update_progress!(progress::ProgressState, best_phenotype::Phenotype; tol::Float64 = 0.0)
+function update_progress!(progress::ProgressState, best_phenotype::Phenotype; tol::Real = 0.0)
     best_fitness = mean_fitness(best_phenotype)
     improved = best_fitness < progress.best_so_far - tol
     if improved
