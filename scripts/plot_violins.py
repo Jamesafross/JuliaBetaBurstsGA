@@ -19,7 +19,8 @@ Examples (from the repository root):
     python scripts/plot_violins.py --gens 1 5 10 20
 
 Violins are Gaussian KDEs extended 2 bandwidths past the data, like seaborn
-(--no-tails clips them at the data range). Each panel shows the MEG regions (grey, with the MEG interquartile range shaded
+(--no-tails clips them at the data range). By default the plots use the seaborn look of the older GA-BetaBursts plots;
+--style new gives light violins with points, where each panel shows the MEG regions (grey, with the MEG interquartile range shaded
 across the panel) next to each phenotype's simulated trials. Phenotype labels
 give the fitness used for ranking.
 """
@@ -141,6 +142,40 @@ def draw_panel(ax, groups, labels, colors, title, show_points, cut=2.0):
     ax.set_axisbelow(True)
 
 
+OLD_PALETTE = ["#4C72B0", "#55A868", "#C44E52", "#8172B3", "#CCB974", "#64B5CD",
+               "#DD8452", "#937860", "#DA8BC3", "#8C8C8C"]
+
+
+def draw_panel_old(ax, groups, labels, colors, title, show_points, cut=2.0):
+    """Seaborn-style look of the older GA-BetaBursts plots: solid violins with a
+    grey outline, a box (IQR) with whiskers and a white median inside, no extras."""
+    ax.set_ylabel(title, fontsize=15)
+    rng = np.random.default_rng(0)
+    for k, (v, c) in enumerate(zip(groups, colors), start=1):
+        if v.size == 0:
+            ax.text(k, 0.5, "no data", transform=ax.get_xaxis_transform(),
+                    ha="center", va="center", fontsize=10, color="0.5")
+            continue
+        if v.size >= 3 and np.std(v) > 0:
+            y, d = kde(v, cut)
+            half = 0.4 * d / d.max()
+            ax.fill_betweenx(y, k - half, k + half, facecolor=c, edgecolor="#444444",
+                             lw=1.0, zorder=1)
+        q1, med, q3 = np.percentile(v, [25, 50, 75])
+        iqr = q3 - q1
+        lo = v[v >= q1 - 1.5 * iqr].min()
+        hi = v[v <= q3 + 1.5 * iqr].max()
+        ax.vlines(k, lo, hi, color="#444444", lw=1.5, zorder=2)
+        ax.vlines(k, q1, q3, color="#444444", lw=6, zorder=3)
+        ax.hlines(med, k - 0.02, k + 0.02, color="white", lw=1.5, zorder=4)
+        if show_points:
+            ax.scatter(k + rng.uniform(-0.1, 0.1, v.size), v, s=5, color="k", alpha=0.3, lw=0, zorder=2)
+    ax.set_xticks(range(1, len(labels) + 1))
+    ax.set_xticklabels(labels, fontsize=11)
+    ax.set_xlim(0.4, len(labels) + 0.6)
+    ax.tick_params(labelsize=11)
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("gen", nargs="?", type=int, help="generation number (folder GA_data/Gen<gen>)")
@@ -153,7 +188,11 @@ def main():
     p.add_argument("--ga-data", default="GA_data", help="GA output folder (default GA_data)")
     p.add_argument("--meg", default="meg_data", help="folder with real_data_*.txt (default meg_data)")
     p.add_argument("--out", help="output file (.png, .pdf, .svg); default GA_data/Gen<g>/violins_py.png")
-    p.add_argument("--no-points", action="store_true", help="hide the individual trial/region points")
+    p.add_argument("--style", choices=["old", "new"], default="old",
+                   help="old (default): the seaborn look of the older GA-BetaBursts plots; "
+                        "new: light violins with points and the MEG IQR band")
+    p.add_argument("--points", action="store_true", help="old style: also draw the individual points")
+    p.add_argument("--no-points", action="store_true", help="new style: hide the individual points")
     p.add_argument("--cut", type=float, default=2.0,
                    help="extend each violin this many KDE bandwidths past the data (default 2, like seaborn)")
     p.add_argument("--no-tails", action="store_true", help="clip violins at the data min/max (same as --cut 0)")
@@ -199,7 +238,11 @@ def main():
         sys.exit("nothing to plot: no scored phenotypes found")
 
     labels = ["MEG"] + [e[0] for e in entries]
-    colors = [MEG_COLOR] + [PALETTE[k % len(PALETTE)] for k in range(len(entries))]
+    old = a.style == "old"
+    if old:
+        colors = [OLD_PALETTE[k % len(OLD_PALETTE)] for k in range(len(labels))]
+    else:
+        colors = [MEG_COLOR] + [PALETTE[k % len(PALETTE)] for k in range(len(entries))]
     n = len(a.stats)
     ncol = 2 if n > 1 else 1
     nrow = math.ceil(n / ncol)
@@ -209,12 +252,17 @@ def main():
         suffix, panel_title = STATS[key]
         groups = [read_stat(os.path.join(a.meg, f"real_data_{suffix}.txt"))]
         groups += [read_stat(os.path.join(d, f"pop_current_{suffix}.txt")) for _, d in entries]
-        draw_panel(ax, groups, labels, colors, panel_title, not a.no_points, 0.0 if a.no_tails else a.cut)
+        cut = 0.0 if a.no_tails else a.cut
+        if old:
+            draw_panel_old(ax, groups, labels, colors, panel_title, a.points, cut)
+        else:
+            draw_panel(ax, groups, labels, colors, panel_title, not a.no_points, cut)
     for ax in list(axes.flat)[n:]:
         ax.set_visible(False)
     fig.suptitle(title, fontsize=14, fontweight="bold")
-    fig.text(0.99, 0.005, "shaded band: MEG interquartile range; dashed: MEG median; bar: IQR; dot: median",
-             ha="right", va="bottom", fontsize=8, color="0.4")
+    if not old:
+        fig.text(0.99, 0.005, "shaded band: MEG interquartile range; dashed: MEG median; bar: IQR; dot: median",
+                 ha="right", va="bottom", fontsize=8, color="0.4")
     fig.tight_layout(rect=(0, 0.02, 1, 0.97))
 
     out = a.out or default_out
