@@ -86,6 +86,11 @@ To use a newer HMMMAR after it changes: `julia --project=. -e 'using Pkg; Pkg.up
   rate and time between bursts for the top `n_top` phenotypes (their
   simulated trials) next to the MEG regions, with the MEG median dashed.
   Turn off with `[output] plots = false`.
+- For nicer plots by hand, `scripts/plot_violins.py` (needs numpy and
+  matplotlib) reads the same files:
+  `python scripts/plot_violins.py 12` (top 5 of Gen12),
+  `--top 8 --rank mean`, `--phenotypes 3 17 41`, `--gens 1 5 10 20` (best
+  phenotype per generation), `--out fig.pdf`. See `--help`.
 - `GA_data/progress.csv` gets one row per generation (best and median
   fitness, failures, stagnation, mutation, minutes) for plotting.
 

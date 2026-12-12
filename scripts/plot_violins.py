@@ -1,0 +1,216 @@
+#!/usr/bin/env python3
+"""Violin plots of burst statistics: top GA phenotypes vs the MEG reference.
+
+Run by hand on the output of a GA run (it is not part of the run itself).
+Needs numpy and matplotlib.
+
+Examples (from the repository root):
+
+    # top 5 phenotypes of generation 12, ranked by this generation's fitness
+    python scripts/plot_violins.py 12
+
+    # top 8, ranked by mean fitness over each phenotype's life, saved as PDF
+    python scripts/plot_violins.py 12 --top 8 --rank mean --out gen12.pdf
+
+    # chosen phenotypes only
+    python scripts/plot_violins.py 12 --phenotypes 3 17 41
+
+    # the best phenotype of several generations, to see the GA converge
+    python scripts/plot_violins.py --gens 1 5 10 20
+
+Each panel shows the MEG regions (grey, with the MEG interquartile range shaded
+across the panel) next to each phenotype's simulated trials. Phenotype labels
+give the fitness used for ranking.
+"""
+
+import argparse
+import json
+import math
+import os
+import sys
+
+import numpy as np
+import matplotlib.pyplot as plt
+
+PENALTY = 1e8  # GA penalty fitness is 1e9; anything above this counts as failed
+
+# (file suffix, panel title)
+STATS = {
+    "duration": ("burst_duration", "Burst duration (ms)"),
+    "power": ("burst_power", "Burst amplitude"),
+    "rate": ("num_bursts", "Burst rate (per s)"),
+    "interval": ("burst_interval", "Time between bursts (ms)"),
+}
+
+MEG_COLOR = "#8c8c8c"
+PALETTE = ["#0072B2", "#E69F00", "#009E73", "#CC79A7", "#56B4E9",
+           "#D55E00", "#F0E442", "#000000", "#999999", "#882255"]
+
+
+def read_stat(path):
+    """Finite values in a whitespace-separated stat file; empty if missing."""
+    if not os.path.isfile(path):
+        return np.array([])
+    try:
+        x = np.loadtxt(path, ndmin=1).ravel()
+    except ValueError:
+        return np.array([])
+    return x[np.isfinite(x)]
+
+
+def phenotype_dirs(gen_dir):
+    """{index: path} for every Phenotype<i> folder in a generation."""
+    out = {}
+    for name in os.listdir(gen_dir):
+        if name.startswith("Phenotype") and name[9:].isdigit():
+            out[int(name[9:])] = os.path.join(gen_dir, name)
+    return out
+
+
+def phenotype_fitness(ph_dir, i, rank):
+    """Fitness of one phenotype from its phenotype<i>.json (inf if absent/failed)."""
+    path = os.path.join(ph_dir, f"phenotype{i}.json")
+    if not os.path.isfile(path):
+        return math.inf
+    with open(path) as f:
+        data = json.load(f)
+    hist = [h for h in (data.get("fitness_history") or []) if h is not None]
+    if rank == "mean" and hist:
+        ok = [h for h in hist if h < PENALTY]
+        f = float(np.mean(ok)) if ok else math.inf
+    else:
+        f = data.get("current_fitness")
+        f = math.inf if f is None else float(f)
+    return f if f < PENALTY else math.inf
+
+
+def ranked_phenotypes(gen_dir, rank):
+    """[(index, fitness, dir)] sorted best first."""
+    rows = [(i, phenotype_fitness(d, i, rank), d) for i, d in phenotype_dirs(gen_dir).items()]
+    rows.sort(key=lambda r: (r[1], r[0]))
+    return rows
+
+
+def fmt(f):
+    if not math.isfinite(f):
+        return "failed"
+    return f"{f:.3g}"
+
+
+def draw_panel(ax, groups, labels, colors, title, show_points):
+    ax.set_title(title, fontsize=12, fontweight="bold", loc="left")
+    meg = groups[0]
+    if meg.size:
+        q1, med, q3 = np.percentile(meg, [25, 50, 75])
+        ax.axhspan(q1, q3, color=MEG_COLOR, alpha=0.12, lw=0, zorder=0)
+        ax.axhline(med, color=MEG_COLOR, ls="--", lw=1, zorder=0)
+    rng = np.random.default_rng(0)
+    for k, (v, c) in enumerate(zip(groups, colors), start=1):
+        if v.size == 0:
+            ax.text(k, 0.5, "no data", transform=ax.get_xaxis_transform(),
+                    ha="center", va="center", fontsize=9, color="0.5")
+            continue
+        if v.size >= 3 and np.std(v) > 0:
+            parts = ax.violinplot(v, positions=[k], widths=0.8, showextrema=False)
+            for body in parts["bodies"]:
+                body.set_facecolor(c)
+                body.set_edgecolor(c)
+                body.set_alpha(0.35)
+                body.set_linewidth(1.2)
+        q1, med, q3 = np.percentile(v, [25, 50, 75])
+        ax.vlines(k, q1, q3, color=c, lw=5, zorder=3)
+        ax.scatter([k], [med], color="white", edgecolor=c, s=28, zorder=4, lw=1.5)
+        if show_points:
+            jitter = rng.uniform(-0.12, 0.12, v.size)
+            ax.scatter(k + jitter, v, s=6, color=c, alpha=0.45, lw=0, zorder=2)
+    ax.set_xticks(range(1, len(labels) + 1))
+    ax.set_xticklabels(labels, fontsize=9)
+    ax.set_xlim(0.4, len(labels) + 0.6)
+    ax.spines[["top", "right"]].set_visible(False)
+    ax.grid(axis="y", color="0.92", lw=0.8)
+    ax.set_axisbelow(True)
+
+
+def main():
+    p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    p.add_argument("gen", nargs="?", type=int, help="generation number (folder GA_data/Gen<gen>)")
+    p.add_argument("--gens", type=int, nargs="+", help="plot the best phenotype of each of these generations")
+    p.add_argument("--top", type=int, default=5, help="number of phenotypes to show (default 5)")
+    p.add_argument("--rank", choices=["current", "mean"], default="current",
+                   help="rank by this generation's fitness (current) or mean over its life (mean)")
+    p.add_argument("--phenotypes", type=int, nargs="+", help="plot these phenotype indices instead of the top ones")
+    p.add_argument("--stats", nargs="+", choices=list(STATS), default=list(STATS), help="panels to draw")
+    p.add_argument("--ga-data", default="GA_data", help="GA output folder (default GA_data)")
+    p.add_argument("--meg", default="meg_data", help="folder with real_data_*.txt (default meg_data)")
+    p.add_argument("--out", help="output file (.png, .pdf, .svg); default GA_data/Gen<g>/violins_py.png")
+    p.add_argument("--no-points", action="store_true", help="hide the individual trial/region points")
+    p.add_argument("--dpi", type=int, default=200)
+    p.add_argument("--show", action="store_true", help="also open an interactive window")
+    a = p.parse_args()
+
+    if (a.gen is None) == (a.gens is None):
+        p.error("give a generation number or --gens, not both")
+
+    # groups: list of (label, dir) to compare against MEG
+    entries = []
+    if a.gens:
+        for g in a.gens:
+            gen_dir = os.path.join(a.ga_data, f"Gen{g}")
+            if not os.path.isdir(gen_dir):
+                sys.exit(f"missing {gen_dir}")
+            ranked = ranked_phenotypes(gen_dir, a.rank)
+            if not ranked or not math.isfinite(ranked[0][1]):
+                print(f"Gen{g}: no scored phenotypes, skipped", file=sys.stderr)
+                continue
+            i, f, d = ranked[0]
+            entries.append((f"Gen {g}\n#{i}  {fmt(f)}", d))
+        title = f"Best phenotype per generation vs MEG (ranked by {a.rank} fitness)"
+        default_out = os.path.join(a.ga_data, f"violins_gens_{'-'.join(map(str, a.gens))}.png")
+    else:
+        gen_dir = os.path.join(a.ga_data, f"Gen{a.gen}")
+        if not os.path.isdir(gen_dir):
+            sys.exit(f"missing {gen_dir}")
+        ranked = ranked_phenotypes(gen_dir, a.rank)
+        if a.phenotypes:
+            by_index = {r[0]: r for r in ranked}
+            missing = [i for i in a.phenotypes if i not in by_index]
+            if missing:
+                sys.exit(f"no Phenotype folder for {missing} in {gen_dir}")
+            chosen = [by_index[i] for i in a.phenotypes]
+        else:
+            chosen = [r for r in ranked if math.isfinite(r[1])][: a.top]
+        entries = [(f"#{i}\n{fmt(f)}", d) for i, f, d in chosen]
+        title = f"Generation {a.gen}: phenotypes (simulated trials) vs MEG (regions)"
+        default_out = os.path.join(gen_dir, "violins_py.png")
+    if not entries:
+        sys.exit("nothing to plot: no scored phenotypes found")
+
+    labels = ["MEG"] + [e[0] for e in entries]
+    colors = [MEG_COLOR] + [PALETTE[k % len(PALETTE)] for k in range(len(entries))]
+    n = len(a.stats)
+    ncol = 2 if n > 1 else 1
+    nrow = math.ceil(n / ncol)
+    width = max(7, 2.0 + 1.0 * len(labels)) * ncol
+    fig, axes = plt.subplots(nrow, ncol, figsize=(width, 3.8 * nrow), squeeze=False)
+    for ax, key in zip(axes.flat, a.stats):
+        suffix, panel_title = STATS[key]
+        groups = [read_stat(os.path.join(a.meg, f"real_data_{suffix}.txt"))]
+        groups += [read_stat(os.path.join(d, f"pop_current_{suffix}.txt")) for _, d in entries]
+        draw_panel(ax, groups, labels, colors, panel_title, not a.no_points)
+    for ax in list(axes.flat)[n:]:
+        ax.set_visible(False)
+    fig.suptitle(title, fontsize=14, fontweight="bold")
+    fig.text(0.99, 0.005, "shaded band: MEG interquartile range; dashed: MEG median; bar: IQR; dot: median",
+             ha="right", va="bottom", fontsize=8, color="0.4")
+    fig.tight_layout(rect=(0, 0.02, 1, 0.97))
+
+    out = a.out or default_out
+    os.makedirs(os.path.dirname(os.path.abspath(out)), exist_ok=True)
+    fig.savefig(out, dpi=a.dpi)
+    print(f"saved {out}")
+    if a.show:
+        plt.show()
+
+
+if __name__ == "__main__":
+    main()
