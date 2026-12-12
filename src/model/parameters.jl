@@ -1,14 +1,23 @@
+# Converting model parameters to and from plain vectors, and drawing random
+# parameter sets within PARAM_BOUNDS.
 
-function vector_to_params(x::AbstractVector{<:Real})
-    @assert length(x) == length(GA_PARAM_ORDER)
-    kwargs = (GA_PARAM_ORDER[i] => Float64(x[i]) for i in eachindex(GA_PARAM_ORDER))
-    return MassModelParameters(; kwargs...)
+"""
+    vector_to_params(values) -> MassModelParameters
+
+Parameters from a vector of values in `GA_PARAM_ORDER`.
+"""
+function vector_to_params(values::AbstractVector{<:Real})
+    @assert length(values) == length(GA_PARAM_ORDER)
+    return MassModelParameters(; (name => Float64(values[i])
+                                  for (i, name) in enumerate(GA_PARAM_ORDER))...)
 end
 
-function params_to_vector(p::MassModelParameters)
-    return [getfield(p, name) for name in GA_PARAM_ORDER]
-end
+"""
+    params_to_vector(params) -> Vector{Float64}
 
+The parameter values as a vector, in `GA_PARAM_ORDER`.
+"""
+params_to_vector(params::MassModelParameters) = [getfield(params, name) for name in GA_PARAM_ORDER]
 
 """
     random_mass_model_parameters(rng) -> MassModelParameters
@@ -20,15 +29,8 @@ blow-ups and burst-free phenotypes, 60% of random phenotypes against 27%).
 function random_mass_model_parameters(rng::AbstractRNG = Random.default_rng())
     values = Dict{Symbol,Float64}()
     for name in GA_PARAM_ORDER
-        lo, hi = PARAM_BOUNDS[name]
-        values[name] = lo + (hi - lo) * rand(rng)
+        low, high = PARAM_BOUNDS[name]
+        values[name] = low + (high - low) * rand(rng)
     end
     return MassModelParameters(; (name => values[name] for name in GA_PARAM_ORDER)...)
 end
-
-
-function random_param_vector(rng::AbstractRNG = Random.default_rng())
-    p = random_mass_model_parameters(rng)
-    return params_to_vector(p)
-end
-

@@ -1,7 +1,7 @@
 # Loads all GA code (types and functions) without reading config.toml or
 # starting the logger, so tests can use it on its own. init.jl includes this.
 
-include(joinpath(@__DIR__, "structures.jl"))
+include(joinpath(@__DIR__, "types.jl"))
 
 for sub in ("io", "model", "ga", "bursts")
     dir = joinpath(@__DIR__, sub)

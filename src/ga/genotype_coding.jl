@@ -16,15 +16,16 @@ Reasons why `names` cannot be log-coded (unknown parameter, or a lower bound
 that is not positive). Empty when they all can.
 """
 function log_scale_problems(names)
-    errs = String[]
-    for n in Symbol.(names)
-        if !haskey(PARAM_BOUNDS, n)
-            push!(errs, "unknown parameter \"$n\"")
-        elseif PARAM_BOUNDS[n][1] <= 0
-            push!(errs, "\"$n\" cannot be log-scaled: its lower bound $(PARAM_BOUNDS[n][1]) is not positive")
+    problems = String[]
+    for name in Symbol.(names)
+        if !haskey(PARAM_BOUNDS, name)
+            push!(problems, "unknown parameter \"$name\"")
+        elseif PARAM_BOUNDS[name][1] <= 0
+            push!(problems, "\"$name\" cannot be log-scaled: its lower bound " *
+                            "$(PARAM_BOUNDS[name][1]) is not positive")
         end
     end
-    return errs
+    return problems
 end
 
 """
@@ -33,34 +34,42 @@ end
 Choose which parameters are coded on a log10 scale (all others linearly).
 """
 function set_log_scaled!(names)
-    errs = log_scale_problems(names)
-    isempty(errs) || throw(ArgumentError(join(errs, "; ")))
+    problems = log_scale_problems(names)
+    isempty(problems) || throw(ArgumentError(join(problems, "; ")))
     empty!(LOG_SCALED)
     union!(LOG_SCALED, Symbol.(names))
     return LOG_SCALED
 end
 
+"""True if parameter `name` is coded on a log10 scale."""
 is_log_scaled(name::Symbol) = name in LOG_SCALED
 
-"""Gene in [0, 1] for value `val` of parameter `name`."""
-function encode_param(name::Symbol, val::Real)
-    lo, hi = PARAM_BOUNDS[name]
-    x = is_log_scaled(name) ? (log10(val) - log10(lo)) / (log10(hi) - log10(lo)) :
-                              (val - lo) / (hi - lo)
-    return Float64(x)
+"""Gene in [0, 1] for value `value` of parameter `name`."""
+function encode_param(name::Symbol, value::Real)
+    low, high = PARAM_BOUNDS[name]
+    if is_log_scaled(name)
+        gene = (log10(value) - log10(low)) / (log10(high) - log10(low))
+    else
+        gene = (value - low) / (high - low)
+    end
+    return Float64(gene)
 end
 
-"""Value of parameter `name` for gene `x` in [0, 1]."""
-function decode_param(name::Symbol, x::Real)
-    lo, hi = PARAM_BOUNDS[name]
-    is_log_scaled(name) && return exp10(log10(lo) + x * (log10(hi) - log10(lo)))
-    return lo + x * (hi - lo)
+"""Value of parameter `name` for gene `gene` in [0, 1]."""
+function decode_param(name::Symbol, gene::Real)
+    low, high = PARAM_BOUNDS[name]
+    is_log_scaled(name) && return exp10(log10(low) + gene * (log10(high) - log10(low)))
+    return low + gene * (high - low)
 end
 
-encode_params(p::MassModelParameters) = [encode_param(k, getfield(p, k)) for k in GA_PARAM_ORDER]
+"""The chromosome (genes in `GA_PARAM_ORDER`) for a set of parameters."""
+encode_params(params::MassModelParameters) =
+    [encode_param(name, getfield(params, name)) for name in GA_PARAM_ORDER]
 
-function decode_params(x::AbstractVector{<:Real})
-    length(x) == length(GA_PARAM_ORDER) ||
-        throw(ArgumentError("chromosome has $(length(x)) genes, expected $(length(GA_PARAM_ORDER))"))
-    return MassModelParameters(; (k => decode_param(k, x[i]) for (i, k) in enumerate(GA_PARAM_ORDER))...)
+"""The parameters coded by a chromosome."""
+function decode_params(chromosome::AbstractVector{<:Real})
+    length(chromosome) == length(GA_PARAM_ORDER) || throw(ArgumentError(
+        "chromosome has $(length(chromosome)) genes, expected $(length(GA_PARAM_ORDER))"))
+    return MassModelParameters(; (name => decode_param(name, chromosome[i])
+                                  for (i, name) in enumerate(GA_PARAM_ORDER))...)
 end

@@ -1,14 +1,20 @@
 # Generation tracking: a progress line per phenotype while a generation runs,
 # and a report comparing the best phenotypes with the MEG data when it ends.
 
+"""A number for display, to `d` significant digits ("penalty", "NaN" or "-" where they apply)."""
 fmt(x::Real; d = 3) = x >= PENALTY_FITNESS ? "penalty" : isfinite(x) ? string(round(x; sigdigits = d)) : "NaN"
 fmt(::Nothing; d = 3) = "-"
 
-function fmt_duration(s::Real)
-    s < 90 && return "$(round(Int, s)) s"
-    s < 5400 && return "$(round(s / 60; digits = 1)) min"
-    return "$(round(s / 3600; digits = 1)) h"
+"""A time in seconds as e.g. "45 s", "12.5 min" or "3.2 h"."""
+function fmt_duration(seconds::Real)
+    seconds < 90 && return "$(round(Int, seconds)) s"
+    seconds < 5400 && return "$(round(seconds / 60; digits = 1)) min"
+    return "$(round(seconds / 3600; digits = 1)) h"
 end
+
+"""Simulated length of one trial, in seconds."""
+trial_seconds(sp::SolverParameters) =
+    round(length(sp.time_range) * (sp.time_range[2] - sp.time_range[1]) / 1000; digits = 1)
 
 """
     progress_line(gen, i, n, ph, fitness, terms, err, best, dt, elapsed;
@@ -24,33 +30,36 @@ trials (shown when known).
 """
 function progress_line(gen, i, n, ph, fitness, terms, err, best, dt, elapsed;
                        done = i, stopped = false, partial = NaN)
-    s = "[Gen $gen] $i/$n Phenotype$i  "
+    line = "[Gen $gen] $i/$n Phenotype$i  "
     if err === nothing
-        s *= "fitness $(fmt(fitness))"
-        terms === nothing || (s *= " = " * join(("$(short_stat(k)) $(fmt(v))" for (k, v) in pairs(terms)), " + "))
-        isfinite(partial) && (s *= "  (partial $(fmt(partial)))")
+        line *= "fitness $(fmt(fitness))"
+        if terms !== nothing
+            line *= " = " * join(("$(short_stat(name)) $(fmt(value))" for (name, value) in pairs(terms)), " + ")
+        end
+        isfinite(partial) && (line *= "  (partial $(fmt(partial)))")
     else
-        s *= stopped ? "EARLY STOP ($err)" : "FAILED ($err)"
+        line *= stopped ? "EARLY STOP ($err)" : "FAILED ($err)"
     end
-    if length(ph.fitness_history) > 1
-        s *= "  ($(ph.elite ? "elite, " : "")mean $(fmt(mean_fitness(ph))) over $(length(ph.fitness_history)))"
+    n_evals = length(ph.fitness_history)
+    if n_evals > 1
+        line *= "  ($(ph.elite ? "elite, " : "")mean $(fmt(mean_fitness(ph))) over $n_evals)"
     end
     eta = elapsed / done * (n - done)
-    s *= "  best $(fmt(best))  $(fmt_duration(dt))  ETA $(fmt_duration(eta))"
-    return s
+    line *= "  best $(fmt(best))  $(fmt_duration(dt))  ETA $(fmt_duration(eta))"
+    return line
 end
 
+"""Width of each fitness-term column in the progress rows."""
 const ROW_STATS_W = 7
 
 """Column header printed at the start of each generation."""
 function progress_header(gen, n, sp::SolverParameters, stats; ngens = nothing, first_trials = 0)
-    g = ngens === nothing ? "$gen" : "$gen/$ngens"
-    dur = round(length(sp.time_range) * (sp.time_range[2] - sp.time_range[1]) / 1000; digits = 1)
-    head = "Generation $g  ·  $n phenotypes × $(sp.num_trials) trials × $(fmt(dur)) s"
-    first_trials > 0 && (head *= "  ·  early stop after $first_trials trials")
-    cols = lpad("#", 5) * lpad("fitness", 10) * join(lpad.(short_stat.(stats), ROW_STATS_W)) *
-           "   " * rpad("mean (n)", 12) * lpad("best", 8) * lpad("time", 8) * lpad("ETA", 9)
-    return "\n" * head * "\n" * cols
+    gen_label = ngens === nothing ? "$gen" : "$gen/$ngens"
+    title = "Generation $gen_label  ·  $n phenotypes × $(sp.num_trials) trials × $(fmt(trial_seconds(sp))) s"
+    first_trials > 0 && (title *= "  ·  early stop after $first_trials trials")
+    columns = lpad("#", 5) * lpad("fitness", 10) * join(lpad.(short_stat.(stats), ROW_STATS_W)) *
+              "   " * rpad("mean (n)", 12) * lpad("best", 8) * lpad("time", 8) * lpad("ETA", 9)
+    return "\n" * title * "\n" * columns
 end
 
 """
@@ -64,41 +73,46 @@ function progress_row(i, n, ph, fitness, terms, err, best, dt, elapsed, stats;
                       done = i, stopped = false)
     eta = fmt_duration(elapsed / done * (n - done))
     if err !== nothing
-        w = length(stats) * ROW_STATS_W + 3 + 12
-        msg = length(err) > w - 2 ? first(err, w - 3) * "…" : err
-        return lpad(i, 5) * lpad(stopped ? "stopped" : "failed", 10) * "   " * rpad(msg, w - 3) *
+        width = length(stats) * ROW_STATS_W + 3 + 12   # the term and mean columns
+        message = length(err) > width - 2 ? first(err, width - 3) * "…" : err
+        return lpad(i, 5) * lpad(stopped ? "stopped" : "failed", 10) * "   " * rpad(message, width - 3) *
                lpad(fmt(best), 8) * lpad(fmt_duration(dt), 8) * lpad(eta, 9)
     end
-    t = terms === nothing ? fill("-", length(stats)) : [fmt(get(terms, k, NaN)) for k in stats]
-    m = length(ph.fitness_history) > 1 ?
-        "$(fmt(mean_fitness(ph))) ($(length(ph.fitness_history)))$(ph.elite ? "*" : "")" : ""
-    return lpad(i, 5) * lpad(fmt(fitness), 10) * join(lpad.(t, ROW_STATS_W)) * "   " *
-           rpad(m, 12) * lpad(fmt(best), 8) * lpad(fmt_duration(dt), 8) * lpad(eta, 9)
+    term_columns = terms === nothing ? fill("-", length(stats)) :
+                   [fmt(get(terms, name, NaN)) for name in stats]
+    n_evals = length(ph.fitness_history)
+    mean_column = n_evals > 1 ? "$(fmt(mean_fitness(ph))) ($n_evals)$(ph.elite ? "*" : "")" : ""
+    return lpad(i, 5) * lpad(fmt(fitness), 10) * join(lpad.(term_columns, ROW_STATS_W)) * "   " *
+           rpad(mean_column, 12) * lpad(fmt(best), 8) * lpad(fmt_duration(dt), 8) * lpad(eta, 9)
 end
 
 """Short description of a run, printed once at the start."""
-function run_header(s, generations)
-    sp = s.solver_parameters
-    dur = round(length(sp.time_range) * (sp.time_range[2] - sp.time_range[1]) / 1000; digits = 1)
+function run_header(settings, generations)
+    sp = settings.solver_parameters
     return """
-    JuliaBetaBurstsGA  ·  generations $(first(generations))-$(last(generations))  ·  population $(s.pop_size)  ·  $(Threads.nthreads()) threads
-    trials $(sp.num_trials) × $(fmt(dur)) s at $(s.sampling_rate) Hz  ·  seed $(s.seed)  ·  fitness $(fmt_fitness_options())
-    $(fmt_early_stop(get(s, :early_stop, nothing), sp.num_trials))  ·  log10-coded: $(fmt_log_scaled())
-    output $(s.ga_data_dir)  ·  details in ga_log.txt"""
+    JuliaBetaBurstsGA  ·  generations $(first(generations))-$(last(generations))  ·  population $(settings.pop_size)  ·  $(Threads.nthreads()) threads
+    trials $(sp.num_trials) × $(fmt(trial_seconds(sp))) s at $(settings.sampling_rate) Hz  ·  seed $(settings.seed)  ·  fitness $(fmt_fitness_options())
+    $(fmt_early_stop(get(settings, :early_stop, nothing), sp.num_trials))  ·  log10-coded: $(fmt_log_scaled())
+    output $(settings.ga_data_dir)  ·  details in ga_log.txt"""
 end
 
+"""One-line description of the early-stopping settings `es`."""
 function fmt_early_stop(es, num_trials)
     (es === nothing || !es.enabled || !(0 < es.first_trials < num_trials)) && return "early stop off"
     return "early stop after $(es.first_trials) trials if partial fitness > $(es.margin) × " *
            "q$(round(Int, 100 * es.quantile)) of the elites'"
 end
 
+"""The log10-coded parameters, in chromosome order."""
 fmt_log_scaled() = isempty(LOG_SCALED) ? "none" :
     join(filter(in(LOG_SCALED), collect(GA_PARAM_ORDER)), ", ")
 
+"""The fitness statistics and how they are scaled, for the run header."""
 fmt_fitness_options() = "$(join(fitness_options_stats(), ", ")) scaled by $(get(fitness_options, :scale, :meg_std))"
 
-short_stat(k::Symbol) = get((duration = "dur", power = "pow", num_bursts = "rate", interval = "int"), k, string(k))
+"""Short column label for a burst statistic, e.g. `:duration` -> "dur"."""
+short_stat(name::Symbol) =
+    get((duration = "dur", power = "pow", num_bursts = "rate", interval = "int"), name, string(name))
 
 """
     burst_summary(dir, prefix) -> NamedTuple
@@ -108,16 +122,18 @@ values (trials for the model, regions for the MEG data), plus the fraction
 that were finite.
 """
 function burst_summary(dir::AbstractString, prefix::AbstractString)
-    vals = map(values(BURST_STAT_SUFFIXES)) do suffix
+    # (median, fraction finite) for each statistic
+    summaries = map(values(BURST_STAT_SUFFIXES)) do suffix
         path = joinpath(dir, "$(prefix)_$(suffix).txt")
         isfile(path) || return (NaN, NaN)
-        v = vec(Float64.(readdlm(path)))
-        f = filter(isfinite, v)
-        (isempty(f) ? NaN : median(f), length(f) / max(length(v), 1))
+        all_values = vec(Float64.(readdlm(path)))
+        finite_values = filter(isfinite, all_values)
+        median_value = isempty(finite_values) ? NaN : median(finite_values)
+        (median_value, length(finite_values) / max(length(all_values), 1))
     end
-    med = NamedTuple{keys(BURST_STAT_SUFFIXES)}(first.(vals))
-    fr = filter(!isnan, collect(last.(vals)))
-    return (; med..., finite = isempty(fr) ? NaN : minimum(fr))
+    medians = NamedTuple{keys(BURST_STAT_SUFFIXES)}(first.(summaries))
+    finite_fractions = filter(!isnan, collect(last.(summaries)))
+    return (; medians..., finite = isempty(finite_fractions) ? NaN : minimum(finite_fractions))
 end
 
 """
@@ -135,58 +151,60 @@ function generation_report(gen::Integer, gen_dir::AbstractString, population::Ve
                            stopped::AbstractVector{Bool} = falses(length(population)))
     io = IOBuffer()
     n = length(population)
-    ok = fitnesses .< PENALTY_FITNESS
-    nstop = count(stopped)
+    evaluated = fitnesses .< PENALTY_FITNESS
+    n_stopped = count(stopped)
     println(io, "="^78)
     println(io, "Generation $gen finished", isfinite(elapsed) ? " in $(fmt_duration(elapsed))" : "",
-            ": $n phenotypes, $(count(!, ok) - nstop) failed, $nstop stopped early")
-    if any(ok)
-        f = fitnesses[ok]
-        println(io, "Fitness this generation: best $(fmt(minimum(f))), median $(fmt(median(f))), ",
-                "worst $(fmt(maximum(f)))")
+            ": $n phenotypes, $(count(!, evaluated) - n_stopped) failed, $n_stopped stopped early")
+    if any(evaluated)
+        scores = fitnesses[evaluated]
+        println(io, "Fitness this generation: best $(fmt(minimum(scores))), median $(fmt(median(scores))), ",
+                "worst $(fmt(maximum(scores)))")
     end
     order = sortperm(mean_fitness.(population))
     top = order[1:min(n_top, n)]
 
     println(io, "\nTop $(length(top)) by mean fitness over all evaluations (lower is better):")
     stats = fitness_options_stats()
-    hdr = rpad("rank", 5) * rpad("pheno", 7) * rpad("elite", 6) * rpad("evals", 6) *
-          rpad("this gen", 10) * rpad("mean", 9) * join(rpad.(short_stat.(stats), 8))
-    println(io, hdr)
-    for (r, i) in enumerate(top)
+    header = rpad("rank", 5) * rpad("pheno", 7) * rpad("elite", 6) * rpad("evals", 6) *
+             rpad("this gen", 10) * rpad("mean", 9) * join(rpad.(short_stat.(stats), 8))
+    println(io, header)
+    for (rank, i) in enumerate(top)
         ph = population[i]
-        ph_dir = joinpath(gen_dir, "Phenotype$i")
         terms = try
-            fitness_terms(meg_data_dir, ph_dir; fitness_options...)
+            fitness_terms(meg_data_dir, joinpath(gen_dir, "Phenotype$i"); fitness_options...)
         catch
             nothing
         end
-        tcols = terms === nothing ? fill("-", length(stats)) : [fmt(terms[k]) for k in stats]
-        println(io, rpad(r, 5), rpad(i, 7), rpad(ph.elite ? "yes" : "", 6),
+        term_columns = terms === nothing ? fill("-", length(stats)) : [fmt(terms[name]) for name in stats]
+        println(io, rpad(rank, 5), rpad(i, 7), rpad(ph.elite ? "yes" : "", 6),
                 rpad(length(ph.fitness_history), 6), rpad(fmt(fitnesses[i]), 10),
-                rpad(fmt(mean_fitness(ph)), 9), join(rpad.(tcols, 8)))
+                rpad(fmt(mean_fitness(ph)), 9), join(rpad.(term_columns, 8)))
     end
 
     println(io, "\nBurst statistics, median over trials (MEG: over regions):")
     println(io, rpad("", 8), rpad("dur (ms)", 10), rpad("power", 9), rpad("rate (/s)", 11),
             rpad("int (ms)", 10), "finite")
-    row(label, s) = println(io, rpad(label, 8), rpad(fmt(s.duration), 10), rpad(fmt(s.power), 9),
-                            rpad(fmt(s.num_bursts), 11), rpad(fmt(s.interval), 10),
-                            isnan(s.finite) ? "-" : "$(round(Int, 100 * s.finite))%")
+    row(label, summary) = println(io, rpad(label, 8), rpad(fmt(summary.duration), 10),
+                                  rpad(fmt(summary.power), 9), rpad(fmt(summary.num_bursts), 11),
+                                  rpad(fmt(summary.interval), 10),
+                                  isnan(summary.finite) ? "-" : "$(round(Int, 100 * summary.finite))%")
     row("MEG", burst_summary(meg_data_dir, "real_data"))
     for i in top
         row("#$i", burst_summary(joinpath(gen_dir, "Phenotype$i"), "pop_current"))
     end
 
     println(io, "\nParameters of the best phenotype (#$(top[1])):")
-    p = population[top[1]].params
-    for chunk in Iterators.partition(GA_PARAM_ORDER, 7)
-        println(io, "  ", join((rpad("$k=$(round(getfield(p, k); sigdigits = 4))", 14) for k in chunk)))
+    best_params = population[top[1]].params
+    for names in Iterators.partition(GA_PARAM_ORDER, 7)
+        println(io, "  ", join((rpad("$name=$(round(getfield(best_params, name); sigdigits = 4))", 14)
+                                for name in names)))
     end
     println(io, "="^78)
     return String(take!(io))
 end
 
+"""The burst statistics the fitness uses (from the global `fitness_options`)."""
 fitness_options_stats() = Tuple(get(fitness_options, :stats, (:duration, :power, :num_bursts)))
 
 """
@@ -196,8 +214,8 @@ Append one row per generation to a CSV (header written on first use).
 """
 function append_progress_csv(path::AbstractString, row::NamedTuple)
     header = join(keys(row), ",")
-    newfile = !isfile(path)
-    if !newfile
+    new_file = !isfile(path)
+    if !new_file
         # a run restarted with more columns than before: update the header
         # (older rows just miss the new columns)
         lines = readlines(path)
@@ -207,7 +225,7 @@ function append_progress_csv(path::AbstractString, row::NamedTuple)
         end
     end
     open(path, "a") do io
-        newfile && println(io, header)
+        new_file && println(io, header)
         println(io, join((x isa Real ? string(x) : "\"$x\"" for x in values(row)), ","))
     end
     return path

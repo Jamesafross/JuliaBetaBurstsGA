@@ -59,7 +59,7 @@ thread count uses the machine best.
 ## Genotype coding
 
 Each parameter is a gene in [0, 1] between its bounds (`PARAM_BOUNDS` in
-`src/structures.jl`). Parameters spanning decades from a positive lower bound
+`src/types.jl`). Parameters spanning decades from a positive lower bound
 (σE, σI, the four α and ΔE, ΔI by default; `[genotype] log_scale`) are coded
 on a log10 scale, so a mutation step is the same relative change anywhere in
 the range. Mutation, crossover and the parameter sweep work on the genes.
@@ -96,7 +96,7 @@ To use a newer HMMMAR after it changes: `julia --project=. -e 'using Pkg; Pkg.up
     config.toml            all settings: [ga] [solver] [hmm] [meg] [fitness] [output] [sweep]
     src/
       load_code.jl         includes everything below (used by init.jl and the tests)
-      structures.jl        MassModelParameters, Phenotype, SolverParameters
+      types.jl             MassModelParameters, Phenotype, SolverParameters, bounds
       model/               neural mass model, Euler-Maruyama, parameter bounds
       ga/                  run_ga!, evaluation, fitness, selection, operators
       bursts/              HMM burst statistics, MEG reference, threshold method
