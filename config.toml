@@ -53,7 +53,8 @@ band = [13, 30]       # beta band (Hz)
 seed = 1
 # How hard each HMM fit works. Fewer random initialisations or a looser
 # tolerance make the fits faster. Measured on 40 random phenotypes x 8 trials
-# x 240 s against the values below (see docs/src/hmmmar.md):
+# x 240 s against the HMM-MAR defaults init_repeats = 5, tolerance = 1e-5
+# (see docs/src/hmmmar.md):
 #   tolerance = 1e-4                    1.3x faster, stats almost identical
 #   init_repeats = 2                    1.5x faster, changes within reseed noise
 #   init_repeats = 2, tolerance = 1e-4  1.7x faster
@@ -61,7 +62,7 @@ seed = 1
 # The MEG reference uses the same settings: rerun
 # scripts/make_meg_reference.jl after changing them.
 init_repeats = 5      # random initialisations, the best one is trained on
-tolerance = 1e-5      # stop when the free energy changes by less than this (relative)
+tolerance = 1e-4      # stop when the free energy changes by less than this (relative)
 
 [meg]
 sampling_rate = 600   # Hz; 174000 samples = 290 s

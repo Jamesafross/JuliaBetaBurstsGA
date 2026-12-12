@@ -27,8 +27,8 @@ the simulation is the rest). Two things make them faster:
   2.1× faster on 10 random phenotypes × 8 trials × 240 s (93 s → 44 s on 4
   threads). Nothing to set: it comes with the newer HMMMAR.
 - **`init_repeats` and `tolerance` in `[hmm]`** set how hard each fit works.
-  The defaults (5 and 1e-5) are the HMM-MAR defaults and leave results as
-  they were. Measured on 40 random phenotypes (good, poor and odd ones,
+  The HMM-MAR defaults are 5 and 1e-5 (used when the keys are left out);
+  config.toml sets `tolerance = 1e-4` (chosen 2026-12-12). Measured on 40 random phenotypes (good, poor and odd ones,
   8 trials × 240 s each) against the defaults:
 
   | Setting | Speed | Per-trial correlation (duration / power / rate) | Mean change in fitness [95% CI] | Same top 10 |
