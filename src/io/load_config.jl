@@ -100,13 +100,13 @@ const CONFIG_SCHEMA = Dict{String,Vector{ConfigKey}}(
     "cmaes" => [
         ConfigKey("num_generations", Int, 300; check = >=(1), rule = "≥ 1"),
         ConfigKey("population_size", Int, 0; check = x -> x == 0 || x >= 4, rule = "0 (default 4 + 3 ln n) or ≥ 4"),
-        ConfigKey("sigma0", Float64, 0.3; check = x -> 0 < x <= 1, rule = "in (0, 1]"),
-        ConfigKey("start", String, ""),
+        ConfigKey("sigma0", Float64, 0.1; check = x -> 0 < x <= 1, rule = "in (0, 1]"),
+        ConfigKey("start", String, "ga_best"),
         ConfigKey("evaluate_mean", Bool, true),
         ConfigKey("num_trials", Int, 0; check = >=(0), rule = "≥ 0 (0: ga.num_trials)"),
         ConfigKey("seed", Int, 1),
         ConfigKey("stop_spread", Float64, 1e-3; check = >=(0), rule = "≥ 0"),
-        ConfigKey("out_dir", String, "CMAES_data"; check = !isempty, rule = "non-empty"),
+        ConfigKey("out_dir", String, "CMAES_from_ga"; check = !isempty, rule = "non-empty"),
     ],
     # parameter sweep (sweep.jl): no selection, for parameter/statistic associations
     "sweep" => [

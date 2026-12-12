@@ -67,7 +67,7 @@ Copyable examples of every command are in [Command examples](@ref); the other to
     test/runtests.jl
     meg_data/              MEG reference statistics (raw_data/ is not tracked)
     GA_data/               GA output (not tracked)
-    CMAES_data/            CMA-ES output (not tracked)
+    CMAES_from_ga/            CMA-ES output (not tracked)
     Sweep_data/            sweep output (not tracked)
 
 ## Building these docs

@@ -6,7 +6,7 @@ Needs numpy and matplotlib.
 
 Usage: python scripts/plot_fitness.py [RUN ...] [UP_TO_GEN] [options]
 
-RUN is a run folder (GA_data, CMAES_data, ...; "GA" and "CMAES" are short for
+RUN is a run folder (GA_data, CMAES_from_ga, ...; "GA" and "CMAES" are short for
 those) and defaults to GA_data. UP_TO_GEN plots generations up to and including
 that one; without it every generation so far is plotted.
 
@@ -79,7 +79,7 @@ def split_inputs(inputs):
     if inputs and inputs[-1].isdigit():
         last_gen = int(inputs[-1])
         inputs = inputs[:-1]
-    short_names = {"GA": "GA_data", "CMAES": "CMAES_data", "CMA-ES": "CMAES_data"}
+    short_names = {"GA": "GA_data", "CMAES": "CMAES_from_ga", "CMA-ES": "CMAES_from_ga"}
     run_dirs = [short_names.get(name.upper(), name) for name in inputs] or ["GA_data"]
     return run_dirs, last_gen
 
@@ -288,7 +288,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("inputs", nargs="*", metavar="RUN [UP_TO_GEN]",
                         help="run folders (default GA_data; GA and CMAES are short for GA_data and "
-                             "CMAES_data; several are overlaid), optionally followed by the last generation")
+                             "CMAES_from_ga; several are overlaid), optionally followed by the last generation")
     parser.add_argument("--top", type=int, default=5, help="ranks to draw, best included (default 5)")
     parser.add_argument("--rank", choices=["current", "mean"], default="current",
                         help="rank by this generation's score (current) or the mean over each phenotype's life")

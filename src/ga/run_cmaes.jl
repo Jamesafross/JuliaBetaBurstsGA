@@ -5,7 +5,7 @@
 #
 #   julia -t auto cmaes.jl [GEN] [--cmaes.key=value ...]
 #
-# Output goes to CMAES_data/ (settings in [cmaes] of config.toml):
+# Output goes to CMAES_from_ga/ (settings in [cmaes] of config.toml):
 #   Gen<g>/Phenotype<i>/       one folder per phenotype, as in the GA
 #                              (Phenotype1 is the distribution mean when
 #                              [cmaes] evaluate_mean = true)
@@ -29,8 +29,17 @@ function cmaes_settings_from_config(cfg::AbstractDict; project_root::AbstractStr
     solver_cfg = deepcopy(cfg)
     solver_cfg["ga"]["num_trials"] = num_trials
     out_dir = isabspath(section["out_dir"]) ? section["out_dir"] : joinpath(project_root, section["out_dir"])
-    start_file = section["start"] == "ga_best" ? best_ga_phenotype_file(joinpath(project_root, "GA_data")) :
-                 section["start"]
+    start_file = section["start"]
+    if start_file == "ga_best"
+        start_file = try
+            best_ga_phenotype_file(joinpath(project_root, "GA_data"))
+        catch e
+            e isa ArgumentError || rethrow()
+            @warn "cmaes.start = \"ga_best\" but there is no finished GA generation in GA_data: " *
+                  "starting from the centre of the gene box instead (consider --cmaes.sigma0=0.3)"
+            ""
+        end
+    end
     start = isempty(start_file) ? fill(0.5, n_genes) : chromosome_from_json(start_file, project_root)
     output = cfg["output"]
     return (
