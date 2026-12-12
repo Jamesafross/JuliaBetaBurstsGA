@@ -1,10 +1,25 @@
-# Euler-Maruyama for the neural mass model: the same scheme as
-# StochasticDiffEq's EM() with a fixed step (additive noise on the two
-# Ornstein-Uhlenbeck inputs, u[13] and u[14]), but on a stack-allocated
-# state and without the solver's per-step overhead.
+# The neural mass model (excitatory E and inhibitory I populations with
+# synaptic and gap-junction coupling) and its simulation.
+#
+# The state has 14 variables:
+#   rE, rI           firing rates
+#   vE, vI           mean membrane potentials
+#   pXY, gXY         synaptic variables (four pairs: EE, IE, EI, II)
+#   xE, xI           Ornstein-Uhlenbeck noise inputs
+#
+# It is integrated with Euler-Maruyama: the same scheme as StochasticDiffEq's
+# EM() with a fixed step (additive noise on xE and xI only), but on a
+# stack-allocated state and without the solver's per-step overhead.
 
 using StaticArrays
 
+"""
+    mass_model_drift(u, p) -> SVector{14}
+
+Deterministic part of the model equations, du/dt, for state `u` and
+parameters `p` (a `MassModelParameters`). The I-to-E gap-junction strength
+equals the E-to-I one (κVIE = κVEI).
+"""
 @inline function mass_model_drift(u::SVector{14,Float64}, p)
     @unpack τxE, τxI, κSEE, κSIE, κSEI, κSII, αEE, αIE, αEI, αII,
             κVEE, κVEI, κVII, VsynEE, VsynIE, VsynEI, VsynII, ΔE, ΔI,
@@ -23,6 +38,12 @@ using StaticArrays
         -xE / τxE, -xI / τxI)
 end
 
+"""
+    mass_model_current(u, p) -> Float64
+
+The model's output signal: the summed synaptic current onto both
+populations, Σ gXY (VsynXY - vX).
+"""
 @inline function mass_model_current(u::SVector{14,Float64}, p)
     vE, vI, gEE, gIE, gEI, gII = u[3], u[4], u[6], u[8], u[10], u[12]
     return gEE * (p.VsynEE - vE) + gEI * (p.VsynEI - vE) +
@@ -39,33 +60,36 @@ becomes non-finite.
 """
 function run_mass_model(u0, dt::Real, time_range::AbstractVector, p, time_span;
                            rng::AbstractRNG = Random.default_rng())
-    t0 = Float64(time_span[1])
-    idx = round.(Int, (time_range .- t0) ./ dt)
-    all(i -> isapprox(t0 + i * dt, time_range[searchsortedfirst(idx, i)]; rtol = 1e-9), idx) ||
-        throw(ArgumentError("time_range is not on the dt grid"))
-    out = Vector{Float64}(undef, length(time_range))
+    start_time = Float64(time_span[1])
+    # The step number at which each output time is reached.
+    output_steps = round.(Int, (time_range .- start_time) ./ dt)
+    on_grid(step) = isapprox(start_time + step * dt,
+                             time_range[searchsortedfirst(output_steps, step)]; rtol = 1e-9)
+    all(on_grid, output_steps) || throw(ArgumentError("time_range is not on the dt grid"))
+
+    current = Vector{Float64}(undef, length(time_range))
     u = SVector{14,Float64}(u0)
-    sdt = sqrt(dt)
-    nE, nI = p.σE * sdt, p.σI * sdt
-    k = 1
-    if idx[1] == 0
-        out[1] = mass_model_current(u, p); k = 2
+    noise_scale_E = p.σE * sqrt(dt)
+    noise_scale_I = p.σI * sqrt(dt)
+    next_output = 1
+    if output_steps[1] == 0
+        current[1] = mass_model_current(u, p)
+        next_output = 2
     end
-    nsteps = idx[end]
-    for n in 1:nsteps
-        du = mass_model_drift(u, p)
-        u = u + dt * du + SVector{14,Float64}(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-                                              nE * randn(rng), nI * randn(rng))
-        if n == idx[k]
-            c = mass_model_current(u, p)
-            if !isfinite(c)
-                fill!(out, NaN)
-                return out
+    for step in 1:output_steps[end]
+        noise = SVector{14,Float64}(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+                                    noise_scale_E * randn(rng), noise_scale_I * randn(rng))
+        u = u + dt * mass_model_drift(u, p) + noise
+        if step == output_steps[next_output]
+            value = mass_model_current(u, p)
+            if !isfinite(value)
+                fill!(current, NaN)
+                return current
             end
-            out[k] = c
-            k += 1
-            k > length(idx) && break
+            current[next_output] = value
+            next_output += 1
+            next_output > length(output_steps) && break
         end
     end
-    return out
+    return current
 end

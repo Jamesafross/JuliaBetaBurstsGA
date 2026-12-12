@@ -58,6 +58,10 @@ Common random numbers: every phenotype in a generation is simulated with the
 same noise (trial `j` of generation `g` is seeded from `(s.seed, g, j)`), so
 differences in fitness within a generation come from the parameters, not
 from the draws. Elites are re-evaluated on the next generation's draws.
+
+Early stopping (`s.early_stop`, from `[early_stop]`): non-elites are first
+scored on a few trials and dropped (fitness `PENALTY_FITNESS`) if that is
+clearly worse than the elites on the same trials; see `evaluate_generation!`.
 """
 function run_ga!(population::Vector{Phenotype}, generations, s;
                  progress_state::ProgressState = ProgressState(Inf, 0), io::IO = stdout)
@@ -68,9 +72,11 @@ function run_ga!(population::Vector{Phenotype}, generations, s;
         mkpath(gen_dir)
         t0 = time()
 
-        fitnesses = evaluate_generation!(population, gen_dir, s.solver_parameters, s.meg_data_dir,
-                                         s.sampling_rate; seed = generation_seed(s.seed, gen), gen,
-                                         ngens = last(generations), io)
+        fitnesses, stopped = evaluate_generation!(population, gen_dir, s.solver_parameters,
+                                         s.meg_data_dir, s.sampling_rate;
+                                         seed = generation_seed(s.seed, gen), gen,
+                                         ngens = last(generations),
+                                         early_stop = get(s, :early_stop, nothing), io)
         elapsed = time() - t0
 
         top_min,  idx_min  = select_top_best(population)
@@ -83,7 +89,7 @@ function run_ga!(population::Vector{Phenotype}, generations, s;
         save_generation_info(gen, gen_dir, top_min, idx_min, top_mean, idx_mean)
 
         report = generation_report(gen, gen_dir, population, fitnesses, s.meg_data_dir;
-                                   n_top = get(s, :n_top, 5), elapsed)
+                                   n_top = get(s, :n_top, 5), elapsed, stopped)
         print(io, report); flush(io)
         write(joinpath(gen_dir, "summary.txt"), report)
         if get(s, :plots, true)
@@ -102,12 +108,13 @@ function run_ga!(population::Vector{Phenotype}, generations, s;
             best_mean_fitness = mean_fitness(top_min),
             best_this_gen = any(ok) ? minimum(fitnesses[ok]) : NaN,
             median_this_gen = any(ok) ? median(fitnesses[ok]) : NaN,
-            n_failed = count(!, ok),
+            n_failed = count(!, ok) - count(stopped),
             best_phenotype = idx_min,
             stagnation = progress_state.stagnation,
             mutation_rate = mutation_rate,
             mutation_strength = mutation_strength,
             minutes = round(elapsed / 60; digits = 2),
+            n_early_stopped = count(stopped),
         ))
 
         population = next_generation(population, gen, s; mutation_rate, mutation_strength)

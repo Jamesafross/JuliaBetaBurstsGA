@@ -21,6 +21,19 @@ ConfigKey(name, type, default; check = _ -> true, rule = "") = ConfigKey(name, t
 const FITNESS_STAT_NAMES = ("duration", "power", "num_bursts", "interval")
 
 const CONFIG_SCHEMA = Dict{String,Vector{ConfigKey}}(
+    # stage each phenotype's trials and drop clearly bad ones early (evaluate_generation.jl)
+    "early_stop" => [
+        ConfigKey("enabled", Bool, true),
+        ConfigKey("first_trials", Int, 8; check = >=(1), rule = "≥ 1"),
+        ConfigKey("margin", Float64, 1.5; check = >=(1), rule = "≥ 1"),
+        ConfigKey("reference_quantile", Float64, 0.75; check = x -> 0 <= x <= 1, rule = "between 0 and 1"),
+        ConfigKey("min_reference", Int, 5; check = >=(1), rule = "≥ 1"),
+    ],
+    # how parameters are coded as genes in [0, 1] (genotype_coding.jl)
+    "genotype" => [
+        ConfigKey("log_scale", Vector{String}, String.(collect(DEFAULT_LOG_SCALED));
+                  check = allunique, rule = "no repeats"),
+    ],
     "ga" => [
         ConfigKey("num_generations", Int, REQUIRED; check = >=(1), rule = "≥ 1"),
         ConfigKey("population_size", Int, REQUIRED; check = >=(2), rule = "≥ 2"),
@@ -68,6 +81,20 @@ const CONFIG_SCHEMA = Dict{String,Vector{ConfigKey}}(
         ConfigKey("save_timeseries", Bool, false),
         ConfigKey("n_top", Int, 5; check = >=(1), rule = "≥ 1"),
         ConfigKey("plots", Bool, true),
+    ],
+    # parameter sweep (sweep.jl): no selection, for parameter/statistic associations
+    "sweep" => [
+        ConfigKey("n_samples", Int, 2000; check = >=(2), rule = "≥ 2"),
+        ConfigKey("num_trials", Int, 10; check = >=(0), rule = "≥ 0 (0: ga.num_trials)"),
+        ConfigKey("trial_duration_ms", Float64, 60_000.0; check = >=(0), rule = "≥ 0 (0: solver.trial_duration_ms)"),
+        ConfigKey("design", String, "lhs"; check = in(("lhs", "random")), rule = "\"lhs\" or \"random\""),
+        ConfigKey("seed", Int, 1),
+        ConfigKey("common_noise", Bool, true),
+        ConfigKey("concurrent", Int, 0; check = >=(0), rule = "≥ 0 (0: automatic)"),
+        ConfigKey("out_dir", String, "Sweep_data"; check = !isempty, rule = "non-empty"),
+        ConfigKey("center", String, ""),
+        ConfigKey("width", Float64, 1.0; check = x -> 0 < x <= 1, rule = "in (0, 1]"),
+        ConfigKey("vary", Vector{String}, String[]),
     ],
 )
 
@@ -132,6 +159,12 @@ end
 
 function cross_checks(c)
     errs = String[]
+    for m in log_scale_problems(c["genotype"]["log_scale"])
+        push!(errs, "genotype.log_scale: $m")
+    end
+    es = c["early_stop"]
+    !es["enabled"] || es["first_trials"] < c["ga"]["num_trials"] || push!(errs,
+        "early_stop.first_trials ($(es["first_trials"])) must be below ga.num_trials ($(c["ga"]["num_trials"])), or set early_stop.enabled = false")
     g, s, h, f = c["ga"], c["solver"], c["hmm"], c["fitness"]
     nel = g["n_elites_min"] + g["n_elites_mean"]
     nel + g["n_children"] <= g["population_size"] || push!(errs,
@@ -150,6 +183,13 @@ function cross_checks(c)
         push!(errs, "hmm.band upper edge must be below new_fs / 2 = $(h["new_fs"] / 2) Hz")
     s["trial_duration_ms"] / 1000 >= 2 * h["trial_length"] || push!(errs,
         "solver.trial_duration_ms is shorter than two HMM dummy trials (hmm.trial_length = $(h["trial_length"]) s)")
+    sw = c["sweep"]
+    sdur = sw["trial_duration_ms"] > 0 ? sw["trial_duration_ms"] : s["trial_duration_ms"]
+    sdur / 1000 >= 2 * h["trial_length"] || push!(errs,
+        "sweep.trial_duration_ms is shorter than two HMM dummy trials (hmm.trial_length = $(h["trial_length"]) s)")
+    for v in sw["vary"]
+        v in string.(GA_PARAM_ORDER) || push!(errs, "sweep.vary: unknown parameter \"$v\"")
+    end
     w = f["weights"]
     isempty(w) && (f["weights"] = ones(length(f["stats"])))
     length(f["weights"]) == length(f["stats"]) ||
@@ -257,6 +297,7 @@ function ga_settings_from_config(cfg::AbstractDict; project_root::AbstractString
         project_root      = project_root,
         ga_data_dir       = joinpath(project_root, "GA_data"),
         meg_data_dir      = joinpath(project_root, "meg_data"),
+        early_stop        = early_stop_from_config(cfg),
     )
     @assert s.n_elites_min + s.n_elites_mean + s.n_children <= s.pop_size "elites + children must fit in the population"
     return s

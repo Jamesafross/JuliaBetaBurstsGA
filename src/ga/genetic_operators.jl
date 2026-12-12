@@ -1,106 +1,81 @@
-function make_children(parents::Vector{Phenotype},
-                       gen::Int,
-                       n_children::Int;
+# Making children: blend crossover of two parents' chromosomes followed by
+# Gaussian mutation. Chromosomes are parameters scaled to [0, 1].
+
+"""
+    make_children(parents, gen, n_children; pc = 0.9, mutation_rate = 0.1,
+                  mutation_strength = 0.1) -> Vector{Phenotype}
+
+Breed `n_children` children born in generation `gen`. Each time, two
+different parents are picked at random, crossed over (with probability
+`pc`) into two children, and both children are mutated.
+"""
+function make_children(parents::Vector{Phenotype}, gen::Int, n_children::Int;
                        pc::Float64 = 0.9,
                        mutation_rate::Float64 = 0.1,
                        mutation_strength::Float64 = 0.1)::Vector{Phenotype}
-
     @assert length(parents) ≥ 2 "Need at least two parents for crossover"
-
-    children = Vector{Phenotype}()
+    children = Phenotype[]
     sizehint!(children, n_children)
-
-    n_parents = length(parents)
-
     while length(children) < n_children
-        # pick two distinct parents
-        i = rand(1:n_parents)
-        j = rand(1:n_parents)
+        i = rand(1:length(parents))
+        j = rand(1:length(parents))
         i == j && continue
-
-        c1, c2 = crossover(parents[i], parents[j], gen; pc = pc)
-
-        # mutate and add first child
-        c1m = mutate(c1, gen;
-                     mutation_rate = mutation_rate,
-                     mutation_strength = mutation_strength)
-        push!(children, c1m)
-
-        # stop if we've hit the target
-        if length(children) ≥ n_children
-            break
-        end
-
-        # mutate and add second child
-        c2m = mutate(c2, gen;
-                     mutation_rate = mutation_rate,
-                     mutation_strength = mutation_strength)
-        push!(children, c2m)
+        child1, child2 = crossover(parents[i], parents[j], gen; pc)
+        push!(children, mutate(child1, gen; mutation_rate, mutation_strength))
+        length(children) ≥ n_children && break
+        push!(children, mutate(child2, gen; mutation_rate, mutation_strength))
     end
-
     return children
 end
 
+"""
+    crossover(parent1, parent2, gen; pc = 0.9) -> (child1, child2)
 
-function crossover(p1::Phenotype, p2::Phenotype,gen::Int; pc = 0.9)
-    #wrapper function for crossover 
-    x1_child, x2_child = crossover_intermediate(p1.chromosome, p2.chromosome; pc = pc)
-
-    x1_child_phenotype = from_chromosome_phenotype(x1_child,gen)
-    x2_child_phenotype = from_chromosome_phenotype(x2_child,gen)
-    return x1_child_phenotype, x2_child_phenotype
+Two children born in generation `gen` from the blend crossover of the
+parents' chromosomes (see `crossover_intermediate`).
+"""
+function crossover(parent1::Phenotype, parent2::Phenotype, gen::Int; pc = 0.9)
+    chromosome1, chromosome2 = crossover_intermediate(parent1.chromosome, parent2.chromosome; pc)
+    return from_chromosome_phenotype(chromosome1, gen), from_chromosome_phenotype(chromosome2, gen)
 end
 
+"""
+    crossover_intermediate(chromosome1, chromosome2; pc = 0.9) -> (child1, child2)
 
-
-function crossover_intermediate(p1::Vector{Float64},
-                                p2::Vector{Float64};
+Blend crossover. With probability `pc`, each gene of the children is a
+random weighted average of the parents' genes: `w * g1 + (1 - w) * g2` and
+`(1 - w) * g1 + w * g2`, with a new `w ~ U(0, 1)` per gene. Otherwise the
+children are copies of the parents.
+"""
+function crossover_intermediate(chromosome1::Vector{Float64}, chromosome2::Vector{Float64};
                                 pc::Float64 = 0.9)
-
-    #base crossover function (for blended type crossover)
-
-    
-    if rand() > pc
-        return copy(p1), copy(p2)
+    rand() > pc && return copy(chromosome1), copy(chromosome2)
+    @assert length(chromosome1) == length(chromosome2)
+    child1 = similar(chromosome1)
+    child2 = similar(chromosome2)
+    for i in eachindex(chromosome1)
+        w = rand()
+        child1[i] = w * chromosome1[i] + (1 - w) * chromosome2[i]
+        child2[i] = (1 - w) * chromosome1[i] + w * chromosome2[i]
     end
-
-    @assert length(p1) == length(p2)
-    n = length(p1)
-
-    c1 = similar(p1)
-    c2 = similar(p2)
-
-    for i in 1:n
-        w = rand()                  
-        g1 = p1[i]
-        g2 = p2[i]
-
-        
-        c1[i] = w*g1 + (1 - w)*g2
-        c2[i] = (1 - w)*g1 + w*g2
-    end
-
-    return c1, c2
+    return child1, child2
 end
 
+"""
+    mutate(phenotype, gen; mutation_rate = 0.1, mutation_strength = 0.1) -> Phenotype
 
-function mutate(ph::Phenotype,gen::Int;
+A mutated copy born in generation `gen`: each gene, with probability
+`mutation_rate`, gets Gaussian noise with standard deviation
+`mutation_strength` added and is clamped back into [0, 1].
+"""
+function mutate(phenotype::Phenotype, gen::Int;
                 mutation_rate::Float64 = 0.1,
                 mutation_strength::Float64 = 0.1)::Phenotype
-
-    # copy encoded params
-    chromosome_new = copy(ph.chromosome)
-
-    @inbounds for i in eachindex(chromosome_new)
+    chromosome = copy(phenotype.chromosome)
+    for i in eachindex(chromosome)
         if rand() < mutation_rate
-            chromosome_new[i] = clamp(chromosome_new[i] + randn() * mutation_strength, 0.0, 1.0)
+            chromosome[i] = clamp(chromosome[i] + randn() * mutation_strength, 0.0, 1.0)
         end
     end
-
-
-
-    phenotype_new = from_chromosome_phenotype(chromosome_new,gen)
-    return phenotype_new
+    return from_chromosome_phenotype(chromosome, gen)
 end
-
-
