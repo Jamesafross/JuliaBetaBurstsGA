@@ -164,6 +164,10 @@ To use a newer HMMMAR after it changes: `julia --project=. -e 'using Pkg; Pkg.up
   `python scripts/plot_violins.py 12` (top 5 of Gen12),
   `--top 8 --rank mean`, `--phenotypes 3 17 41`, `--style new` (light violins + points), `--no-tails`, `--gens 1 5 10 20` (best
   phenotype per generation), `--out fig.pdf`. See `--help`.
+- `scripts/plot_fitness.py [RUN ...] [UP_TO_GEN]` draws fitness against
+  generation: the best phenotype bold, ranks 2-5 thinner
+  (`python scripts/plot_fitness.py GA 40`; `GA CMAES` overlays both runs;
+  `--top 3`, `--rank mean`, `--linear`, `--from-gen 10`, `--out fig.pdf`).
 - `GA_data/progress.csv` gets one row per generation (best and median
   fitness, failures, stagnation, mutation, minutes) for plotting.
 

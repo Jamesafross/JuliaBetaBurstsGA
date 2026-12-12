@@ -32,6 +32,7 @@ the same `--section.key=value` overrides. Examples you can copy are in
 | `scripts/rescore_phenotypes.jl FILE.json ...` | score saved phenotypes again on the same fresh trials, to compare runs fairly |
 | `python scripts/compare_optimisers.py` | GA vs CMA-ES progress against computing time (numpy, matplotlib) |
 | `python scripts/plot_violins.py GEN` | violin plots by hand (numpy, matplotlib); see `--help` |
+| `python scripts/plot_fitness.py [RUN ...] [UP_TO_GEN]` | fitness by generation, best bold and ranks 2-5 thin (numpy, matplotlib); see `--help` |
 | `python scripts/param_associations.py Sweep_data` | how each parameter affects the burst statistics (numpy, pandas, scipy, matplotlib, scikit-learn) |
 
 ## Network

@@ -73,6 +73,12 @@ julia scripts/fitness_of_phenotype.jl 12 3
 python scripts/plot_violins.py 12
 python scripts/plot_violins.py 12 --top 8 --rank mean --out gen12.pdf
 python scripts/plot_violins.py --gens 1 5 10 20
+
+# fitness by generation: best (bold) and ranks 2-5 (thin)
+python scripts/plot_fitness.py                 # GA run, every generation so far
+python scripts/plot_fitness.py GA 40           # GA run up to generation 40
+python scripts/plot_fitness.py CMAES 25 --top 3
+python scripts/plot_fitness.py GA CMAES --out fitness.pdf   # both runs on one plot
 ```
 
 ## Parameter sweep
