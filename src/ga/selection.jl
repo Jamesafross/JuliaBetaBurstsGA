@@ -1,132 +1,109 @@
-function tournament_select(population::Vector{Phenotype},
-                           n_selected::Int;
-                           k::Int = 3)
+# Choosing who survives and who breeds. Fitness is a distance to the MEG
+# data, so lower is better. Phenotypes are compared by their mean fitness
+# over all their evaluations (or over their most recent ones), not by their
+# single best score, which would favour lucky noise.
 
+"""Mean fitness over all of a phenotype's evaluations."""
+mean_fitness(phenotype::Phenotype) = mean(phenotype.fitness_history)
+
+"""Mean of a phenotype's last `last_k` fitness values (or all, if fewer)."""
+function recent_mean_fitness(phenotype::Phenotype, last_k::Int)
+    history = phenotype.fitness_history
+    k = min(last_k, length(history))
+    return mean(@view history[(end - k + 1):end])
+end
+
+"""
+    tournament_select(population, n_selected; k = 3) -> Vector{Phenotype}
+
+Pick `n_selected` parents. Each is the fittest (lowest mean fitness) of `k`
+phenotypes drawn at random, with replacement, from the population.
+"""
+function tournament_select(population::Vector{Phenotype}, n_selected::Int; k::Int = 3)
     @assert n_selected > 0 "n_selected must be positive"
     @assert !isempty(population) "population must be non-empty"
     @assert k ≥ 1 "tournament size k must be at least 1"
-
     selected = Vector{Phenotype}(undef, n_selected)
-
     for i in 1:n_selected
-        # pick first candidate
-        best = rand(population)
-
-        # compete with k-1 others
+        winner = rand(population)
         for _ in 2:k
             challenger = rand(population)
-            if mean_fitness(challenger) < mean_fitness(best)   # lower is better
-                best = challenger
+            if mean_fitness(challenger) < mean_fitness(winner)
+                winner = challenger
             end
         end
-
-        selected[i] = best
+        selected[i] = winner
     end
-
     return selected
 end
 
-
-
 """
-Mean fitness over all of a phenotype's evaluations. Selection uses this
-rather than the best (minimum) score, which would favour lucky noise.
+    select_elites_best(population, n_elites) -> Vector{Phenotype}
+
+The `n_elites` phenotypes with the lowest mean fitness.
 """
-mean_fitness(ph::Phenotype) = mean(ph.fitness_history)
-
-"""The `n` phenotypes with the lowest mean fitness."""
-function select_elites_best(population::Vector{Phenotype}, n_elites_min::Int)::Vector{Phenotype}
-    @assert 0 < n_elites_min ≤ length(population)
-
-     # require that everyone has at least one fitness value
+function select_elites_best(population::Vector{Phenotype}, n_elites::Int)::Vector{Phenotype}
+    @assert 0 < n_elites ≤ length(population)
     @assert all(!isempty(ph.fitness_history) for ph in population) "Empty fitness_history found"
-
-    sorted = sort(population; by = mean_fitness)
-
-    return sorted[1:n_elites_min]
+    return sort(population; by = mean_fitness)[1:n_elites]
 end
 
-function select_elites_mean(population::Vector{Phenotype},
-                            n_elites_mean::Int;
+"""
+    select_elites_mean(population, n_elites; min_history_len = 6, last_k = 6)
+        -> (elites, remainder)
+
+Long-run elites: among phenotypes evaluated at least `min_history_len`
+times, the `n_elites` with the lowest mean of their last `last_k` fitness
+values. Returns them and the rest of the population (in its original order).
+"""
+function select_elites_mean(population::Vector{Phenotype}, n_elites::Int;
                             min_history_len::Int = 6,
-                            last_k::Int = 6
-)::Tuple{Vector{Phenotype}, Vector{Phenotype}}
+                            last_k::Int = 6)::Tuple{Vector{Phenotype}, Vector{Phenotype}}
+    @assert n_elites ≥ 0
+    n_elites == 0 && return Phenotype[], population
+    candidates = [i for i in eachindex(population)
+                  if length(population[i].fitness_history) ≥ min_history_len]
+    isempty(candidates) && return Phenotype[], population
 
-    @assert n_elites_mean ≥ 0
-
-    if n_elites_mean == 0
-        return Phenotype[], population
-    end
-
-    # indices of candidates with enough history
-    cand_idx = [i for i in eachindex(population) if length(population[i].fitness_history) ≥ min_history_len]
-
-    if isempty(cand_idx)
-        return Phenotype[], population
-    end
-
-    n_take = min(n_elites_mean, length(cand_idx))
-
-    # sort candidate indices by mean of last_k fitness values
-    sort!(cand_idx; by = i -> begin
-        fh = population[i].fitness_history
-        k  = min(last_k, length(fh))
-        mean(@view fh[end-k+1:end])
-    end)
-
-    elite_idx = cand_idx[1:n_take]
-    elite_set = Set(elite_idx)
-
-    elites    = [population[i] for i in elite_idx]
-    remainder = [population[i] for i in eachindex(population) if !(i in elite_set)]
-
-    return elites, remainder
+    sort!(candidates; by = i -> recent_mean_fitness(population[i], last_k))
+    elite_indices = candidates[1:min(n_elites, length(candidates))]
+    other_indices = setdiff(eachindex(population), elite_indices)
+    return population[elite_indices], population[other_indices]
 end
 
+"""
+    select_top_best(population) -> (phenotype, index)
 
-
-"""The phenotype with the lowest mean fitness, and its index."""
+The phenotype with the lowest mean fitness, and its index.
+"""
 function select_top_best(population::Vector{Phenotype})::Tuple{Phenotype, Int}
     @assert !isempty(population) "Population is empty"
     @assert all(!isempty(ph.fitness_history) for ph in population) "Empty fitness_history found"
-
-    best_idx = 1
-    best_val = mean_fitness(population[1])
-
-    @inbounds for i in 2:length(population)
-        m = mean_fitness(population[i])
-        if m < best_val
-            best_val = m
-            best_idx = i
-        end
-    end
-
-    return population[best_idx], best_idx
+    best_index = argmin(mean_fitness.(population))
+    return population[best_index], best_index
 end
 
+"""
+    select_top_mean(population; min_history_len = 6, last_k = 6) -> (phenotype, index)
+
+The phenotype with the lowest mean of its last `last_k` fitness values,
+among those evaluated at least `min_history_len` times. Returns
+`(nothing, nothing)` if no phenotype has been evaluated that often.
+"""
 function select_top_mean(population::Vector{Phenotype};
                          min_history_len::Int = 6,
-                         last_k::Int = 6
-)::Tuple{Union{Nothing,Phenotype}, Union{Nothing,Int}}
-
-    best_ph   = nothing::Union{Nothing,Phenotype}
-    best_idx  = nothing::Union{Nothing,Int}
+                         last_k::Int = 6)::Tuple{Union{Nothing,Phenotype}, Union{Nothing,Int}}
+    best_phenotype = nothing
+    best_index = nothing
     best_mean = Inf
-
-    @inbounds for (i, ph) in enumerate(population)
-        fh = ph.fitness_history
-        if length(fh) ≥ min_history_len
-            # take mean over last_k entries (or fewer if you later relax min_history_len)
-            k = min(last_k, length(fh))
-            m = mean(@view fh[end-k+1:end])
-
-            if m < best_mean
-                best_mean = m
-                best_ph   = ph
-                best_idx  = i
-            end
+    for (i, phenotype) in enumerate(population)
+        length(phenotype.fitness_history) ≥ min_history_len || continue
+        recent_mean = recent_mean_fitness(phenotype, last_k)
+        if recent_mean < best_mean
+            best_mean = recent_mean
+            best_phenotype = phenotype
+            best_index = i
         end
     end
-
-    return best_ph, best_idx
+    return best_phenotype, best_index
 end

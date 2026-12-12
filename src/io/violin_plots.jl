@@ -31,6 +31,7 @@ function plot_generation_violins(path::AbstractString, gen_dir::AbstractString,
     if fitness !== nothing
         labels[2:end] .= ["#$i\n$(fmt(f))" for (i, f) in zip(top, fitness)]
     end
+    # The MEG data first, then each phenotype's simulated trials.
     colors = vcat([:gray60], Makie.wong_colors()[mod1.(1:length(top), 7)])
     fig = Figure(size = (300 + 140 * length(labels), 760), fontsize = 14)
     for (n, (name, title)) in enumerate(pairs(VIOLIN_STATS))
@@ -38,14 +39,16 @@ function plot_generation_violins(path::AbstractString, gen_dir::AbstractString,
                   xticks = (1:length(labels), labels), xgridvisible = false)
         groups = vcat([stat_values(meg_data_dir, "real_data", name)],
                       [stat_values(joinpath(gen_dir, "Phenotype$i"), "pop_current", name) for i in top])
-        for (g, v) in enumerate(groups)
-            isempty(v) && continue
-            if length(v) >= 3 && std(v) > 0
-                violin!(ax, fill(g, length(v)), v; color = (colors[g], 0.6), strokewidth = 1,
-                        datalimits = extrema,
-                        strokecolor = colors[g], show_median = true, mediancolor = :black)
+        for (position, values) in enumerate(groups)
+            isempty(values) && continue
+            color = colors[position]
+            if length(values) >= 3 && std(values) > 0
+                violin!(ax, fill(position, length(values)), values; color = (color, 0.6),
+                        strokewidth = 1, datalimits = extrema, strokecolor = color,
+                        show_median = true, mediancolor = :black)
             end
-            scatter!(ax, g .+ 0.08 .* randn(length(v)), v; color = (colors[g], 0.5), markersize = 4)
+            jitter = 0.08 .* randn(length(values))
+            scatter!(ax, position .+ jitter, values; color = (color, 0.5), markersize = 4)
         end
         if isempty(groups[1])
             text!(ax, 1, 0; text = "no MEG\ndata", align = (:center, :bottom), space = :data,

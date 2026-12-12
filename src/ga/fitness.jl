@@ -1,3 +1,9 @@
+# The fitness of a phenotype: how far its burst statistics are from the MEG
+# ones. For each statistic, the Wasserstein-1 distance between the model's
+# values (one per simulated trial) and the MEG values (one per region),
+# divided by a scale so the statistics are comparable, then summed. Lower is
+# better.
+
 """
     read_burst_stat(path) -> Vector{Float64}
 
@@ -28,10 +34,10 @@ Fitness settings from the optional `[fitness]` section of config.toml:
 - `weights`: one weight per statistic (default all 1).
 """
 function fitness_options_from_config(cfg::AbstractDict)
-    f = get(cfg, "fitness", Dict{String,Any}())
-    stats = Tuple(Symbol.(get(f, "stats", ["duration", "power", "num_bursts"])))
-    scale = Symbol(get(f, "scale", "meg_std"))
-    weights = Tuple(Float64.(get(f, "weights", ones(length(stats)))))
+    section = get(cfg, "fitness", Dict{String,Any}())
+    stats = Tuple(Symbol.(get(section, "stats", ["duration", "power", "num_bursts"])))
+    scale = Symbol(get(section, "scale", "meg_std"))
+    weights = Tuple(Float64.(get(section, "weights", ones(length(stats)))))
     return (; stats, scale, weights)
 end
 
@@ -40,10 +46,10 @@ end
 
 The divisor that makes the distance for one statistic unit-free.
 """
-function stat_scale(real::AbstractVector, scale::Symbol)
+function stat_scale(meg_values::AbstractVector, scale::Symbol)
     scale === :none     && return 1.0
-    scale === :meg_std  && return std(real)
-    scale === :meg_mean && return abs(mean(real))
+    scale === :meg_std  && return std(meg_values)
+    scale === :meg_mean && return abs(mean(meg_values))
     throw(ArgumentError("unknown fitness scale :$scale; use one of $FITNESS_SCALES"))
 end
 
@@ -58,14 +64,14 @@ function fitness_terms(meg_data_dir::AbstractString, model_data_dir::AbstractStr
                        weights = ntuple(_ -> 1.0, length(stats)))
     length(weights) == length(stats) || throw(ArgumentError(
         "fitness weights ($(length(weights))) and stats ($(length(stats))) differ in length"))
-    terms = map(stats, Tuple(weights)) do name, w
+    terms = map(stats, Tuple(weights)) do name, weight
         suffix = getproperty(BURST_STAT_SUFFIXES, name)
-        real  = read_burst_stat(joinpath(meg_data_dir, "real_data_$(suffix).txt"))
-        model = read_burst_stat(joinpath(model_data_dir, "pop_current_$(suffix).txt"))
-        s = stat_scale(real, scale)
-        (isfinite(s) && s > 0) || throw(ArgumentError(
-            "cannot scale $name by :$scale (MEG value $s)"))
-        w * EMD(real, model) / s
+        meg_values   = read_burst_stat(joinpath(meg_data_dir, "real_data_$(suffix).txt"))
+        model_values = read_burst_stat(joinpath(model_data_dir, "pop_current_$(suffix).txt"))
+        divisor = stat_scale(meg_values, scale)
+        (isfinite(divisor) && divisor > 0) || throw(ArgumentError(
+            "cannot scale $name by :$scale (MEG value $divisor)"))
+        weight * EMD(meg_values, model_values) / divisor
     end
     return NamedTuple{Tuple(stats)}(terms)
 end
@@ -80,6 +86,6 @@ calculate_fitness(meg_data_dir::AbstractString, model_data_dir::AbstractString; 
     sum(fitness_terms(meg_data_dir, model_data_dir; kwargs...))
 
 
-function EMD(real_data::AbstractVector{<:Real}, model_data::AbstractVector{<:Real})
-    return wasserstein1d(real_data, model_data; p = 1)
-end
+"""Earth mover's distance: the Wasserstein-1 distance between two samples."""
+EMD(meg_values::AbstractVector{<:Real}, model_values::AbstractVector{<:Real}) =
+    wasserstein1d(meg_values, model_values; p = 1)

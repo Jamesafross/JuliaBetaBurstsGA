@@ -1,52 +1,55 @@
-function random_phenotype(;birth_gen::Int = 0)
+# Creating phenotypes: one candidate set of neural mass model parameters,
+# with its chromosome (the parameters scaled to [0, 1]) and the history of
+# its fitness scores.
 
+"""
+    new_phenotype(chromosome; birth_gen, fitness_history = Float64[],
+                  generations = 0, elite = false) -> Phenotype
 
-    p = random_mass_model_parameters()
-
-    v = params_to_vector(p)
-    chromosome = encode_params(p)
-
-    return Phenotype(
-        p,
-        v,
-        chromosome,
-        Float64[],
-        0,
-        birth_gen,
-        false
-    )
+A phenotype whose parameters are decoded from `chromosome`.
+"""
+function new_phenotype(chromosome::Vector{Float64}; birth_gen::Integer,
+                       fitness_history::Vector{Float64} = Float64[],
+                       generations::Integer = 0, elite::Bool = false)
+    params = decode_params(chromosome)
+    return Phenotype(params, params_to_vector(params), chromosome, fitness_history,
+                     generations, birth_gen, elite)
 end
 
-function from_chromosome_phenotype(chromosome,birth_gen)
+"""
+    random_phenotype(; birth_gen = 0) -> Phenotype
 
-
-    p = decode_params(chromosome)
-    v = params_to_vector(p)
-
-    return Phenotype(
-        p,
-        v,
-        chromosome,
-        Float64[],
-        0,
-        birth_gen,
-        false
-    )
+A phenotype with every parameter drawn uniformly from its range in
+`PARAM_BOUNDS`.
+"""
+function random_phenotype(; birth_gen::Int = 0)
+    params = random_mass_model_parameters()
+    return Phenotype(params, params_to_vector(params), encode_params(params), Float64[],
+                     0, birth_gen, false)
 end
 
-function from_file_phenotype(chromosome,fitness_history,generations,birth_gen,elite::Bool)
+"""
+    from_chromosome_phenotype(chromosome, birth_gen) -> Phenotype
 
+A new (unevaluated) phenotype from a chromosome, e.g. a child made by
+crossover and mutation.
+"""
+from_chromosome_phenotype(chromosome, birth_gen) = new_phenotype(chromosome; birth_gen)
 
-    p = decode_params(chromosome)
-    v = params_to_vector(p)
+"""
+    from_file_phenotype(chromosome, fitness_history, generations, birth_gen, elite)
 
-    return Phenotype(
-        p,
-        v,
-        chromosome,
-        fitness_history,
-        generations,
-        birth_gen,
-        elite
-    )
+A phenotype rebuilt from a saved `phenotype<i>.json`, keeping its history.
+"""
+function from_file_phenotype(chromosome, fitness_history, generations, birth_gen, elite::Bool)
+    return new_phenotype(chromosome; birth_gen, fitness_history, generations, elite)
+end
+
+"""
+    init_population(pop_size; init_gen = 0) -> Vector{Phenotype}
+
+`pop_size` random phenotypes, all born in generation `init_gen`.
+"""
+function init_population(pop_size::Int; init_gen::Int = 0)
+    return [random_phenotype(birth_gen = init_gen) for _ in 1:pop_size]
 end
