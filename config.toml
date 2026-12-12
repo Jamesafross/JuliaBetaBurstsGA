@@ -1,5 +1,5 @@
 [ga]
-num_generations = 1000
+num_generations = 150
 population_size = 140
 # mutation_rate and crossover_rate are not used: mutation adapts to
 # stagnation (src/ga/adaptive_mutation.jl) and crossover uses 0.9
