@@ -11,24 +11,31 @@ function fmt_duration(s::Real)
 end
 
 """
-    progress_line(gen, i, n, ph, fitness, terms, err, best, dt, elapsed) -> String
+    progress_line(gen, i, n, ph, fitness, terms, err, best, dt, elapsed;
+                  done = i, stopped = false, partial = NaN) -> String
 
 One line per evaluated phenotype, e.g.
 
     [Gen 3] 37/140 Phenotype37  fitness 2.31 = dur 0.92 + pow 0.81 + rate 0.58  (elite, mean 2.10 over 4)  best 1.84  21 s  ETA 36 min
+
+`done` is how many phenotypes have been evaluated (for the ETA); `stopped`
+marks an early stop, and `partial` is the fitness on the first batch of
+trials (shown when known).
 """
-function progress_line(gen, i, n, ph, fitness, terms, err, best, dt, elapsed)
+function progress_line(gen, i, n, ph, fitness, terms, err, best, dt, elapsed;
+                       done = i, stopped = false, partial = NaN)
     s = "[Gen $gen] $i/$n Phenotype$i  "
     if err === nothing
         s *= "fitness $(fmt(fitness))"
         terms === nothing || (s *= " = " * join(("$(short_stat(k)) $(fmt(v))" for (k, v) in pairs(terms)), " + "))
+        isfinite(partial) && (s *= "  (partial $(fmt(partial)))")
     else
-        s *= "FAILED ($err)"
+        s *= stopped ? "EARLY STOP ($err)" : "FAILED ($err)"
     end
     if length(ph.fitness_history) > 1
         s *= "  ($(ph.elite ? "elite, " : "")mean $(fmt(mean_fitness(ph))) over $(length(ph.fitness_history)))"
     end
-    eta = elapsed / i * (n - i)
+    eta = elapsed / done * (n - done)
     s *= "  best $(fmt(best))  $(fmt_duration(dt))  ETA $(fmt_duration(eta))"
     return s
 end
@@ -36,10 +43,11 @@ end
 const ROW_STATS_W = 7
 
 """Column header printed at the start of each generation."""
-function progress_header(gen, n, sp::SolverParameters, stats; ngens = nothing)
+function progress_header(gen, n, sp::SolverParameters, stats; ngens = nothing, first_trials = 0)
     g = ngens === nothing ? "$gen" : "$gen/$ngens"
     dur = round(length(sp.time_range) * (sp.time_range[2] - sp.time_range[1]) / 1000; digits = 1)
     head = "Generation $g  ·  $n phenotypes × $(sp.num_trials) trials × $(fmt(dur)) s"
+    first_trials > 0 && (head *= "  ·  early stop after $first_trials trials")
     cols = lpad("#", 5) * lpad("fitness", 10) * join(lpad.(short_stat.(stats), ROW_STATS_W)) *
            "   " * rpad("mean (n)", 12) * lpad("best", 8) * lpad("time", 8) * lpad("ETA", 9)
     return "\n" * head * "\n" * cols
@@ -48,14 +56,17 @@ end
 """
 One aligned row per evaluated phenotype for the terminal: fitness and its
 terms, the mean over all evaluations for survivors (`*` marks elites), the
-best fitness so far this generation, time taken and ETA.
+best fitness so far this generation, time taken and ETA. Failed phenotypes
+show `failed`, early-stopped ones `stopped`, with the reason. `done` is how
+many phenotypes have been evaluated (for the ETA).
 """
-function progress_row(i, n, ph, fitness, terms, err, best, dt, elapsed, stats)
-    eta = fmt_duration(elapsed / i * (n - i))
+function progress_row(i, n, ph, fitness, terms, err, best, dt, elapsed, stats;
+                      done = i, stopped = false)
+    eta = fmt_duration(elapsed / done * (n - done))
     if err !== nothing
         w = length(stats) * ROW_STATS_W + 3 + 12
         msg = length(err) > w - 2 ? first(err, w - 3) * "…" : err
-        return lpad(i, 5) * lpad("failed", 10) * "   " * rpad(msg, w - 3) *
+        return lpad(i, 5) * lpad(stopped ? "stopped" : "failed", 10) * "   " * rpad(msg, w - 3) *
                lpad(fmt(best), 8) * lpad(fmt_duration(dt), 8) * lpad(eta, 9)
     end
     t = terms === nothing ? fill("-", length(stats)) : [fmt(get(terms, k, NaN)) for k in stats]
@@ -72,8 +83,18 @@ function run_header(s, generations)
     return """
     JuliaBetaBurstsGA  ·  generations $(first(generations))-$(last(generations))  ·  population $(s.pop_size)  ·  $(Threads.nthreads()) threads
     trials $(sp.num_trials) × $(fmt(dur)) s at $(s.sampling_rate) Hz  ·  seed $(s.seed)  ·  fitness $(fmt_fitness_options())
+    $(fmt_early_stop(get(s, :early_stop, nothing), sp.num_trials))  ·  log10-coded: $(fmt_log_scaled())
     output $(s.ga_data_dir)  ·  details in ga_log.txt"""
 end
+
+function fmt_early_stop(es, num_trials)
+    (es === nothing || !es.enabled || !(0 < es.first_trials < num_trials)) && return "early stop off"
+    return "early stop after $(es.first_trials) trials if partial fitness > $(es.margin) × " *
+           "q$(round(Int, 100 * es.quantile)) of the elites'"
+end
+
+fmt_log_scaled() = isempty(LOG_SCALED) ? "none" :
+    join(filter(in(LOG_SCALED), collect(GA_PARAM_ORDER)), ", ")
 
 fmt_fitness_options() = "$(join(fitness_options_stats(), ", ")) scaled by $(get(fitness_options, :scale, :meg_std))"
 
@@ -100,21 +121,25 @@ function burst_summary(dir::AbstractString, prefix::AbstractString)
 end
 
 """
-    generation_report(gen, gen_dir, population, fitnesses, meg_data_dir; n_top, elapsed) -> String
+    generation_report(gen, gen_dir, population, fitnesses, meg_data_dir;
+                      n_top, elapsed, stopped) -> String
 
-Summary of a finished generation: fitness distribution, the `n_top`
+Summary of a finished generation: how many phenotypes failed or were
+stopped early (`stopped`), the fitness distribution, the `n_top`
 phenotypes with the best mean fitness (with their fitness terms), and their
 median burst statistics next to the MEG medians.
 """
 function generation_report(gen::Integer, gen_dir::AbstractString, population::Vector{Phenotype},
                            fitnesses::Vector{Float64}, meg_data_dir::AbstractString;
-                           n_top::Integer = 5, elapsed::Real = NaN)
+                           n_top::Integer = 5, elapsed::Real = NaN,
+                           stopped::AbstractVector{Bool} = falses(length(population)))
     io = IOBuffer()
     n = length(population)
     ok = fitnesses .< PENALTY_FITNESS
+    nstop = count(stopped)
     println(io, "="^78)
     println(io, "Generation $gen finished", isfinite(elapsed) ? " in $(fmt_duration(elapsed))" : "",
-            ": $n phenotypes, $(count(!, ok)) failed")
+            ": $n phenotypes, $(count(!, ok) - nstop) failed, $nstop stopped early")
     if any(ok)
         f = fitnesses[ok]
         println(io, "Fitness this generation: best $(fmt(minimum(f))), median $(fmt(median(f))), ",
@@ -170,9 +195,19 @@ fitness_options_stats() = Tuple(get(fitness_options, :stats, (:duration, :power,
 Append one row per generation to a CSV (header written on first use).
 """
 function append_progress_csv(path::AbstractString, row::NamedTuple)
+    header = join(keys(row), ",")
     newfile = !isfile(path)
+    if !newfile
+        # a run restarted with more columns than before: update the header
+        # (older rows just miss the new columns)
+        lines = readlines(path)
+        if !isempty(lines) && lines[1] != header
+            lines[1] = header
+            write(path, join(lines, "\n") * "\n")
+        end
+    end
     open(path, "a") do io
-        newfile && println(io, join(keys(row), ","))
+        newfile && println(io, header)
         println(io, join((x isa Real ? string(x) : "\"$x\"" for x in values(row)), ","))
     end
     return path

@@ -116,6 +116,86 @@ end
     @test params_to_vector(vector_to_params(params_to_vector(p))) == params_to_vector(p)
 end
 
+@testset "log10 parameter coding" begin
+    @test Set(DEFAULT_LOG_SCALED) == LOG_SCALED
+    lo, hi = PARAM_BOUNDS[:σE]
+    # half-way along the gene is the geometric mean for a log-coded parameter
+    @test decode_param(:σE, 0.5) ≈ sqrt(lo * hi)
+    @test encode_param(:σE, sqrt(lo * hi)) ≈ 0.5
+    @test decode_param(:σE, 0.0) ≈ lo && decode_param(:σE, 1.0) ≈ hi
+    # equal gene steps are equal ratios
+    @test decode_param(:αEE, 0.2) / decode_param(:αEE, 0.1) ≈ decode_param(:αEE, 0.9) / decode_param(:αEE, 0.8)
+    # linear parameters are unchanged
+    lo2, hi2 = PARAM_BOUNDS[:τxE]
+    @test decode_param(:τxE, 0.5) ≈ (lo2 + hi2) / 2
+    # random phenotypes are still drawn uniformly between the bounds
+    ps = [random_mass_model_parameters(MersenneTwister(i)) for i in 1:2000]
+    @test 0.4 < count(p -> p.σE < (lo + hi) / 2, ps) / 2000 < 0.6
+    # switchable, and checked
+    p = random_mass_model_parameters(MersenneTwister(9))
+    try
+        set_log_scaled!(String[])
+        @test decode_param(:σE, 0.5) ≈ (lo + hi) / 2
+        @test params_to_vector(decode_params(encode_params(p))) ≈ params_to_vector(p)
+        set_log_scaled!(["σE"])
+        @test is_log_scaled(:σE) && !is_log_scaled(:σI)
+        @test_throws ArgumentError set_log_scaled!(["κSEE"])   # lower bound 0
+        @test_throws ArgumentError set_log_scaled!(["nope"])
+    finally
+        set_log_scaled!(DEFAULT_LOG_SCALED)
+    end
+    # a generation saved with another coding keeps its parameter values
+    gen_dir = mktempdir()
+    ph = random_phenotype(); ph.fitness_history = [1.0]
+    try
+        set_log_scaled!(String[])
+        ph_lin = from_chromosome_phenotype(encode_params(ph.params), 0)
+        mkpath(joinpath(gen_dir, "Phenotype1"))
+        save_phenotype_json(ph_lin, joinpath(gen_dir, "Phenotype1", "phenotype1.json"))
+    finally
+        set_log_scaled!(DEFAULT_LOG_SCALED)
+    end
+    back = only(make_population_from_data(gen_dir, 1))
+    @test back.param_vec ≈ ph.param_vec
+    @test back.chromosome ≈ ph.chromosome
+    # config
+    cfg = load_config(joinpath(@__DIR__, "..", "config.toml"))
+    @test Set(Symbol.(cfg["genotype"]["log_scale"])) == Set(DEFAULT_LOG_SCALED)
+    @test_throws ConfigError load_config(joinpath(@__DIR__, "..", "config.toml");
+                                         args = ["--genotype.log_scale=[\"κSEE\"]"])
+    @test load_config(joinpath(@__DIR__, "..", "config.toml");
+                      args = ["--genotype.log_scale=[]"])["genotype"]["log_scale"] == String[]
+end
+
+@testset "early stopping settings" begin
+    es = (enabled = true, first_trials = 2, margin = 1.5, quantile = 0.5, min_reference = 3)
+    @test early_stop_cutoff([1.0, 2.0], Float64[], es) == Inf
+    @test early_stop_cutoff([1.0, 2.0], [10.0], es) ≈ 1.5 * 2.0       # too few elites: all scored
+    @test early_stop_cutoff([1.0, 2.0, 3.0], [100.0, 200.0], es) ≈ 1.5 * 2.0  # elites only
+    cfg = load_config(joinpath(@__DIR__, "..", "config.toml"))
+    e = early_stop_from_config(cfg)
+    @test e.enabled && e.first_trials == cfg["early_stop"]["first_trials"] && e.margin >= 1
+    @test ga_settings_from_config(cfg; project_root = "/p").early_stop == e
+    @test_throws ConfigError load_config(joinpath(@__DIR__, "..", "config.toml");
+                                         args = ["--ga.num_trials=4", "--early_stop.first_trials=4"])
+    @test load_config(joinpath(@__DIR__, "..", "config.toml");
+                      args = ["--ga.num_trials=4", "--early_stop.first_trials=4",
+                              "--early_stop.enabled=false"])["early_stop"]["enabled"] == false
+    ph = random_phenotype()
+    r = progress_row(5, 10, ph, PENALTY_FITNESS, nothing, "stopped after 8 trials: 9.1 > cutoff 3.0",
+                     1.0, 2.0, 20.0, (:duration, :power, :num_bursts); done = 4, stopped = true)
+    @test occursin("stopped   stopped after 8 trials", r)
+    @test occursin("EARLY STOP (", progress_line(1, 5, 10, ph, PENALTY_FITNESS, nothing, "x", 1.0,
+                                                 2.0, 20.0; stopped = true))
+    sp = SolverParameters(0.01, (0.0, 3000.0), collect(1010.0:10.0:3000.0), 4)
+    @test occursin("early stop after 2 trials",
+                   progress_header(1, 5, sp, (:duration,); first_trials = 2))
+    d = mktempdir(); path = joinpath(d, "p.csv")
+    append_progress_csv(path, (a = 1, b = 2))
+    append_progress_csv(path, (a = 3, b = 4, c = 5))
+    @test readlines(path) == ["a,b,c", "1,2", "3,4,5"]
+end
+
 @testset "genetic operators" begin
     Random.seed!(3)
     a, b = rand(25), rand(25)
@@ -312,6 +392,7 @@ end
     A = monte_carlo_loop((params = p,), dt, tr, tspan, 4; seed = 11)
     @test A == monte_carlo_loop((params = p,), dt, tr, tspan, 4; seed = 11)
     @test A[1:2, :] == monte_carlo_loop((params = p,), dt, tr, tspan, 2; seed = 11)
+    @test A[3:4, :] == monte_carlo_loop((params = p,), dt, tr, tspan, 2; seed = 11, first_trial = 3)
     @test A != monte_carlo_loop((params = p,), dt, tr, tspan, 4; seed = 12)
     @test A[1, :] != A[2, :]
     @test generation_seed(1, 3) == generation_seed(1, 3) != generation_seed(1, 4)
@@ -430,6 +511,64 @@ end
 end
 
 if get(ENV, "GA_TEST_FAST", "0") != "1"
+@testset "staged evaluation and early stopping" begin
+    tmax = 500.0 + 20_000.0             # 20 s per trial at 100 Hz
+    sp = SolverParameters(0.01, (0.0, tmax), collect(510.0:10.0:tmax), 4)
+    root = mktempdir()
+    meg = joinpath(root, "meg_data"); mkpath(meg)
+    for suffix in ("burst_duration", "burst_power", "num_bursts")
+        writedlm(joinpath(meg, "real_data_$suffix.txt"), rand(MersenneTwister(1), 2, 5), ' ')
+    end
+    # a phenotype that is scored (random ones can blow up or have no bursts)
+    Random.seed!(21)
+    ph, full = nothing, nothing
+    for _ in 1:20
+        ph = random_phenotype()
+        full = evaluate_phenotype(ph, joinpath(root, "full"), sp, meg, 100; seed = 7)
+        full.err === nothing && break
+    end
+    @test full.err === nothing && !full.stopped && isnan(full.partial)
+    # in two batches: the same fitness, plus a partial fitness on the first 2 trials
+    staged = evaluate_phenotype(ph, joinpath(root, "staged"), sp, meg, 100; seed = 7, first_trials = 2)
+    @test staged.fitness ≈ full.fitness && !staged.stopped
+    @test isfinite(staged.partial)
+    @test readdlm(joinpath(root, "staged", "pop_current_burst_duration.txt")) ≈
+          readdlm(joinpath(root, "full", "pop_current_burst_duration.txt")) nans = true
+    # the partial fitness is the fitness of the first two trials alone
+    sp2 = SolverParameters(sp.dt, sp.time_span, sp.time_range, 2)
+    first2 = evaluate_phenotype(ph, joinpath(root, "first2"), sp2, meg, 100; seed = 7)
+    @test staged.partial ≈ first2.fitness
+    # stopped when the partial fitness is above the cutoff
+    st = evaluate_phenotype(ph, joinpath(root, "stop"), sp, meg, 100; seed = 7, first_trials = 2,
+                            cutoff = staged.partial / 2)
+    @test st.stopped && st.fitness == PENALTY_FITNESS && st.partial ≈ staged.partial
+    @test startswith(st.err, "stopped after 2 trials")
+    @test length(vec(readdlm(joinpath(root, "stop", "pop_current_burst_duration.txt")))) == 2
+
+    # a generation: the elite runs in full; a cutoff below everything stops all non-elites
+    el = from_chromosome_phenotype(copy(ph.chromosome), 0); el.elite = true; el.fitness_history = [1.0]
+    pop = [from_chromosome_phenotype(copy(ph.chromosome), 0) for _ in 1:4]
+    pop[2] = el
+    es = (enabled = true, first_trials = 2, margin = 1.0, quantile = 0.0, min_reference = 1)
+    out = IOBuffer()
+    es0 = merge(es, (margin = 1e-9,))
+    fit, stopped = evaluate_generation!(pop, joinpath(root, "Gen1"), sp, meg, 100;
+                                        seed = 7, gen = 7, early_stop = es0, io = out)
+    printed = String(take!(out)); print(printed)
+    @test fit[2] ≈ full.fitness && !stopped[2]
+    @test stopped == [true, false, true, true] && all(fit[[1, 3, 4]] .== PENALTY_FITNESS)
+    @test occursin("stopped", printed)
+    @test occursin("early stop after 2 trials", printed)
+    # the report and progress.csv count them
+    rep = generation_report(1, joinpath(root, "Gen1"), pop, fit, meg; n_top = 2, stopped)
+    @test occursin("0 failed, 3 stopped early", rep)
+    # disabled: nobody stopped
+    pop2 = [from_chromosome_phenotype(copy(p.chromosome), 0) for p in pop]
+    fit2, stopped2 = evaluate_generation!(pop2, joinpath(root, "Gen1b"), sp, meg, 100; seed = 7,
+                                          early_stop = merge(es0, (enabled = false,)), io = out)
+    @test !any(stopped2) && fit2[2] ≈ full.fitness
+end
+
 @testset "end-to-end generation" begin
     Random.seed!(5)
     saveat = 10.0                       # 100 Hz

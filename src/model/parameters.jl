@@ -10,6 +10,13 @@ function params_to_vector(p::MassModelParameters)
 end
 
 
+"""
+    random_mass_model_parameters(rng) -> MassModelParameters
+
+Parameters drawn uniformly between their bounds (on a linear scale, also
+for the log-coded parameters: drawing those log-uniformly gave far more
+blow-ups and burst-free phenotypes, 60% of random phenotypes against 27%).
+"""
 function random_mass_model_parameters(rng::AbstractRNG = Random.default_rng())
     values = Dict{Symbol,Float64}()
     for name in GA_PARAM_ORDER

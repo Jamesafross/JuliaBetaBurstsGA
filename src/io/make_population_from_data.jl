@@ -16,7 +16,12 @@ function make_population_from_data(gen_dir::AbstractString, pop_size::Integer)
         end
 
     
-        chromosome       = Float64.(phen_json.chromosome)
+        # Rebuild the genes from the saved parameter values, so a generation
+        # saved with another coding (e.g. before log scaling) keeps its
+        # parameters; old files without param_vec fall back to the genes.
+        chromosome = haskey(phen_json, :param_vec) ?
+                     encode_params(vector_to_params(Float64.(phen_json.param_vec))) :
+                     Float64.(phen_json.chromosome)
         fitness_history  = Float64.(phen_json.fitness_history)
         generations      = Int(phen_json.generations)
         birth_generation = Int(phen_json.birth_generation)

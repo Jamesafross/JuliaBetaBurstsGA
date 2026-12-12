@@ -13,6 +13,23 @@ n_selected = 30
 n_children = 100
 n_elite_offspring = 30
 
+[early_stop]
+# Score each non-elite phenotype on its first trials before running the rest,
+# and drop it (fitness = penalty) if that partial fitness is above
+#   margin × (reference_quantile quantile of the elites' partial fitness)
+# on the same trials. Elites always run all trials. Phenotypes that pass get
+# exactly the fitness they would have without early stopping.
+enabled = true
+first_trials = 8           # trials in the first batch (a multiple of the thread count uses the threads best)
+margin = 1.5
+reference_quantile = 0.75
+min_reference = 5          # fewer elites scored than this: compare with every phenotype scored so far
+
+[genotype]
+# Parameters coded as genes on a log10 scale (the rest linearly), so mutation
+# steps are relative for parameters spanning decades. Lower bounds must be > 0.
+log_scale = ["σE", "σI", "αEE", "αIE", "αEI", "αII", "ΔE", "ΔI"]
+
 [solver]
 dt = 0.01
 buffer_period = 2000             # ms discarded at the start of each trial

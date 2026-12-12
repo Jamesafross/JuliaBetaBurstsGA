@@ -25,6 +25,9 @@ const hmm_options     = hmm_options_from_config(cfg)
 const SAVE_TIMESERIES = get(get(cfg, "output", Dict()), "save_timeseries", false)
 const fitness_options = fitness_options_from_config(cfg)
 
+# which parameters are coded on a log10 scale ([genotype])
+set_log_scaled!(cfg["genotype"]["log_scale"])
+
 const ga_settings = ga_settings_from_config(cfg; project_root)
 const sampling_rate = ga_settings.sampling_rate
 
