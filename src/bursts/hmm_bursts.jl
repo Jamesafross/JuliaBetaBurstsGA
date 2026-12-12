@@ -26,16 +26,17 @@ section of config.toml. Missing keys fall back to the HMMMAR defaults
 (100 Hz, 4 s dummy trials, lags 11, K = 3, Gamma threshold 2/3, 13-30 Hz).
 """
 function hmm_options_from_config(cfg::AbstractDict)
-    h = get(cfg, "hmm", Dict{String,Any}())
-    opts = Dict{Symbol,Any}()
-    for (key, sym) in (("new_fs", :new_fs), ("trial_length", :trial_length),
-                       ("lags", :lags), ("n_states", :K),
-                       ("dirichlet_diag", :DirichletDiag),
-                       ("gamma_thresh", :gamma_thresh), ("seed", :seed))
-        haskey(h, key) && (opts[sym] = h[key])
+    section = get(cfg, "hmm", Dict{String,Any}())
+    options = Dict{Symbol,Any}()
+    # config key => keyword argument of hmm_burst_detect_and_stats
+    for (config_key, keyword) in (("new_fs", :new_fs), ("trial_length", :trial_length),
+                                  ("lags", :lags), ("n_states", :K),
+                                  ("dirichlet_diag", :DirichletDiag),
+                                  ("gamma_thresh", :gamma_thresh), ("seed", :seed))
+        haskey(section, config_key) && (options[keyword] = section[config_key])
     end
-    haskey(h, "band") && (opts[:band] = Tuple(h["band"]))
-    return (; opts...)
+    haskey(section, "band") && (options[:band] = Tuple(section["band"]))
+    return (; options...)
 end
 
 """
@@ -52,11 +53,11 @@ NaN statistics; the other rows are unaffected. Extra keyword arguments go to
 """
 function hmm_burst_stats(data::AbstractMatrix, fs::Real; threaded::Bool = true,
                          verbose::Bool = false, kwargs...)
-    res = hmm_burst_detect_and_stats(data, fs; threaded, verbose, kwargs...)
-    return (duration = res.burst_dur, power = res.burst_amp,
-            num_bursts = res.burst_rate, interval = res.burst_interval,
-            collapsed = res.collapsed, failed = res.failed,
-            failure_reason = res.failure_reason)
+    result = hmm_burst_detect_and_stats(data, fs; threaded, verbose, kwargs...)
+    return (duration = result.burst_dur, power = result.burst_amp,
+            num_bursts = result.burst_rate, interval = result.burst_interval,
+            collapsed = result.collapsed, failed = result.failed,
+            failure_reason = result.failure_reason)
 end
 
 """
@@ -115,15 +116,15 @@ Recompute burst statistics for every `Phenotype*/pop_current.jld2` saved
 under `gen_dir` (when the GA was run with `save_timeseries = true`).
 """
 function run_hmm_on_generation(gen_dir::AbstractString, fs::Real; kwargs...)
-    for d in sort(readdir(gen_dir; join = true))
-        isdir(d) && startswith(basename(d), "Phenotype") || continue
-        path = joinpath(d, "pop_current.jld2")
+    for ph_dir in sort(readdir(gen_dir; join = true))
+        isdir(ph_dir) && startswith(basename(ph_dir), "Phenotype") || continue
+        path = joinpath(ph_dir, "pop_current.jld2")
         isfile(path) || continue
         pop_current = JLD2.load(path, "pop_current")
         try
-            run_hmm_on_phenotype(d, pop_current, fs; kwargs...)
+            run_hmm_on_phenotype(ph_dir, pop_current, fs; kwargs...)
         catch e
-            log_info("HMM failed for $d: $(sprint(showerror, e))")
+            log_info("HMM failed for $ph_dir: $(sprint(showerror, e))")
         end
     end
     return nothing

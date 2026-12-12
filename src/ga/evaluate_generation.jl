@@ -1,3 +1,8 @@
+# Evaluating a generation: simulate each phenotype, measure its bursts with
+# the HMM, score it against the MEG data, and stop clearly bad phenotypes
+# early (after a first batch of trials) to save time.
+
+"""Save a phenotype's simulated signals (trials × time) as `ph_dir/pop_current.jld2`."""
 function save_pop_current_jld2(ph_dir::AbstractString, pop_current)
     mkpath(ph_dir)
     path = joinpath(ph_dir, "pop_current.jld2")
@@ -30,32 +35,33 @@ function evaluate_phenotype(ph::Phenotype, ph_dir::AbstractString, sp::SolverPar
                             meg_data_dir::AbstractString, sampling_rate; seed = nothing,
                             first_trials::Integer = 0, cutoff::Real = Inf)
     mkpath(ph_dir)
-    n = sp.num_trials
-    batches = 0 < first_trials < n ? [1:first_trials, first_trials+1:n] : [1:n]
+    n_trials = sp.num_trials
+    batches = 0 < first_trials < n_trials ? [1:first_trials, (first_trials + 1):n_trials] : [1:n_trials]
     hmm_seed = get(hmm_options, :seed, 1)
-    stage = "simulation"
+    stage = "simulation"   # for the error message if something fails
     partial = NaN
     result(fitness, terms, err; stopped = false) = (; fitness, terms, err, partial, stopped)
     try
-        sims = Matrix{Float64}[]
+        simulations = Matrix{Float64}[]
         stats = nothing
-        for (b, trials) in enumerate(batches)
+        for (batch, trials) in enumerate(batches)
             stage = "simulation"
-            X = monte_carlo_loop(ph, sp.dt, sp.time_range, sp.time_span, length(trials);
-                                 seed, first_trial = first(trials))
-            if !all(isfinite, X)
-                nbad = count(r -> !all(isfinite, r), eachrow(X))
+            signals = monte_carlo_loop(ph, sp.dt, sp.time_range, sp.time_span, length(trials);
+                                       seed, first_trial = first(trials))
+            if !all(isfinite, signals)
+                n_blown_up = count(trial -> !all(isfinite, trial), eachrow(signals))
                 return result(PENALTY_FITNESS, nothing,
-                              "simulation blew up ($nbad/$(length(trials)) trials" *
-                              (length(batches) > 1 ? " of batch $b)" : ")"))
+                              "simulation blew up ($n_blown_up/$(length(trials)) trials" *
+                              (length(batches) > 1 ? " of batch $batch)" : ")"))
             end
-            push!(sims, X)
+            push!(simulations, signals)
             stage = "HMM"
             # HMMMAR seeds row r with seed + r: offset it so trial j keeps its seed
-            st = hmm_burst_stats(X, sampling_rate; hmm_options..., seed = hmm_seed + first(trials) - 1)
-            stats = stats === nothing ? st : map(vcat, stats, st)
+            batch_stats = hmm_burst_stats(signals, sampling_rate; hmm_options...,
+                                          seed = hmm_seed + first(trials) - 1)
+            stats = stats === nothing ? batch_stats : map(vcat, stats, batch_stats)
             write_burst_stats(ph_dir, stats)
-            if b == 1 && length(batches) > 1
+            if batch == 1 && length(batches) > 1
                 stage = "fitness"
                 partial = try
                     sum(fitness_terms(meg_data_dir, ph_dir; fitness_options...))
@@ -71,16 +77,17 @@ function evaluate_phenotype(ph::Phenotype, ph_dir::AbstractString, sp::SolverPar
             end
         end
         log_hmm_problems(ph_dir, stats)
-        SAVE_TIMESERIES && save_pop_current_jld2(ph_dir, reduce(vcat, sims))
+        SAVE_TIMESERIES && save_pop_current_jld2(ph_dir, reduce(vcat, simulations))
         stage = "fitness"
         terms = fitness_terms(meg_data_dir, ph_dir; fitness_options...)
         return result(sum(terms), terms, nothing)
     catch e
         log_info("$(ph_dir): $stage FAILED: $(sprint(showerror, e))")
         log_info("stacktrace: $(sprint(Base.show_backtrace, catch_backtrace()))")
-        msg = stage == "fitness" && e isa ArgumentError && occursin("no finite values", e.msg) ?
-              "no bursts found in any trial" : "$stage failed: $(first(sprint(showerror, e), 120))"
-        return result(PENALTY_FITNESS, nothing, msg)
+        no_bursts = stage == "fitness" && e isa ArgumentError && occursin("no finite values", e.msg)
+        message = no_bursts ? "no bursts found in any trial" :
+                              "$stage failed: $(first(sprint(showerror, e), 120))"
+        return result(PENALTY_FITNESS, nothing, message)
     end
 end
 
@@ -90,12 +97,12 @@ end
 Early-stopping settings from `[early_stop]` (see config.toml).
 """
 function early_stop_from_config(cfg::AbstractDict)
-    e = get(cfg, "early_stop", Dict{String,Any}())
-    return (enabled       = get(e, "enabled", true),
-            first_trials  = get(e, "first_trials", 8),
-            margin        = Float64(get(e, "margin", 1.5)),
-            quantile      = Float64(get(e, "reference_quantile", 0.75)),
-            min_reference = get(e, "min_reference", 5))
+    section = get(cfg, "early_stop", Dict{String,Any}())
+    return (enabled       = get(section, "enabled", true),
+            first_trials  = get(section, "first_trials", 8),
+            margin        = Float64(get(section, "margin", 1.5)),
+            quantile      = Float64(get(section, "reference_quantile", 0.75)),
+            min_reference = get(section, "min_reference", 5))
 end
 
 """
@@ -154,29 +161,31 @@ function evaluate_generation!(
     elite_partials, other_partials = Float64[], Float64[]   # partial fitnesses so far
     # elites first, so their partial fitnesses set the cutoff for the rest
     order = vcat(findall(ph -> ph.elite, population), findall(ph -> !ph.elite, population))
-    t0 = time()
-    for (k, i) in enumerate(order)
+    start_time = time()
+    for (n_done, i) in enumerate(order)
         ph = population[i]
         ph_dir = joinpath(gen_dir, "Phenotype$(i)")
-        t1 = time()
+        phenotype_start = time()
         cutoff = staged && !ph.elite ? early_stop_cutoff(elite_partials, other_partials, early_stop) : Inf
-        r = evaluate_phenotype(ph, ph_dir, solver_parameters, meg_data_dir, sampling_rate;
-                               seed, first_trials = staged ? early_stop.first_trials : 0, cutoff)
-        fitnesses[i] = r.fitness
-        stopped[i] = r.stopped
-        isfinite(r.partial) && push!(ph.elite ? elite_partials : other_partials, r.partial)
-        push!(ph.fitness_history, r.fitness)
+        outcome = evaluate_phenotype(ph, ph_dir, solver_parameters, meg_data_dir, sampling_rate;
+                                     seed, first_trials = staged ? early_stop.first_trials : 0, cutoff)
+        fitnesses[i] = outcome.fitness
+        stopped[i] = outcome.stopped
+        isfinite(outcome.partial) && push!(ph.elite ? elite_partials : other_partials, outcome.partial)
+        push!(ph.fitness_history, outcome.fitness)
         try
             save_phenotype_json(ph, joinpath(ph_dir, "phenotype$(i).json"))
         catch e
             log_info("Phenotype$(i): JSON save FAILED: $(e)")
         end
         best = minimum(fitnesses)
-        dt, el = time() - t1, time() - t0
-        println(io, progress_row(i, n, ph, r.fitness, r.terms, r.err, best, dt, el, stats;
-                                 done = k, stopped = r.stopped)); flush(io)
-        log_info(progress_line(gen, i, n, ph, r.fitness, r.terms, r.err, best, dt, el;
-                               done = k, stopped = r.stopped, partial = r.partial))
+        time_taken, elapsed = time() - phenotype_start, time() - start_time
+        println(io, progress_row(i, n, ph, outcome.fitness, outcome.terms, outcome.err, best,
+                                 time_taken, elapsed, stats; done = n_done, stopped = outcome.stopped))
+        flush(io)
+        log_info(progress_line(gen, i, n, ph, outcome.fitness, outcome.terms, outcome.err, best,
+                               time_taken, elapsed; done = n_done, stopped = outcome.stopped,
+                               partial = outcome.partial))
     end
     staged && log_info("Generation $gen: $(count(stopped)) of $n phenotypes stopped early")
     return fitnesses, stopped
