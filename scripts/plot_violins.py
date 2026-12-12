@@ -18,7 +18,8 @@ Examples (from the repository root):
     # the best phenotype of several generations, to see the GA converge
     python scripts/plot_violins.py --gens 1 5 10 20
 
-Each panel shows the MEG regions (grey, with the MEG interquartile range shaded
+Violins are Gaussian KDEs extended 2 bandwidths past the data, like seaborn
+(--no-tails clips them at the data range). Each panel shows the MEG regions (grey, with the MEG interquartile range shaded
 across the panel) next to each phenotype's simulated trials. Phenotype labels
 give the fitness used for ranking.
 """
@@ -97,7 +98,17 @@ def fmt(f):
     return f"{f:.3g}"
 
 
-def draw_panel(ax, groups, labels, colors, title, show_points):
+def kde(v, cut, n=256):
+    """Gaussian KDE with Scott's bandwidth (as seaborn/scipy), evaluated from
+    min - cut*bw to max + cut*bw. cut = 2 gives seaborn's tails; 0 clips at the data."""
+    v = np.asarray(v, float)
+    bw = np.std(v, ddof=1) * v.size ** (-1 / 5)
+    y = np.linspace(v.min() - cut * bw, v.max() + cut * bw, n)
+    d = np.exp(-0.5 * ((y[:, None] - v[None, :]) / bw) ** 2).sum(axis=1)
+    return y, d
+
+
+def draw_panel(ax, groups, labels, colors, title, show_points, cut=2.0):
     ax.set_title(title, fontsize=12, fontweight="bold", loc="left")
     meg = groups[0]
     if meg.size:
@@ -111,12 +122,11 @@ def draw_panel(ax, groups, labels, colors, title, show_points):
                     ha="center", va="center", fontsize=9, color="0.5")
             continue
         if v.size >= 3 and np.std(v) > 0:
-            parts = ax.violinplot(v, positions=[k], widths=0.8, showextrema=False)
-            for body in parts["bodies"]:
-                body.set_facecolor(c)
-                body.set_edgecolor(c)
-                body.set_alpha(0.35)
-                body.set_linewidth(1.2)
+            y, d = kde(v, cut)
+            half = 0.4 * d / d.max()
+            ax.fill_betweenx(y, k - half, k + half, facecolor=c, alpha=0.35, lw=0, zorder=1)
+            ax.plot(np.r_[k - half, (k + half)[::-1], k - half[0]], np.r_[y, y[::-1], y[0]],
+                    color=c, lw=1.2, zorder=1)
         q1, med, q3 = np.percentile(v, [25, 50, 75])
         ax.vlines(k, q1, q3, color=c, lw=5, zorder=3)
         ax.scatter([k], [med], color="white", edgecolor=c, s=28, zorder=4, lw=1.5)
@@ -144,6 +154,9 @@ def main():
     p.add_argument("--meg", default="meg_data", help="folder with real_data_*.txt (default meg_data)")
     p.add_argument("--out", help="output file (.png, .pdf, .svg); default GA_data/Gen<g>/violins_py.png")
     p.add_argument("--no-points", action="store_true", help="hide the individual trial/region points")
+    p.add_argument("--cut", type=float, default=2.0,
+                   help="extend each violin this many KDE bandwidths past the data (default 2, like seaborn)")
+    p.add_argument("--no-tails", action="store_true", help="clip violins at the data min/max (same as --cut 0)")
     p.add_argument("--dpi", type=int, default=200)
     p.add_argument("--show", action="store_true", help="also open an interactive window")
     a = p.parse_args()
@@ -196,7 +209,7 @@ def main():
         suffix, panel_title = STATS[key]
         groups = [read_stat(os.path.join(a.meg, f"real_data_{suffix}.txt"))]
         groups += [read_stat(os.path.join(d, f"pop_current_{suffix}.txt")) for _, d in entries]
-        draw_panel(ax, groups, labels, colors, panel_title, not a.no_points)
+        draw_panel(ax, groups, labels, colors, panel_title, not a.no_points, 0.0 if a.no_tails else a.cut)
     for ax in list(axes.flat)[n:]:
         ax.set_visible(False)
     fig.suptitle(title, fontsize=14, fontweight="bold")
