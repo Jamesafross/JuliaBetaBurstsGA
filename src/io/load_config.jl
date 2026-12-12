@@ -1,3 +1,7 @@
+# Reading config.toml: the schema of every setting, checking a config against
+# it, command-line overrides, and turning the config into the settings the
+# GA uses.
+
 using TOML
 
 # ---------------------------------------------------------------------------
@@ -7,8 +11,14 @@ using TOML
 # fail when the config is loaded, before any simulation starts.
 # ---------------------------------------------------------------------------
 
+"""Marks a config key that has no default and must be given."""
 const REQUIRED = :required
 
+"""
+One key of the config schema: its `name`, the `type` its value is converted
+to, its `default` (or `REQUIRED`), a `check` on the value, and the `rule`
+shown when the check fails.
+"""
 struct ConfigKey
     name::String
     type::Type
@@ -18,8 +28,10 @@ struct ConfigKey
 end
 ConfigKey(name, type, default; check = _ -> true, rule = "") = ConfigKey(name, type, default, check, rule)
 
+"""Burst statistics the fitness can compare."""
 const FITNESS_STAT_NAMES = ("duration", "power", "num_bursts", "interval")
 
+"""Every section of config.toml and the keys it may contain."""
 const CONFIG_SCHEMA = Dict{String,Vector{ConfigKey}}(
     # stage each phenotype's trials and drop clearly bad ones early (evaluate_generation.jl)
     "early_stop" => [
@@ -98,12 +110,15 @@ const CONFIG_SCHEMA = Dict{String,Vector{ConfigKey}}(
     ],
 )
 
+"""A config that failed its checks, with one message per problem."""
 struct ConfigError <: Exception
     msgs::Vector{String}
 end
 Base.showerror(io::IO, e::ConfigError) =
     print(io, "invalid config:\n", join(("  - " * m for m in e.msgs), "\n"))
 
+# Convert a value read from TOML to the schema's type, or return `nothing`
+# if it can't be (e.g. 2.5 for an Int).
 _convert(::Type{Float64}, x::Real) = Float64(x)
 _convert(::Type{Int}, x::Integer) = Int(x)
 _convert(::Type{Int}, x::AbstractFloat) = isinteger(x) ? Int(x) : nothing
@@ -121,80 +136,101 @@ keys, require the required keys, convert types, fill in defaults and check
 ranges and cross-key rules. Throws a `ConfigError` listing every problem.
 """
 function check_config(raw::AbstractDict)
-    errs = String[]
-    out = Dict{String,Any}()
-    for sec in keys(raw)
-        haskey(CONFIG_SCHEMA, sec) ||
-            push!(errs, "unknown section [$sec] (known: $(join(sort(collect(keys(CONFIG_SCHEMA))), ", ")))")
+    problems = String[]
+    checked = Dict{String,Any}()
+    for section in keys(raw)
+        haskey(CONFIG_SCHEMA, section) || push!(problems,
+            "unknown section [$section] (known: $(join(sort(collect(keys(CONFIG_SCHEMA))), ", ")))")
     end
-    for (sec, schema) in CONFIG_SCHEMA
-        given = get(raw, sec, Dict{String,Any}())
-        given isa AbstractDict || (push!(errs, "[$sec] must be a table"); continue)
-        names = [k.name for k in schema]
-        for k in keys(given)
-            k in names || push!(errs, "unknown key $sec.$k (known: $(join(names, ", ")))")
+    for (section, schema) in CONFIG_SCHEMA
+        given = get(raw, section, Dict{String,Any}())
+        given isa AbstractDict || (push!(problems, "[$section] must be a table"); continue)
+        known_names = [key.name for key in schema]
+        for name in keys(given)
+            name in known_names ||
+                push!(problems, "unknown key $section.$name (known: $(join(known_names, ", ")))")
         end
-        d = Dict{String,Any}()
-        for k in schema
-            if !haskey(given, k.name)
-                k.default === REQUIRED ? push!(errs, "missing required key $sec.$(k.name)") :
-                                         (d[k.name] = deepcopy(k.default))
+        values = Dict{String,Any}()
+        for key in schema
+            if !haskey(given, key.name)
+                if key.default === REQUIRED
+                    push!(problems, "missing required key $section.$(key.name)")
+                else
+                    values[key.name] = deepcopy(key.default)
+                end
                 continue
             end
-            v = _convert(k.type, given[k.name])
-            if v === nothing
-                push!(errs, "$sec.$(k.name) = $(repr(given[k.name])) should be $(k.type)")
-            elseif !k.check(v)
-                push!(errs, "$sec.$(k.name) = $(repr(v)) must be $(k.rule)")
+            value = _convert(key.type, given[key.name])
+            if value === nothing
+                push!(problems, "$section.$(key.name) = $(repr(given[key.name])) should be $(key.type)")
+            elseif !key.check(value)
+                push!(problems, "$section.$(key.name) = $(repr(value)) must be $(key.rule)")
             else
-                d[k.name] = v
+                values[key.name] = value
             end
         end
-        out[sec] = d
+        checked[section] = values
     end
-    isempty(errs) && append!(errs, cross_checks(out))
-    isempty(errs) || throw(ConfigError(errs))
-    return out
+    isempty(problems) && append!(problems, cross_checks(checked))
+    isempty(problems) || throw(ConfigError(problems))
+    return checked
 end
 
-function cross_checks(c)
-    errs = String[]
-    for m in log_scale_problems(c["genotype"]["log_scale"])
-        push!(errs, "genotype.log_scale: $m")
+"""
+    cross_checks(cfg) -> Vector{String}
+
+Rules that involve more than one key (e.g. elites + children must fit in
+the population, the sample interval must be a multiple of dt). Returns one
+message per broken rule. Also fills in the default fitness weights.
+"""
+function cross_checks(cfg)
+    problems = String[]
+    for message in log_scale_problems(cfg["genotype"]["log_scale"])
+        push!(problems, "genotype.log_scale: $message")
     end
-    es = c["early_stop"]
-    !es["enabled"] || es["first_trials"] < c["ga"]["num_trials"] || push!(errs,
-        "early_stop.first_trials ($(es["first_trials"])) must be below ga.num_trials ($(c["ga"]["num_trials"])), or set early_stop.enabled = false")
-    g, s, h, f = c["ga"], c["solver"], c["hmm"], c["fitness"]
-    nel = g["n_elites_min"] + g["n_elites_mean"]
-    nel + g["n_children"] <= g["population_size"] || push!(errs,
-        "ga: n_elites_min + n_elites_mean + n_children = $(nel + g["n_children"]) exceeds population_size = $(g["population_size"])")
-    g["n_elite_offspring"] <= g["n_children"] ||
-        push!(errs, "ga: n_elite_offspring ($(g["n_elite_offspring"])) exceeds n_children ($(g["n_children"]))")
-    g["n_selected"] <= g["population_size"] ||
-        push!(errs, "ga: n_selected ($(g["n_selected"])) exceeds population_size")
-    saveat = 1000 / s["sampling_rate"]
-    on_grid(x) = abs(x / s["dt"] - round(x / s["dt"])) < 1e-6
-    on_grid(saveat) && on_grid(s["buffer_period"]) || push!(errs,
-        "solver: the sample interval ($(saveat) ms) and buffer_period must be multiples of dt ($(s["dt"]) ms)")
-    s["sampling_rate"] >= h["new_fs"] || push!(errs,
-        "solver.sampling_rate ($(s["sampling_rate"]) Hz) is below hmm.new_fs ($(h["new_fs"]) Hz)")
-    h["band"][2] < h["new_fs"] / 2 ||
-        push!(errs, "hmm.band upper edge must be below new_fs / 2 = $(h["new_fs"] / 2) Hz")
-    s["trial_duration_ms"] / 1000 >= 2 * h["trial_length"] || push!(errs,
-        "solver.trial_duration_ms is shorter than two HMM dummy trials (hmm.trial_length = $(h["trial_length"]) s)")
-    sw = c["sweep"]
-    sdur = sw["trial_duration_ms"] > 0 ? sw["trial_duration_ms"] : s["trial_duration_ms"]
-    sdur / 1000 >= 2 * h["trial_length"] || push!(errs,
-        "sweep.trial_duration_ms is shorter than two HMM dummy trials (hmm.trial_length = $(h["trial_length"]) s)")
-    for v in sw["vary"]
-        v in string.(GA_PARAM_ORDER) || push!(errs, "sweep.vary: unknown parameter \"$v\"")
+    ga, solver, hmm, fitness = cfg["ga"], cfg["solver"], cfg["hmm"], cfg["fitness"]
+
+    early_stop = cfg["early_stop"]
+    !early_stop["enabled"] || early_stop["first_trials"] < ga["num_trials"] || push!(problems,
+        "early_stop.first_trials ($(early_stop["first_trials"])) must be below ga.num_trials " *
+        "($(ga["num_trials"])), or set early_stop.enabled = false")
+
+    n_elites = ga["n_elites_min"] + ga["n_elites_mean"]
+    n_elites + ga["n_children"] <= ga["population_size"] || push!(problems,
+        "ga: n_elites_min + n_elites_mean + n_children = $(n_elites + ga["n_children"]) " *
+        "exceeds population_size = $(ga["population_size"])")
+    ga["n_elite_offspring"] <= ga["n_children"] || push!(problems,
+        "ga: n_elite_offspring ($(ga["n_elite_offspring"])) exceeds n_children ($(ga["n_children"]))")
+    ga["n_selected"] <= ga["population_size"] ||
+        push!(problems, "ga: n_selected ($(ga["n_selected"])) exceeds population_size")
+
+    sample_interval = 1000 / solver["sampling_rate"]   # ms
+    on_grid(t) = abs(t / solver["dt"] - round(t / solver["dt"])) < 1e-6
+    on_grid(sample_interval) && on_grid(solver["buffer_period"]) || push!(problems,
+        "solver: the sample interval ($(sample_interval) ms) and buffer_period must be " *
+        "multiples of dt ($(solver["dt"]) ms)")
+    solver["sampling_rate"] >= hmm["new_fs"] || push!(problems,
+        "solver.sampling_rate ($(solver["sampling_rate"]) Hz) is below hmm.new_fs ($(hmm["new_fs"]) Hz)")
+    hmm["band"][2] < hmm["new_fs"] / 2 ||
+        push!(problems, "hmm.band upper edge must be below new_fs / 2 = $(hmm["new_fs"] / 2) Hz")
+    solver["trial_duration_ms"] / 1000 >= 2 * hmm["trial_length"] || push!(problems,
+        "solver.trial_duration_ms is shorter than two HMM dummy trials " *
+        "(hmm.trial_length = $(hmm["trial_length"]) s)")
+
+    sweep = cfg["sweep"]
+    sweep_duration = sweep["trial_duration_ms"] > 0 ? sweep["trial_duration_ms"] : solver["trial_duration_ms"]
+    sweep_duration / 1000 >= 2 * hmm["trial_length"] || push!(problems,
+        "sweep.trial_duration_ms is shorter than two HMM dummy trials " *
+        "(hmm.trial_length = $(hmm["trial_length"]) s)")
+    for name in sweep["vary"]
+        name in string.(GA_PARAM_ORDER) || push!(problems, "sweep.vary: unknown parameter \"$name\"")
     end
-    w = f["weights"]
-    isempty(w) && (f["weights"] = ones(length(f["stats"])))
-    length(f["weights"]) == length(f["stats"]) ||
-        push!(errs, "fitness.weights has $(length(w)) entries for $(length(f["stats"])) stats")
-    return errs
+
+    weights = fitness["weights"]
+    isempty(weights) && (fitness["weights"] = ones(length(fitness["stats"])))
+    length(fitness["weights"]) == length(fitness["stats"]) || push!(problems,
+        "fitness.weights has $(length(weights)) entries for $(length(fitness["stats"])) stats")
+    return problems
 end
 
 """
@@ -206,23 +242,23 @@ read as a TOML value, so `--ga.population_size=200`, `--output.plots=false`,
 returned unchanged.
 """
 function apply_overrides!(raw::AbstractDict, args)
-    rest = String[]
-    for a in args
-        m = match(r"^--([A-Za-z_]+)\.([A-Za-z_]+)=(.*)$", a)
-        if m === nothing
-            startswith(a, "--") && throw(ConfigError(["cannot read option $a; use --section.key=value"]))
-            push!(rest, a)
+    other_args = String[]
+    for arg in args
+        override = match(r"^--([A-Za-z_]+)\.([A-Za-z_]+)=(.*)$", arg)
+        if override === nothing
+            startswith(arg, "--") && throw(ConfigError(["cannot read option $arg; use --section.key=value"]))
+            push!(other_args, arg)
             continue
         end
-        sec, key, val = m.captures
-        v = try
-            TOML.parse("v = $val")["v"]
+        section, key, text = override.captures
+        value = try
+            TOML.parse("v = $text")["v"]
         catch
-            String(val)
+            String(text)   # not valid TOML: take it as a plain string
         end
-        get!(raw, sec, Dict{String,Any}())[key] = v
+        get!(raw, section, Dict{String,Any}())[key] = value
     end
-    return rest
+    return other_args
 end
 
 """
@@ -244,8 +280,8 @@ function save_config_used(cfg::AbstractDict, dir::AbstractString)
     mkpath(dir)
     stamp = Dates.format(now(), "yyyymmdd-HHMMSS")
     path = joinpath(dir, "config_$(stamp).toml")
-    for p in (path, joinpath(dir, "config_latest.toml"))
-        open(p, "w") do io
+    for out_path in (path, joinpath(dir, "config_latest.toml"))
+        open(out_path, "w") do io
             println(io, "# Config used for the run started $(now()) (defaults filled in)")
             TOML.print(io, cfg; sorted = true)
         end
@@ -263,13 +299,12 @@ Simulation settings from `[solver]`, the same for every phenotype (elites
 included, so their scores are comparable). Times are in ms.
 """
 function solver_parameters_from_config(cfg::AbstractDict)
-    s  = cfg["solver"]
-    fs = s["sampling_rate"]
-    saveat = 1000 / fs
-    buffer = s["buffer_period"]
-    tmax = get(s, "trial_duration_ms", 80_000) + buffer
-    return SolverParameters(
-        s["dt"], (0.0, tmax), collect(buffer+saveat:saveat:tmax), cfg["ga"]["num_trials"])
+    solver = cfg["solver"]
+    sample_interval = 1000 / solver["sampling_rate"]
+    buffer = solver["buffer_period"]          # simulated but discarded, to let transients die out
+    end_time = get(solver, "trial_duration_ms", 80_000) + buffer
+    output_times = collect((buffer + sample_interval):sample_interval:end_time)
+    return SolverParameters(solver["dt"], (0.0, end_time), output_times, cfg["ga"]["num_trials"])
 end
 
 """
@@ -279,19 +314,19 @@ Everything `run_ga!` needs: GA sizes from `[ga]`, the solver parameters,
 the model sampling rate, and the data folders.
 """
 function ga_settings_from_config(cfg::AbstractDict; project_root::AbstractString)
-    g = cfg["ga"]
-    out = get(cfg, "output", Dict{String,Any}())
-    s = (
-        pop_size          = g["population_size"],
-        num_generations   = g["num_generations"],
-        n_elites_min      = g["n_elites_min"],
-        n_elites_mean     = g["n_elites_mean"],
-        n_selected        = g["n_selected"],
-        n_children        = g["n_children"],
-        n_elite_offspring = g["n_elite_offspring"],
-        seed              = get(g, "seed", 1),
-        n_top             = get(out, "n_top", 5),
-        plots             = get(out, "plots", true),
+    ga = cfg["ga"]
+    output = get(cfg, "output", Dict{String,Any}())
+    settings = (
+        pop_size          = ga["population_size"],
+        num_generations   = ga["num_generations"],
+        n_elites_min      = ga["n_elites_min"],
+        n_elites_mean     = ga["n_elites_mean"],
+        n_selected        = ga["n_selected"],
+        n_children        = ga["n_children"],
+        n_elite_offspring = ga["n_elite_offspring"],
+        seed              = get(ga, "seed", 1),
+        n_top             = get(output, "n_top", 5),
+        plots             = get(output, "plots", true),
         solver_parameters = solver_parameters_from_config(cfg),
         sampling_rate     = cfg["solver"]["sampling_rate"],
         project_root      = project_root,
@@ -299,6 +334,6 @@ function ga_settings_from_config(cfg::AbstractDict; project_root::AbstractString
         meg_data_dir      = joinpath(project_root, "meg_data"),
         early_stop        = early_stop_from_config(cfg),
     )
-    @assert s.n_elites_min + s.n_elites_mean + s.n_children <= s.pop_size "elites + children must fit in the population"
-    return s
+    @assert settings.n_elites_min + settings.n_elites_mean + settings.n_children <= settings.pop_size "elites + children must fit in the population"
+    return settings
 end
