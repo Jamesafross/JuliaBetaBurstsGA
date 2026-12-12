@@ -3,7 +3,7 @@
 
 include(joinpath(@__DIR__, "structures.jl"))
 
-for sub in ("io", "model", "ga", "bursts")
+for sub in ("io", "model", "ga", "bursts", "network")
     dir = joinpath(@__DIR__, sub)
     for file in sort(readdir(dir))
         endswith(file, ".jl") && include(joinpath(dir, file))

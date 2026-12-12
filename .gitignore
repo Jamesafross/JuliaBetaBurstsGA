@@ -8,3 +8,10 @@ Manifest.toml
 ga_log.txt
 ga_log.txt.old
 gen_info.json
+
+# network runs and the downloaded connectome (see data/connectome/README.md)
+Network_data/
+network_log.txt
+network_log.txt.old
+data/connectome/*.csv
+data/connectome/labels.txt

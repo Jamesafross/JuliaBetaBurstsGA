@@ -1,0 +1,188 @@
+# Functional connectivity measures, applied in the same way to the network
+# simulations and to the MEG data.
+#
+# - Beta amplitude envelope correlation (AEC): band-pass each region to the
+#   beta band, take the Hilbert amplitude envelope, average it in windows and
+#   correlate the envelopes between regions. MEG source signals leak into
+#   each other (zero-lag correlations that are not real connectivity), so MEG
+#   AEC is computed after orthogonalising the signals; the same is done to
+#   the model so the two are compared like for like.
+# - Burst coincidence: how often two regions are in a beta burst (the HMM
+#   burst state) at the same time, compared with chance.
+# - Comparisons between two connectivity matrices (model vs MEG, or
+#   structure vs function).
+
+using DSP: digitalfilter, Bandpass, Butterworth, filtfilt, hilbert
+
+"""
+    bandpass(data, fs; band = (13, 30), order = 4) -> Matrix
+
+Zero-phase Butterworth band-pass filter of each row of `data` (regions × time).
+"""
+function bandpass(data::AbstractMatrix, fs::Real; band = (13, 30), order::Integer = 4)
+    beta_filter = digitalfilter(Bandpass(band[1], band[2]), Butterworth(order); fs)
+    filtered = similar(data, Float64)
+    for region in axes(data, 1)
+        filtered[region, :] = filtfilt(beta_filter, Vector{Float64}(data[region, :]))
+    end
+    return filtered
+end
+
+"""Hilbert amplitude envelope of a band-limited signal."""
+amplitude_envelope(signal::AbstractVector) = abs.(hilbert(signal))
+
+"""
+    window_average(envelope, samples_per_window) -> Vector
+
+Mean of `envelope` in consecutive non-overlapping windows (the last partial
+window is dropped). With `samples_per_window <= 1` the envelope is returned
+unchanged.
+"""
+function window_average(envelope::AbstractVector, samples_per_window::Integer)
+    samples_per_window <= 1 && return collect(envelope)
+    n_windows = length(envelope) ÷ samples_per_window
+    return [mean(view(envelope, (w - 1) * samples_per_window + 1:w * samples_per_window)) for w in 1:n_windows]
+end
+
+"""
+    orthogonalise(target, reference) -> Vector
+
+Remove from `target` the part that is a zero-lag copy of `reference`
+(linear regression), which is what source leakage looks like.
+"""
+orthogonalise(target::AbstractVector, reference::AbstractVector) =
+    target .- reference .* (dot(reference, target) / dot(reference, reference))
+
+"""
+    symmetric_orthogonalise(signals; max_iterations = 100, tolerance = 1e-8) -> Matrix
+
+Orthogonalise all regions at once (Colclough et al. 2015, NeuroImage 117):
+find the set of mutually orthogonal signals that is closest to the original
+ones, keeping each signal's scale. `signals` is time × regions.
+"""
+function symmetric_orthogonalise(signals::AbstractMatrix; max_iterations::Integer = 100,
+                                 tolerance::Real = 1e-8)
+    scales = ones(size(signals, 2))
+    orthonormal = similar(signals, Float64)
+    previous_error = Inf
+    for _ in 1:max_iterations
+        decomposition = svd(signals .* scales')
+        orthonormal = decomposition.U * decomposition.Vt
+        scales = vec(sum(signals .* orthonormal; dims = 1))
+        misfit = sum(abs2, signals .- orthonormal .* scales')
+        abs(previous_error - misfit) <= tolerance * misfit && break
+        previous_error = misfit
+    end
+    return orthonormal .* scales'
+end
+
+"""
+    envelope_correlation(data, fs; band = (13, 30), orthogonalisation = "pairwise",
+                         window_s = 1.0) -> Matrix
+
+Beta amplitude envelope correlation between every pair of regions of
+`data` (regions × time, sampled at `fs` Hz). Returns a symmetric
+regions × regions matrix with a zero diagonal.
+
+`orthogonalisation`:
+- `"pairwise"`: for each pair, orthogonalise one region's band-limited signal
+  to the other's before taking its envelope, in both directions, and average
+  the two correlations (Hipp et al. 2012; Brookes et al. 2012);
+- `"symmetric"`: orthogonalise all regions at once (`symmetric_orthogonalise`);
+- `"none"`: plain envelope correlation.
+
+`window_s`: envelopes are averaged in windows of this length (s) before
+being correlated; 0 keeps every sample.
+"""
+function envelope_correlation(data::AbstractMatrix, fs::Real; band = (13, 30),
+                              orthogonalisation::AbstractString = "pairwise", window_s::Real = 1.0)
+    n_regions = size(data, 1)
+    beta = bandpass(data, fs; band)
+    samples_per_window = round(Int, window_s * fs)
+    envelope(signal) = window_average(amplitude_envelope(signal), samples_per_window)
+    correlations = zeros(n_regions, n_regions)
+
+    if orthogonalisation == "none" || orthogonalisation == "symmetric"
+        signals = orthogonalisation == "symmetric" ? permutedims(symmetric_orthogonalise(permutedims(beta))) : beta
+        envelopes = reduce(hcat, [envelope(signals[r, :]) for r in 1:n_regions])
+        correlations .= cor(envelopes)
+    elseif orthogonalisation == "pairwise"
+        own_envelopes = [envelope(beta[r, :]) for r in 1:n_regions]
+        # correlation of region `a`'s envelope with that of region `b`
+        # orthogonalised to `a`, filled in for every ordered pair
+        Threads.@threads for a in 1:n_regions
+            for b in 1:n_regions
+                a == b && continue
+                b_without_a = envelope(orthogonalise(beta[b, :], beta[a, :]))
+                correlations[a, b] = cor(own_envelopes[a], b_without_a)
+            end
+        end
+        correlations .= (correlations .+ correlations') ./ 2
+    else
+        throw(ArgumentError("orthogonalisation must be \"pairwise\", \"symmetric\" or \"none\""))
+    end
+    correlations[diagind(correlations)] .= 0
+    return correlations
+end
+
+"""
+    burst_coincidence(burst_mask) -> NamedTuple
+
+How often pairs of regions burst together, from a regions × time Bool
+matrix that is `true` while a region is in its burst state. Returns
+regions × regions matrices (zero diagonal):
+
+- `coincidence_ratio`: time both regions burst, divided by the time expected
+  if they burst independently (P(both) / (P(a) P(b))); 1 means chance level,
+  above 1 means bursts co-occur more often than chance;
+- `overlap`: time both burst divided by time either bursts (Jaccard index).
+"""
+function burst_coincidence(burst_mask::AbstractMatrix{Bool})
+    n_regions = size(burst_mask, 1)
+    in_burst = Float64.(burst_mask)
+    fraction_bursting = vec(mean(in_burst; dims = 2))
+    fraction_both = (in_burst * in_burst') ./ size(burst_mask, 2)
+    fraction_either = fraction_bursting .+ fraction_bursting' .- fraction_both
+    coincidence_ratio = fraction_both ./ (fraction_bursting .* fraction_bursting')
+    overlap = fraction_both ./ fraction_either
+    for matrix in (coincidence_ratio, overlap)
+        matrix[.!isfinite.(matrix)] .= NaN
+        matrix[diagind(matrix)] .= 0
+    end
+    return (; coincidence_ratio, overlap)
+end
+
+"""Values above the diagonal of a square matrix, as a vector."""
+upper_triangle(matrix::AbstractMatrix) = [matrix[i, j] for j in axes(matrix, 2) for i in axes(matrix, 1) if i < j]
+
+"""
+    connectivity_similarity(a, b) -> Float64
+
+Pearson correlation between the upper triangles of two connectivity matrices
+(pairs that are not finite in either are left out). This is the usual
+measure of how well a model's FC pattern matches the data, or how well
+structure predicts function.
+"""
+function connectivity_similarity(a::AbstractMatrix, b::AbstractMatrix)
+    x, y = upper_triangle(a), upper_triangle(b)
+    usable = isfinite.(x) .& isfinite.(y)
+    count(usable) < 3 && return NaN
+    return cor(x[usable], y[usable])
+end
+
+"""
+    functional_connectivity(data, fs; band, orthogonalisation, window_s,
+                            burst_mask = nothing) -> NamedTuple
+
+All the connectivity measures for one recording or simulation: `aec`
+(orthogonalised beta envelope correlation), and, if a burst mask from the
+HMM is given, `burst_coincidence_ratio` and `burst_overlap`.
+"""
+function functional_connectivity(data::AbstractMatrix, fs::Real; band = (13, 30),
+                                 orthogonalisation::AbstractString = "pairwise",
+                                 window_s::Real = 1.0, burst_mask = nothing)
+    aec = envelope_correlation(data, fs; band, orthogonalisation, window_s)
+    burst_mask === nothing && return (; aec)
+    bursts = burst_coincidence(burst_mask)
+    return (; aec, burst_coincidence_ratio = bursts.coincidence_ratio, burst_overlap = bursts.overlap)
+end
