@@ -493,6 +493,17 @@ end
     end
     @test vec(readdlm(joinpath(dir, "pop_current_burst_duration.txt"))) ≈ s.duration nans = true
 
+    # A trial the HMM cannot analyse (here a constant one) gets NaN statistics
+    # and a log line; the other trials of the phenotype are still scored.
+    X_bad = vcat(X, zeros(1, size(X, 2)))
+    dir_bad = mktempdir()
+    s_bad = run_hmm_on_phenotype(dir_bad, X_bad, fs; seed = 1)
+    @test s_bad.failed == [false, false, false, true]
+    @test s_bad.duration[1:3] ≈ s.duration nans = true
+    @test isnan(s_bad.duration[4])
+    @test any(l -> occursin("HMM failed on 1 of 4 trials", l), readlines(LOGFILE[]))
+    @test any(l -> occursin("reason: data are constant", l), readlines(LOGFILE[]))
+
     # MEG reference: one .mat stored time × regions, one .jld2 regions × time
     raw = mktempdir()
     matwrite(joinpath(raw, "a.mat"), Dict("VE" => permutedims(X)))

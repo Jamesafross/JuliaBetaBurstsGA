@@ -45,7 +45,9 @@ Run the HMM burst pipeline on `data` (rows × time, sampled at `fs` Hz) and
 return per-row statistics: `duration` (mean burst duration, ms), `power`
 (mean peak beta envelope), `num_bursts` (bursts per second), `interval`
 (mean time between bursts, ms), plus `collapsed` (rows whose HMM ended with
-a single state; their statistics are NaN). Extra keyword arguments go to
+a single state), `failed` (rows the HMM could not analyse) and
+`failure_reason` (why, `""` for the others). Collapsed and failed rows have
+NaN statistics; the other rows are unaffected. Extra keyword arguments go to
 `HMMMAR.hmm_burst_detect_and_stats`.
 """
 function hmm_burst_stats(data::AbstractMatrix, fs::Real; threaded::Bool = true,
@@ -53,7 +55,29 @@ function hmm_burst_stats(data::AbstractMatrix, fs::Real; threaded::Bool = true,
     res = hmm_burst_detect_and_stats(data, fs; threaded, verbose, kwargs...)
     return (duration = res.burst_dur, power = res.burst_amp,
             num_bursts = res.burst_rate, interval = res.burst_interval,
-            collapsed = res.collapsed)
+            collapsed = res.collapsed, failed = res.failed,
+            failure_reason = res.failure_reason)
+end
+
+"""
+    log_hmm_problems(ph_dir, stats)
+
+Write to the log how many trials collapsed to one HMM state or failed, and
+each distinct failure reason, so problems are visible without stopping the
+phenotype.
+"""
+function log_hmm_problems(ph_dir::AbstractString, stats)
+    n = length(stats.collapsed)
+    n_collapsed = count(stats.collapsed)
+    n_collapsed > 0 && log_info("$(ph_dir): $n_collapsed of $n trials collapsed to one HMM state")
+    n_failed = count(stats.failed)
+    if n_failed > 0
+        log_info("$(ph_dir): HMM failed on $n_failed of $n trials (their statistics are NaN)")
+        for reason in unique(stats.failure_reason[stats.failed])
+            log_info("$(ph_dir):   reason: $reason")
+        end
+    end
+    return nothing
 end
 
 """
@@ -80,8 +104,7 @@ function run_hmm_on_phenotype(ph_dir::AbstractString, pop_current::AbstractMatri
                               kwargs...)
     stats = hmm_burst_stats(pop_current, fs; kwargs...)
     write_burst_stats(ph_dir, stats)
-    ncol = count(stats.collapsed)
-    ncol > 0 && log_info("$(ph_dir): $ncol of $(length(stats.collapsed)) trials collapsed to one HMM state")
+    log_hmm_problems(ph_dir, stats)
     return stats
 end
 

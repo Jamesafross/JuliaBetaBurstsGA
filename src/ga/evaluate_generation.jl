@@ -70,8 +70,7 @@ function evaluate_phenotype(ph::Phenotype, ph_dir::AbstractString, sp::SolverPar
                 end
             end
         end
-        ncol = count(stats.collapsed)
-        ncol > 0 && log_info("$(ph_dir): $ncol of $n trials collapsed to one HMM state")
+        log_hmm_problems(ph_dir, stats)
         SAVE_TIMESERIES && save_pop_current_jld2(ph_dir, reduce(vcat, sims))
         stage = "fitness"
         terms = fitness_terms(meg_data_dir, ph_dir; fitness_options...)
