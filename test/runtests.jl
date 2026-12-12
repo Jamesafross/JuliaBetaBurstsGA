@@ -656,7 +656,9 @@ end
     # settings from [cmaes]
     cfg = load_config(joinpath(@__DIR__, "..", "config.toml"))
     s = cmaes_settings_from_config(cfg; project_root = "/p")
-    @test s.population_size == 30 && s.start == fill(0.5, 25) && s.out_dir == "/p/CMAES_data"
+    @test s.population_size == 30 && s.out_dir == "/p/CMAES_from_ga" && s.sigma0 == 0.1
+    # start = "ga_best" with no GA run falls back to the centre, with a warning
+    @test s.start == fill(0.5, 25) && s.start_file == ""
     c0 = load_config(joinpath(@__DIR__, "..", "config.toml"); args = ["--cmaes.population_size=0"])
     @test cmaes_settings_from_config(c0; project_root = "/p").population_size == 13
     @test s.solver_parameters.num_trials == cfg["ga"]["num_trials"]

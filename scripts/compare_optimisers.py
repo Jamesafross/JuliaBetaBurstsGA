@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Compare a GA run with a CMA-ES run on the same budget.
 
-Reads GA_data/progress.csv and CMAES_data/progress.csv (one row per
+Reads GA_data/progress.csv and CMAES_from_ga/progress.csv (one row per
 generation) and plots, against the computing time spent (cumulative
 hours, so both are on the same budget when run on the same machine with
 the same trials):
@@ -15,7 +15,7 @@ The best single score of a generation is optimistic (the luckiest of many
 noisy scores), so judge by the solid lines, and rescore the final picks on
 fresh noise with scripts/rescore_phenotypes.jl. Needs numpy and matplotlib.
 
-    python scripts/compare_optimisers.py [--ga GA_data] [--cmaes CMAES_data] [--out compare.png]
+    python scripts/compare_optimisers.py [--ga GA_data] [--cmaes CMAES_from_ga] [--out compare.png]
 """
 
 import argparse
@@ -49,7 +49,7 @@ def read_progress(path):
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--ga", default="GA_data", help="GA output folder")
-    parser.add_argument("--cmaes", default="CMAES_data", help="CMA-ES output folder")
+    parser.add_argument("--cmaes", default="CMAES_from_ga", help="CMA-ES output folder")
     parser.add_argument("--out", default="compare_optimisers.png", help="figure to save")
     args = parser.parse_args()
 

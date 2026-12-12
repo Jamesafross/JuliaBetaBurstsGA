@@ -27,14 +27,14 @@ julia -t auto restart.jl 25
 ## CMA-ES
 
 ```bash
-# start (or carry on from CMAES_data/cmaes_state.json)
+# refine the GA's best phenotype (start = "ga_best", sigma0 = 0.1), or carry on from CMAES_from_ga/cmaes_state.json
 julia -t auto cmaes.jl
 
 # 30 candidates per generation (the value in config.toml); 0 gives the textbook 13
 julia -t auto cmaes.jl --cmaes.population_size=30
 
-# refine the GA's best phenotype (recommended), in its own folder
-julia -t auto cmaes.jl --cmaes.start=ga_best --cmaes.sigma0=0.1 --cmaes.out_dir=CMAES_from_ga
+# search the whole box from its centre instead, in its own folder
+julia -t auto cmaes.jl --cmaes.start= --cmaes.sigma0=0.3 --cmaes.out_dir=CMAES_centre
 
 # start from a chosen phenotype instead
 julia -t auto cmaes.jl --cmaes.start=GA_data/Gen40/Phenotype3/phenotype3.json --cmaes.sigma0=0.1
@@ -59,7 +59,7 @@ python scripts/compare_optimisers.py --ga GA_data --cmaes CMAES_run2 --out compa
 # score each run's final pick again on the same fresh 80 trials
 julia -t auto scripts/rescore_phenotypes.jl \
     GA_data/Gen40/Phenotype3/phenotype3.json \
-    CMAES_data/Gen100/Phenotype1/phenotype1.json --ga.num_trials=80
+    CMAES_from_ga/Gen100/Phenotype1/phenotype1.json --ga.num_trials=80
 ```
 
 ## Looking at a run

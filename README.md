@@ -93,16 +93,17 @@ unchanged. CMA-ES still runs in generations: each one draws `λ` candidates
 the GA's pipeline (same trials, fitness, common noise per generation,
 early stopping, reports and violins), and moves the distribution towards
 the better half. The distribution mean is scored too (`Phenotype1`) and is
-the answer. Settings are in `[cmaes]`; output goes to `CMAES_data/`, with
+the answer. Settings are in `[cmaes]`; output goes to `CMAES_from_ga/`, with
 the state saved each generation, so rerunning `cmaes.jl` carries on
 (`cmaes.jl GEN` reruns from generation GEN). Only fully scored candidates
 move the mean; σ is capped at 0.5. Genes are reflected into [0, 1] at the
 bounds.
 
-CMA-ES is best at refining a good region, so start it from the GA's best:
-`julia -t auto cmaes.jl --cmaes.start=ga_best --cmaes.sigma0=0.1 --cmaes.out_dir=CMAES_from_ga`.
-Started from the centre of the box with `sigma0 = 0.3` it wanders in this
-rugged landscape.
+CMA-ES is best at refining a good region, so by default it starts from the
+GA's best phenotype with small steps (`start = "ga_best"`, `sigma0 = 0.1`,
+output in `CMAES_from_ga/`): just `julia -t auto cmaes.jl`. With no GA run
+yet it starts from the centre of the box and warns. Started from the centre
+with `sigma0 = 0.3` it wanders in this rugged landscape.
 
 To compare with the GA on the same budget, run both with the same trial
 settings and plot against computing time with
@@ -147,7 +148,7 @@ To use a newer HMMMAR after it changes: `julia --project=. -e 'using Pkg; Pkg.up
     test/runtests.jl
     meg_data/              MEG reference statistics (raw_data/ is not tracked)
     GA_data/               GA output (not tracked)
-    CMAES_data/            CMA-ES output (not tracked)
+    CMAES_from_ga/            CMA-ES output (not tracked)
     Sweep_data/            sweep output (not tracked)
 
 ## Tracking a run

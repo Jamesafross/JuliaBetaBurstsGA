@@ -4,7 +4,7 @@
 with CMA-ES (covariance matrix adaptation evolution strategy) instead of
 selection and breeding. The GA is unchanged: `main.jl` still runs the GA,
 `cmaes.jl` runs CMA-ES, and the two write to different folders
-(`GA_data/` and `CMAES_data/`), so both can be run and compared.
+(`GA_data/` and `CMAES_from_ga/`), so both can be run and compared.
 
 ```
 julia -t auto cmaes.jl
@@ -51,13 +51,13 @@ save its state as a readable JSON file.
 |---|---|---|
 | `num_generations` | 300 | generations to run |
 | `population_size` | 30 | candidates per generation `λ`; 0 means Hansen's textbook default `4 + ⌊3 ln n⌋`, 13 for 25 genes (see [Noisy fitness](@ref)) |
-| `sigma0` | 0.3 | initial step size in gene units (genes run 0 to 1) |
-| `start` | `""` | a `phenotype<i>.json` to start from, or `"ga_best"` for the best phenotype of the last finished GA generation; empty: the centre of the gene box |
+| `sigma0` | 0.1 | initial step size in gene units (genes run 0 to 1); use 0.3 for a search from the centre |
+| `start` | `"ga_best"` | the best phenotype of the last finished GA generation (the centre of the gene box, with a warning, if there is no GA run yet); or a `phenotype<i>.json`; or `""` for the centre |
 | `evaluate_mean` | true | also score the distribution mean each generation, as `Phenotype1` |
 | `num_trials` | 0 | trials per phenotype; 0 means `[ga] num_trials` |
 | `seed` | 1 | seeds the candidates and the noise |
 | `stop_spread` | 0.001 | stop once the distribution spreads less than this in every gene |
-| `out_dir` | `"CMAES_data"` | output folder |
+| `out_dir` | `"CMAES_from_ga"` | output folder |
 
 Overrides work as for the GA:
 
@@ -115,7 +115,7 @@ no candidate is wasted or clipped onto the edge.
 
 ## Output
 
-    CMAES_data/
+    CMAES_from_ga/
       Gen<g>/Phenotype<i>/       as in the GA; Phenotype1 is the distribution mean
       Gen<g>/summary.txt         the GA's report, plus the mean's fitness and sigma
       Gen<g>/violins.png
@@ -144,10 +144,14 @@ the mean wanders (in the first test run the population median jumped from
 about 5 to 35 at generation 8). The GA, with 140 phenotypes a generation
 spread over the whole box, is better at finding the right region.
 
-So the recommended use is to start CMA-ES from the GA's best phenotype with
-small first steps:
+So by default CMA-ES starts from the GA's best phenotype with small first
+steps (`start = "ga_best"`, `sigma0 = 0.1`, output in `CMAES_from_ga/`):
 
-    julia -t auto cmaes.jl --cmaes.start=ga_best --cmaes.sigma0=0.1 --cmaes.out_dir=CMAES_from_ga
+    julia -t auto cmaes.jl
+
+For a search of the whole box from its centre instead:
+
+    julia -t auto cmaes.jl --cmaes.start= --cmaes.sigma0=0.3 --cmaes.out_dir=CMAES_centre
 
 Watch `mean_fitness`, `sigma` and `mean_step` in `progress.csv`: the mean's
 fitness should fall and stay near the best, σ should shrink slowly, and
@@ -161,7 +165,7 @@ The state (mean, σ, C and the two evolution paths) is saved as JSON after
 every generation. Rerun the same command and it carries on after the last
 finished generation:
 
-    julia -t auto cmaes.jl                # carries on from CMAES_data/cmaes_state.json
+    julia -t auto cmaes.jl                # carries on from CMAES_from_ga/cmaes_state.json
     julia -t auto cmaes.jl 12             # reruns from the state after generation 11
 
 Generation `g` always draws the same candidates from the same state, so a
@@ -175,7 +179,7 @@ Run both with the same `[ga] num_trials`, `[solver]` and `[fitness]`
 settings on the same machine, then plot both runs against the computing
 time spent:
 
-    python scripts/compare_optimisers.py            # reads GA_data/ and CMAES_data/
+    python scripts/compare_optimisers.py            # reads GA_data/ and CMAES_from_ga/
 
 It plots the GA's best elite mean fitness and the CMA-ES mean's fitness
 (solid) and each generation's best single score (dotted), against
@@ -188,7 +192,7 @@ which removes the luck in their run scores:
 
     julia -t auto scripts/rescore_phenotypes.jl \
         GA_data/Gen40/Phenotype3/phenotype3.json \
-        CMAES_data/Gen400/Phenotype1/phenotype1.json --ga.num_trials=80
+        CMAES_from_ga/Gen400/Phenotype1/phenotype1.json --ga.num_trials=80
 
 (the GA's best is the top phenotype in its `summary.txt`; CMA-ES's is the
 mean, `Phenotype1`.)
