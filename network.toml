@@ -25,7 +25,7 @@ coupling_step_ms = 0.1     # how often the long-range input is updated
 dt = 0.01                  # ms, as in the GA
 buffer_ms = 2000           # discarded at the start
 duration_ms = 240000       # like the MEG recordings (240-290 s)
-sampling_rate = 100        # Hz of the saved output
+sampling_rate = 500        # Hz of the saved output (filtered down to 100 Hz for the analysis; see config.toml [solver])
 seed = 1
 
 [heterogeneity]

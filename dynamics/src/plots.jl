@@ -218,7 +218,7 @@ envelope against that distance.
 """
 function plot_bursts_in_state_space(path, params, trial, mask, steady_state, envelope; seconds = 6)
     fig = Figure(size = (1040, 760), fontsize = 13)
-    shown = 1:min(length(trial.times), round(Int, seconds * 100))
+    shown = 1:min(length(trial.times), round(Int, seconds * trial.sampling_rate))
     t = trial.times[shown] ./ 1000
     shade!(ax) = for (start, stop) in runs_of_true(mask[shown])
         vspan!(ax, [t[start]], [t[stop]]; color = (DYN_COLOURS.burst, 0.2))

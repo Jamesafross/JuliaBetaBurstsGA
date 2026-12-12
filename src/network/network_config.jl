@@ -32,7 +32,7 @@ const NETWORK_CONFIG_SCHEMA = Dict{String,Vector{ConfigKey}}(
         ConfigKey("dt", Float64, 0.01; check = >(0), rule = "> 0"),
         ConfigKey("buffer_ms", Float64, 2000.0; check = >=(0), rule = "≥ 0"),
         ConfigKey("duration_ms", Float64, 240_000.0; check = >(0), rule = "> 0"),
-        ConfigKey("sampling_rate", Float64, 100.0; check = >(0), rule = "> 0"),
+        ConfigKey("sampling_rate", Float64, 500.0; check = >(0), rule = "> 0"),
         ConfigKey("seed", Int, 1),
     ],
     "analysis" => [

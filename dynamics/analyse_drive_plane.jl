@@ -131,6 +131,8 @@ Threads.@threads for k in 1:n_trials
     trials[k] = simulate_noisy_trial(params; duration = seconds * 1000, rng = Xoshiro(hash((1, k))))
 end
 bursts = bursts_of_trials(trials; hmm_settings...)
+# the trials at the HMM's rate, lined up with its burst mask
+trials = [downsample_trial(t, bursts.fs) for t in trials]
 all_drive_E = reduce(vcat, [t.drive_E for t in trials])
 all_drive_I = reduce(vcat, [t.drive_I for t in trials])
 all_mask = vec(permutedims(bursts.burst_mask))

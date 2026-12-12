@@ -62,7 +62,9 @@ log_scale = ["σE", "σI", "αEE", "αIE", "αEI", "αII", "ΔE", "ΔI"]
 [solver]
 dt = 0.01
 buffer_period = 2000             # ms discarded at the start of each trial
-sampling_rate = 100              # Hz of the saved model output
+sampling_rate = 500              # Hz of the saved model output. Keep it well above the model's
+                                 # fastest rhythm: HMMMAR filters it down to [hmm] new_fs, but at
+                                 # 100 Hz there is nothing to filter and a 78 Hz rhythm aliases to 22 Hz.
 trial_duration_ms = 240000       # length of each trial after the buffer (MEG recordings are 240-290 s)
 
 

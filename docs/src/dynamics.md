@@ -145,9 +145,9 @@ What it shows:
   that stays well clear of the Hopf) nor clean switching between two
   well-separated attractors. It wanders back and forth across a
   subcritical Hopf with a narrow bistable strip.
-- **HMM bursts are not "being past the Hopf".** P(burst) is 0.45 when the
-  effective drive is on the damped side and 0.14 past it. In bursts, the
-  drive to I over the previous 100 ms is 0.58 noise SDs *lower* on
+- **HMM bursts are not "being past the Hopf".** P(burst) is 0.29 when the
+  effective drive is on the damped side and 0.19 past it. In bursts, the
+  drive to I over the previous 100 ms is 0.27 noise SDs *lower* on
   average. Past the Hopf, the frequency rises above 30 Hz and the
   oscillation becomes sustained. The HMM works on z-scored data, so a
   steady oscillation does not stand out as bursts. The bursts it calls
@@ -155,9 +155,10 @@ What it shows:
   drops back onto the damped, more beta side of the curve.
 - **Moving the mean drive across the Hopf mostly changes burst power.**
   Power falls steadily from about 0.9–1.0 at −3 SD to 0.3–0.4 at +3 SD.
-  Burst rate rises a little, from about 1 to 1.5 per second, and duration
-  shows no clear trend. Doubling σ lowers the time spent in bursts at and
-  just below the fit. Halving it changes little near the fit.
+  Burst rate rises a little, from about 0.8–1.2 to 1.2–1.4 per second, and
+  duration shows no clear trend at 1× σ. Doubling σ shortens bursts
+  (about 165–230 ms against 210–240 ms) and lowers the time spent in
+  bursts below the fit.
 
 These points describe the stand-in. Run the script on the real fits to
 see whether they sit near a Hopf in the same way.
@@ -170,6 +171,14 @@ see whether they sit near a Hopf in the same way.
 
 ## Caveats
 
+- **Sample the model fast enough.** The noisy trials here are recorded at
+  500 Hz and then filtered down to 100 Hz inside HMMMAR, the same way as
+  the MEG. If the output is recorded at 100 Hz, HMMMAR has nothing to
+  downsample and skips its anti-alias filter. Any oscillation above 50 Hz
+  then folds into the beta band: a 78 Hz mode shows up at 22 Hz. The GA
+  recorded at 100 Hz until 12 December 2026 (`[solver] sampling_rate`, now
+  500). A fit from before then whose frequency map shows a mode above
+  50 Hz probably fitted aliased gamma.
 - The "effective drive" picture assumes the model follows its drive
   quickly. The OU inputs have τx = 10–60 ms, which is comparable to a beta
   cycle, so the model also lags its drive. That is why the burst maps use
