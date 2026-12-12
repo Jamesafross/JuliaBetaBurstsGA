@@ -30,3 +30,6 @@ Rescore_data/
 rescore_log.txt
 rescore_log.txt.old
 CMAES_from_ga/
+
+# drive-plane analysis output (dynamics/analyse_drive_plane.jl)
+dynamics_output/
