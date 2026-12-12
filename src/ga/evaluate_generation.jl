@@ -124,7 +124,7 @@ end
 
 """
     evaluate_generation!(population, gen_dir, solver_parameters, meg_data_dir,
-                         sampling_rate; seed, gen, early_stop) -> (fitnesses, stopped)
+                         sampling_rate; seed, gen, early_stop) -> (fitnesses, stopped, partials)
 
 Evaluate every phenotype in turn (simulation, HMM burst statistics,
 fitness), append the fitness to its history, save `phenotype<i>.json`, and
@@ -135,7 +135,9 @@ With `early_stop` (see `early_stop_from_config`) enabled, elites are
 evaluated first and in full; every phenotype's partial fitness on the first
 `early_stop.first_trials` trials is kept, and a non-elite whose partial
 fitness is above `early_stop_cutoff` is stopped there (fitness
-`PENALTY_FITNESS`, `stopped[i] = true`).
+`PENALTY_FITNESS`, `stopped[i] = true`). `partials[i]` is that partial
+fitness (`NaN` when the trials were run in one batch, or the first batch
+failed); CMA-ES uses it to rank early-stopped candidates.
 """
 function evaluate_generation!(
     population::Vector{Phenotype},
@@ -158,6 +160,7 @@ function evaluate_generation!(
                                 first_trials = staged ? early_stop.first_trials : 0)); flush(io)
     fitnesses = fill(PENALTY_FITNESS, n)
     stopped = falses(n)
+    partials = fill(NaN, n)
     elite_partials, other_partials = Float64[], Float64[]   # partial fitnesses so far
     # elites first, so their partial fitnesses set the cutoff for the rest
     order = vcat(findall(ph -> ph.elite, population), findall(ph -> !ph.elite, population))
@@ -171,6 +174,7 @@ function evaluate_generation!(
                                      seed, first_trials = staged ? early_stop.first_trials : 0, cutoff)
         fitnesses[i] = outcome.fitness
         stopped[i] = outcome.stopped
+        partials[i] = outcome.partial
         isfinite(outcome.partial) && push!(ph.elite ? elite_partials : other_partials, outcome.partial)
         push!(ph.fitness_history, outcome.fitness)
         try
@@ -188,5 +192,5 @@ function evaluate_generation!(
                                partial = outcome.partial))
     end
     staged && log_info("Generation $gen: $(count(stopped)) of $n phenotypes stopped early")
-    return fitnesses, stopped
+    return fitnesses, stopped, partials
 end

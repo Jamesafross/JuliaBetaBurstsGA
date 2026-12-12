@@ -70,6 +70,22 @@ save_timeseries = false   # keep each phenotype's simulations as pop_current.jld
 n_top = 5                 # phenotypes compared with the MEG data in each generation's summary
 plots = true              # save Gen<g>/violins.png (top phenotypes vs MEG)
 
+[cmaes]
+# CMA-ES, a second optimiser next to the GA (cmaes.jl). Each generation draws
+# population_size candidate chromosomes from a multivariate normal search
+# distribution, scores them like the GA does (same trials, fitness, common
+# noise per generation and [early_stop]), and moves the distribution towards
+# the better half. Output goes to out_dir; rerun cmaes.jl to carry on.
+num_generations = 300
+population_size = 0          # candidates per generation (0: 4 + 3 ln 25 = 13); larger is steadier with noisy fitness
+sigma0 = 0.3                 # initial step size, in gene units (genes run 0-1)
+start = ""                   # phenotype<i>.json to start from (empty: centre of the gene box)
+evaluate_mean = true         # also score the distribution mean each generation (Phenotype1)
+num_trials = 0               # trials per phenotype (0: same as ga.num_trials)
+seed = 1
+stop_spread = 0.001          # stop once the search spreads less than this in every gene
+out_dir = "CMAES_data"
+
 [sweep]
 # Parameter sweep (sweep.jl): phenotypes sampled across the parameter bounds
 # with no selection, to see how each parameter affects the burst statistics

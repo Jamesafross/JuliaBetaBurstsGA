@@ -10,6 +10,7 @@ the same `--section.key=value` overrides.
 |---|---|
 | `julia --project=. -t auto main.jl` | run the GA from a random population |
 | `julia --project=. -t auto restart.jl GEN` | restart from `GA_data/Gen<GEN-1>` |
+| `julia --project=. -t auto cmaes.jl [GEN]` | fit with CMA-ES instead of the GA (resumable); see [CMA-ES: a second optimiser](@ref) |
 | `julia --project=. -t auto sweep.jl` | parameter sweep with no selection (resumable) |
 | `julia --project=. -t auto network.jl` | one run of the 78-region network |
 
@@ -27,6 +28,8 @@ the same `--section.key=value` overrides.
 |---|---|
 | `scripts/generation_report.jl GEN [N_TOP]` | print a generation's report again and redraw its violin plot |
 | `scripts/fitness_of_phenotype.jl GEN PHENOTYPE` | print the fitness of one evaluated phenotype |
+| `scripts/rescore_phenotypes.jl FILE.json ...` | score saved phenotypes again on the same fresh trials, to compare runs fairly |
+| `python scripts/compare_optimisers.py` | GA vs CMA-ES progress against computing time (numpy, matplotlib) |
 | `python scripts/plot_violins.py GEN` | violin plots by hand (numpy, matplotlib); see `--help` |
 | `python scripts/param_associations.py Sweep_data` | how each parameter affects the burst statistics (numpy, pandas, scipy, matplotlib, scikit-learn) |
 

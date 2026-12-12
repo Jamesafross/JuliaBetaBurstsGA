@@ -70,7 +70,7 @@ function sweep_settings_from_config(cfg::AbstractDict; project_root::AbstractStr
     solver_cfg["solver"]["trial_duration_ms"] = trial_duration
 
     out_dir = isabspath(sweep["out_dir"]) ? sweep["out_dir"] : joinpath(project_root, sweep["out_dir"])
-    center = isempty(sweep["center"]) ? nothing : sweep_center(sweep["center"], project_root)
+    center = isempty(sweep["center"]) ? nothing : chromosome_from_json(sweep["center"], project_root)
     vary = isempty(sweep["vary"]) ? trues(length(GA_PARAM_ORDER)) :
            [string(name) in sweep["vary"] for name in GA_PARAM_ORDER]
     any(vary) || throw(ArgumentError("sweep.vary names none of the parameters"))
@@ -84,13 +84,6 @@ function sweep_settings_from_config(cfg::AbstractDict; project_root::AbstractStr
         sampling_rate = cfg["solver"]["sampling_rate"],
         meg_data_dir = joinpath(project_root, "meg_data"),
     )
-end
-
-"""Chromosome of the phenotype saved in a `phenotype<i>.json` file (path relative to the project)."""
-function sweep_center(path::AbstractString, project_root::AbstractString)
-    full_path = isabspath(path) ? path : joinpath(project_root, path)
-    isfile(full_path) || throw(ArgumentError("sweep.center: no file $full_path"))
-    return Float64.(JSON3.read(read(full_path, String)).chromosome)
 end
 
 """

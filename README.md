@@ -20,11 +20,13 @@ Julia 1.11 or later. HMMMAR.jl is installed from GitHub automatically.
 
     julia --project=. -t auto main.jl                        # GA from a random population
     julia --project=. -t auto restart.jl GEN                 # restart from GA_data/Gen<GEN-1>
+    julia --project=. -t auto cmaes.jl                       # CMA-ES instead of the GA (rerun to resume)
     julia --project=. -t auto scripts/make_meg_reference.jl  # recompute meg_data/real_data_*.txt
     julia --project=. -t auto test/runtests.jl               # tests
 
 Other scripts in `scripts/`: `generation_report.jl GEN`, `convert_meg_to_jld2.jl`,
-`fitness_of_phenotype.jl GEN PH`, `threshold_test_data.jl`.
+`fitness_of_phenotype.jl GEN PH`, `threshold_test_data.jl`,
+`rescore_phenotypes.jl FILE.json ...`; `python scripts/compare_optimisers.py`.
 
 ## Config
 
@@ -73,6 +75,26 @@ have no bursts, against 27%.
 `restart.jl` rebuilds the genes from the saved parameter values, so a
 generation saved with another coding restarts with the same parameters.
 
+## CMA-ES (second optimiser)
+
+`cmaes.jl` fits the same model with CMA-ES instead of the GA; the GA is
+unchanged. CMA-ES still runs in generations: each one draws `λ` candidates
+(default 13) from a multivariate normal over the genes, scores them with
+the GA's pipeline (same trials, fitness, common noise per generation,
+early stopping, reports and violins), and moves the distribution towards
+the better half. The distribution mean is scored too (`Phenotype1`) and is
+the answer. Settings are in `[cmaes]`; output goes to `CMAES_data/`, with
+the state saved each generation, so rerunning `cmaes.jl` carries on
+(`cmaes.jl GEN` reruns from generation GEN). Early-stopped candidates are
+ranked after the fully scored ones by their partial fitness. Genes are
+reflected into [0, 1] at the bounds.
+
+To compare with the GA on the same budget, run both with the same trial
+settings and plot against computing time with
+`python scripts/compare_optimisers.py`, then rescore each run's final pick
+on the same fresh trials with `scripts/rescore_phenotypes.jl`. Details in
+the docs page "CMA-ES optimiser".
+
 ## How HMMMAR.jl is used
 
 - `Project.toml` lists `HMMMAR` with a git source (`[sources]`), so
@@ -95,9 +117,10 @@ To use a newer HMMMAR after it changes: `julia --project=. -e 'using Pkg; Pkg.up
 ## Layout
 
     main.jl, restart.jl    entry points (GA)
+    cmaes.jl               entry point (CMA-ES)
     sweep.jl               entry point (parameter sweep)
     init.jl                loads the code, config.toml and the log
-    config.toml            all settings: [ga] [solver] [hmm] [meg] [fitness] [output] [sweep]
+    config.toml            all settings: [ga] [solver] [hmm] [meg] [fitness] [output] [cmaes] [sweep]
     src/
       load_code.jl         includes everything below (used by init.jl and the tests)
       types.jl             MassModelParameters, Phenotype, SolverParameters, bounds
@@ -109,6 +132,7 @@ To use a newer HMMMAR after it changes: `julia --project=. -e 'using Pkg; Pkg.up
     test/runtests.jl
     meg_data/              MEG reference statistics (raw_data/ is not tracked)
     GA_data/               GA output (not tracked)
+    CMAES_data/            CMA-ES output (not tracked)
     Sweep_data/            sweep output (not tracked)
 
 ## Tracking a run
