@@ -1,14 +1,8 @@
 #!/usr/bin/env python3
-"""Fitness against generation: the best phenotype and the next few of each generation.
+"""Fitness against generation for a GA or CMA-ES run, up to a chosen generation.
 
-Run by hand on the output of a GA or CMA-ES run (it is not part of the run
-itself). Needs numpy and matplotlib.
-
-For every generation folder Gen<g> the phenotypes are ranked by fitness (lower
-is better). The best one is drawn as a bold line, ranks 2 to --top as thinner,
-lighter lines. A rank line joins whoever held that rank in each generation, so
-it does not follow one phenotype. Failed and early-stopped phenotypes are left
-out.
+Run by hand on a run's output folder (it is not part of the run itself).
+Needs numpy and matplotlib.
 
 Usage: python scripts/plot_fitness.py [RUN ...] [UP_TO_GEN] [options]
 
@@ -16,22 +10,34 @@ RUN is a run folder (GA_data, CMAES_data, ...; "GA" and "CMAES" are short for
 those) and defaults to GA_data. UP_TO_GEN plots generations up to and including
 that one; without it every generation so far is plotted.
 
+The main panel shows, per generation (lower fitness is better):
+  - the best phenotype as a bold line, ranks 2 to --top as thinner, lighter lines
+    (a rank line joins whoever held that rank, it does not follow one phenotype);
+  - the running best: a step line of the best fitness seen so far;
+  - the whole generation's median (dotted) and interquartile range (shaded).
+Below it, one small panel per burst statistic shows the fitness term of the
+generation's best phenotype (bold) and the generation's median term (thin), so
+you can see which statistic is still holding the fitness back. A statistic that
+is not in [fitness] stats is drawn with "(not in fitness)" in its title.
+
+Options add:
+  --elite-means  the best long-run mean fitness among phenotypes scored more
+                 than once (elites), which is less noisy than single scores;
+  --noise-floor  a dotted line at the fitness a model with exactly the MEG
+                 distribution would get, on average, from its finite number of
+                 trials (a generation's best single score can dip below it by
+                 luck; a long-run mean should not);
+  --x evals      total phenotype evaluations on the x axis instead of
+                 generations, for a fair GA vs CMA-ES comparison.
+Failed and early-stopped phenotypes are left out.
+
 Examples (from the repository root):
 
-    # best + top 5 of the GA run, every generation so far
-    python scripts/plot_fitness.py
-
-    # the GA run up to generation 40
-    python scripts/plot_fitness.py GA 40
-
-    # rank by mean fitness over each phenotype's life (less noisy for elites)
-    python scripts/plot_fitness.py --rank mean
-
-    # GA and CMA-ES on one plot, top 3 each, saved as PDF
-    python scripts/plot_fitness.py GA CMAES --top 3 --out fitness.pdf
-
-    # linear y axis, generations 10 to 80 only
-    python scripts/plot_fitness.py GA 80 --from-gen 10 --linear
+    python scripts/plot_fitness.py                      # GA run, all generations
+    python scripts/plot_fitness.py GA 40                # GA run up to generation 40
+    python scripts/plot_fitness.py GA 40 --elite-means --noise-floor
+    python scripts/plot_fitness.py GA CMAES --x evals --out fitness.pdf
+    python scripts/plot_fitness.py GA --top 3 --rank mean --linear --from-gen 10
 """
 
 import argparse
@@ -44,81 +50,28 @@ import matplotlib.pyplot as plt
 import matplotlib.ticker
 import numpy as np
 
+try:
+    import tomllib  # Python 3.11+
+except ImportError:
+    tomllib = None
+
 PENALTY = 1e8  # penalty fitness is 1e9; anything above this counts as failed
 
 # one colour per run folder (same seaborn palette as plot_violins.py)
 RUN_COLOURS = ["#4C72B0", "#C44E52", "#55A868", "#8172B3", "#CCB974", "#64B5CD"]
 
-
-def generation_folders(data_dir):
-    """Sorted list of (generation number, folder) for every Gen<g> in data_dir."""
-    found = []
-    for name in os.listdir(data_dir):
-        match = re.fullmatch(r"Gen(\d+)", name)
-        if match and os.path.isdir(os.path.join(data_dir, name)):
-            found.append((int(match.group(1)), os.path.join(data_dir, name)))
-    return sorted(found)
+# burst statistic name -> (file suffix, short panel title)
+STATS = {
+    "duration": ("burst_duration", "Duration term"),
+    "power": ("burst_power", "Amplitude term"),
+    "num_bursts": ("num_bursts", "Rate term"),
+    "interval": ("burst_interval", "Interval term"),
+}
 
 
-def phenotype_fitness(json_path, rank_by):
-    """Fitness of one phenotype from its phenotype<i>.json, or None if it failed.
-
-    rank_by = "current": the score it got in this generation;
-    rank_by = "mean":    the mean of all its (non-failed) scores so far.
-    """
-    with open(json_path) as f:
-        data = json.load(f)
-    if rank_by == "mean":
-        scores = [s for s in (data.get("fitness_history") or []) if s is not None and s < PENALTY]
-        return float(np.mean(scores)) if scores else None
-    score = data.get("current_fitness")
-    return float(score) if score is not None and score < PENALTY else None
-
-
-def sorted_fitnesses(gen_dir, rank_by):
-    """All usable fitnesses of one generation, best (lowest) first."""
-    fitnesses = []
-    for name in os.listdir(gen_dir):
-        match = re.fullmatch(r"Phenotype(\d+)", name)
-        if not match:
-            continue
-        json_path = os.path.join(gen_dir, name, f"phenotype{match.group(1)}.json")
-        if os.path.isfile(json_path):
-            fitness = phenotype_fitness(json_path, rank_by)
-            if fitness is not None:
-                fitnesses.append(fitness)
-    return sorted(fitnesses)
-
-
-def rank_table(data_dir, rank_by, top, first_gen, last_gen=None):
-    """Generations and a (generations x top) array: column k is the (k+1)-th best fitness.
-
-    A generation with fewer than `top` usable phenotypes gets NaN in the missing ranks.
-    """
-    generations, rows = [], []
-    for gen, gen_dir in generation_folders(data_dir):
-        if gen < first_gen or (last_gen is not None and gen > last_gen):
-            continue
-        fitnesses = sorted_fitnesses(gen_dir, rank_by)
-        if not fitnesses:
-            continue
-        row = fitnesses[:top] + [math.nan] * (top - len(fitnesses[:top]))
-        generations.append(gen)
-        rows.append(row)
-    return np.array(generations), np.array(rows)
-
-
-def draw_run(ax, generations, table, colour, label):
-    """Best as a bold line, ranks 2..top as thinner lines that fade with rank."""
-    top = table.shape[1]
-    for k in range(top - 1, 0, -1):  # draw from worst to best so the best sits on top
-        fade = 0.65 - 0.4 * (k - 1) / max(top - 2, 1)
-        ax.plot(generations, table[:, k], color=colour, lw=1.1, alpha=fade,
-                label=f"{label} ranks 2-{top}" if k == 1 else None)
-    ax.plot(generations, table[:, 0], color=colour, lw=2.8, label=f"{label} best")
-    if len(generations) <= 40:  # mark points when there are few generations
-        ax.scatter(generations, table[:, 0], color=colour, s=18, zorder=3)
-
+# ----------------------------------------------------------------------------
+# Reading the run
+# ----------------------------------------------------------------------------
 
 def split_inputs(inputs):
     """Run folders and the last generation (None = all) from the positional arguments."""
@@ -131,6 +84,206 @@ def split_inputs(inputs):
     return run_dirs, last_gen
 
 
+def generation_folders(run_dir, first_gen, last_gen):
+    """Sorted (generation number, folder) pairs for the Gen<g> folders in range."""
+    found = []
+    for name in os.listdir(run_dir):
+        match = re.fullmatch(r"Gen(\d+)", name)
+        if not match or not os.path.isdir(os.path.join(run_dir, name)):
+            continue
+        gen = int(match.group(1))
+        if gen >= first_gen and (last_gen is None or gen <= last_gen):
+            found.append((gen, os.path.join(run_dir, name)))
+    return sorted(found)
+
+
+def read_values(path):
+    """Finite numbers in a whitespace-separated file; empty if it is missing."""
+    if not os.path.isfile(path):
+        return np.array([])
+    try:
+        values = np.loadtxt(path, ndmin=1).ravel()
+    except ValueError:
+        return np.array([])
+    return values[np.isfinite(values)]
+
+
+def read_phenotypes(gen_dir):
+    """Every phenotype folder of a generation: list of dicts with its folder,
+    current score, mean score over its life and number of scores (None = failed)."""
+    phenotypes = []
+    for name in os.listdir(gen_dir):
+        match = re.fullmatch(r"Phenotype(\d+)", name)
+        if not match:
+            continue
+        folder = os.path.join(gen_dir, name)
+        json_path = os.path.join(folder, f"phenotype{match.group(1)}.json")
+        if not os.path.isfile(json_path):
+            continue
+        with open(json_path) as f:
+            data = json.load(f)
+        current = data.get("current_fitness")
+        current = float(current) if current is not None and current < PENALTY else None
+        scores = [s for s in (data.get("fitness_history") or []) if s is not None and s < PENALTY]
+        phenotypes.append({
+            "folder": folder,
+            "current": current,
+            "mean": float(np.mean(scores)) if scores else None,
+            "n_scores": len(scores),
+        })
+    return phenotypes
+
+
+def fitness_settings(run_dir):
+    """{stat: weight} from the run's saved config (or ./config.toml), with defaults."""
+    stats, weights = ["duration", "power", "num_bursts"], None
+    for path in (os.path.join(run_dir, "config_latest.toml"), "config.toml"):
+        if tomllib is not None and os.path.isfile(path):
+            with open(path, "rb") as f:
+                section = tomllib.load(f).get("fitness", {})
+            stats = section.get("stats", stats)
+            weights = section.get("weights") or None
+            break
+    weights = weights or [1.0] * len(stats)
+    return dict(zip(stats, weights))
+
+
+# ----------------------------------------------------------------------------
+# Fitness terms, computed as src/ga/fitness.jl does
+# ----------------------------------------------------------------------------
+
+def wasserstein1(a, b):
+    """Wasserstein-1 (earth mover's) distance between two samples of numbers."""
+    a, b = np.sort(a), np.sort(b)
+    grid = np.sort(np.concatenate([a, b]))
+    cdf_a = np.searchsorted(a, grid[:-1], side="right") / a.size
+    cdf_b = np.searchsorted(b, grid[:-1], side="right") / b.size
+    return float(np.sum(np.abs(cdf_a - cdf_b) * np.diff(grid)))
+
+
+def fitness_term(meg_values, model_values):
+    """W1(MEG, model) divided by the MEG std across regions (NaN if not computable)."""
+    if meg_values.size < 2 or model_values.size == 0:
+        return math.nan
+    return wasserstein1(meg_values, model_values) / np.std(meg_values, ddof=1)
+
+
+def noise_floor(meg, weights, n_trials, n_draws=300, seed=0):
+    """Mean fitness of a 'model' whose trials are drawn from the MEG values themselves.
+
+    No model can expect to beat this: it is what n_trials samples of exactly the
+    right distribution score, through sampling noise alone.
+    """
+    rng = np.random.default_rng(seed)
+    totals = []
+    for _ in range(n_draws):
+        total = 0.0
+        for stat, weight in weights.items():
+            values = meg[stat]
+            total += weight * fitness_term(values, rng.choice(values, n_trials, replace=True))
+        totals.append(total)
+    return float(np.mean(totals))
+
+
+# ----------------------------------------------------------------------------
+# One run -> per-generation summary
+# ----------------------------------------------------------------------------
+
+def summarise_run(run_dir, meg, rank_by, top, first_gen, last_gen):
+    """Per-generation numbers for one run, as a dict of arrays (None if nothing scored)."""
+    rows = []
+    evaluations = 0
+    for gen, gen_dir in generation_folders(run_dir, first_gen, last_gen):
+        phenotypes = read_phenotypes(gen_dir)
+        evaluations += len(phenotypes)
+        scored = [p for p in phenotypes if p[rank_by] is not None]
+        if not scored:
+            continue
+        scored.sort(key=lambda p: p[rank_by])
+        fitnesses = np.array([p[rank_by] for p in scored])
+        ranks = list(fitnesses[:top]) + [math.nan] * (top - min(top, len(fitnesses)))
+        elite_means = [p["mean"] for p in scored if p["n_scores"] > 1]
+
+        terms_best, terms_median = {}, {}
+        for stat, (suffix, _) in STATS.items():
+            terms = [fitness_term(meg[stat], read_values(os.path.join(p["folder"], f"pop_current_{suffix}.txt")))
+                     for p in scored]
+            terms_best[stat] = terms[0]
+            finite = [t for t in terms if math.isfinite(t)]
+            terms_median[stat] = float(np.median(finite)) if finite else math.nan
+
+        rows.append({
+            "gen": gen,
+            "evals": evaluations,
+            "ranks": ranks,
+            "median": float(np.median(fitnesses)),
+            "q25": float(np.percentile(fitnesses, 25)),
+            "q75": float(np.percentile(fitnesses, 75)),
+            "elite_mean": min(elite_means) if elite_means else math.nan,
+            "terms_best": terms_best,
+            "terms_median": terms_median,
+            "n_trials": read_values(os.path.join(scored[0]["folder"], "pop_current_burst_duration.txt")).size,
+        })
+    if not rows:
+        return None
+    return {
+        "gen": np.array([r["gen"] for r in rows]),
+        "evals": np.array([r["evals"] for r in rows]),
+        "ranks": np.array([r["ranks"] for r in rows]),
+        "median": np.array([r["median"] for r in rows]),
+        "q25": np.array([r["q25"] for r in rows]),
+        "q75": np.array([r["q75"] for r in rows]),
+        "elite_mean": np.array([r["elite_mean"] for r in rows]),
+        "terms_best": {s: np.array([r["terms_best"][s] for r in rows]) for s in STATS},
+        "terms_median": {s: np.array([r["terms_median"][s] for r in rows]) for s in STATS},
+        "n_trials": max(r["n_trials"] for r in rows),
+    }
+
+
+# ----------------------------------------------------------------------------
+# Drawing
+# ----------------------------------------------------------------------------
+
+def draw_main(ax, x, run, colour, label, show_elite_means):
+    """Population band, ranks 2..top, best, running best and (optionally) elite means."""
+    ax.fill_between(x, run["q25"], run["q75"], color=colour, alpha=0.10, lw=0,
+                    label=f"{label} population IQR")
+    ax.plot(x, run["median"], color=colour, lw=1, ls=":", label=f"{label} population median")
+
+    ranks = run["ranks"]
+    top = ranks.shape[1]
+    for k in range(top - 1, 0, -1):  # worst first so the best sits on top
+        fade = 0.65 - 0.4 * (k - 1) / max(top - 2, 1)
+        ax.plot(x, ranks[:, k], color=colour, lw=1.1, alpha=fade,
+                label=f"{label} ranks 2-{top}" if k == 1 else None)
+    ax.plot(x, ranks[:, 0], color=colour, lw=2.8, label=f"{label} best")
+    if len(x) <= 40:
+        ax.scatter(x, ranks[:, 0], color=colour, s=18, zorder=3)
+
+    running_best = np.fmin.accumulate(ranks[:, 0])
+    ax.step(x, running_best, where="post", color=colour, lw=1.6, ls=(0, (6, 2)),
+            label=f"{label} best so far")
+    if show_elite_means:
+        ax.plot(x, run["elite_mean"], color="black", lw=1.6, alpha=0.75,
+                label=f"{label} best elite mean")
+
+
+def draw_term(ax, x, run, stat, colour):
+    """Fitness term of the generation's best phenotype (bold) and the median term (thin)."""
+    ax.plot(x, run["terms_median"][stat], color=colour, lw=1, alpha=0.5)
+    ax.plot(x, run["terms_best"][stat], color=colour, lw=2)
+
+
+def plain_log_axis(ax, label_minor=True):
+    """Log y axis with ordinary numbers as tick labels (all minor ticks labelled, or only 2s and 5s)."""
+    ax.set_yscale("log")
+    plain = matplotlib.ticker.FuncFormatter(lambda y, _: f"{y:g}")
+    ax.yaxis.set_major_formatter(plain)
+    some = matplotlib.ticker.FuncFormatter(lambda y, _: f"{y:g}" if f"{y:g}".strip("0.")[:1] in "25" else "")
+    ax.yaxis.set_minor_formatter(plain if label_minor else some)
+    ax.tick_params(axis="y", which="minor", labelsize=8)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("inputs", nargs="*", metavar="RUN [UP_TO_GEN]",
@@ -140,48 +293,94 @@ def main():
     parser.add_argument("--rank", choices=["current", "mean"], default="current",
                         help="rank by this generation's score (current) or the mean over each phenotype's life")
     parser.add_argument("--from-gen", type=int, default=0, help="first generation to show")
+    parser.add_argument("--x", choices=["gen", "evals"], default="gen",
+                        help="x axis: generation, or total phenotype evaluations so far (fair GA vs CMA-ES)")
+    parser.add_argument("--elite-means", action="store_true",
+                        help="add the best long-run mean fitness among phenotypes scored more than once")
+    parser.add_argument("--noise-floor", action="store_true",
+                        help="add the fitness expected from trial-to-trial noise alone (needs the MEG files)")
+    parser.add_argument("--no-terms", action="store_true", help="leave out the per-statistic panels")
+    parser.add_argument("--meg", default="meg_data", help="folder with real_data_*.txt (default meg_data)")
     parser.add_argument("--linear", action="store_true", help="linear y axis (default is log)")
-    parser.add_argument("--out", help="output file (.png, .pdf, .svg); default <first run folder>/fitness_by_gen[_to_gen<G>].png")
+    parser.add_argument("--out", help="output file (.png, .pdf, .svg); "
+                                      "default <first run folder>/fitness_by_gen[_to_gen<G>].png")
     parser.add_argument("--dpi", type=int, default=200)
     parser.add_argument("--show", action="store_true", help="also open an interactive window")
     args = parser.parse_args()
     run_dirs, last_gen = split_inputs(args.inputs)
 
-    fig, ax = plt.subplots(figsize=(9, 5))
-    plotted = 0
-    for n, data_dir in enumerate(run_dirs):
-        if not os.path.isdir(data_dir):
-            print(f"missing {data_dir}, skipped")
+    meg = {stat: read_values(os.path.join(args.meg, f"real_data_{suffix}.txt"))
+           for stat, (suffix, _) in STATS.items()}
+
+    runs = []  # (label, colour, summary, {stat: weight})
+    for n, run_dir in enumerate(run_dirs):
+        if not os.path.isdir(run_dir):
+            print(f"missing {run_dir}, skipped")
             continue
-        generations, table = rank_table(data_dir, args.rank, args.top, args.from_gen, last_gen)
-        if len(generations) == 0:
-            print(f"{data_dir}: no scored generations, skipped")
+        summary = summarise_run(run_dir, meg, args.rank, args.top, args.from_gen, last_gen)
+        if summary is None:
+            print(f"{run_dir}: no scored generations, skipped")
             continue
-        label = os.path.basename(os.path.normpath(data_dir)).replace("_data", "")
-        draw_run(ax, generations, table, RUN_COLOURS[n % len(RUN_COLOURS)], label)
-        print(f"{data_dir}: generations {generations[0]}-{generations[-1]}, "
-              f"best {np.nanmin(table[:, 0]):.4g} (gen {generations[np.nanargmin(table[:, 0])]})")
-        plotted += 1
-    if plotted == 0:
+        label = os.path.basename(os.path.normpath(run_dir)).replace("_data", "")
+        best = np.nanargmin(summary["ranks"][:, 0])
+        print(f"{run_dir}: generations {summary['gen'][0]}-{summary['gen'][-1]}, "
+              f"best {summary['ranks'][best, 0]:.4g} (gen {summary['gen'][best]})")
+        runs.append((label, RUN_COLOURS[n % len(RUN_COLOURS)], summary, fitness_settings(run_dir)))
+    if not runs:
         raise SystemExit("nothing to plot")
 
+    show_terms = not args.no_terms
+    fig = plt.figure(figsize=(12, 9 if show_terms else 5.5))
+    grid = fig.add_gridspec(2 if show_terms else 1, len(STATS),
+                            height_ratios=[2.6, 1] if show_terms else [1], hspace=0.35, wspace=0.3)
+    ax = fig.add_subplot(grid[0, :])
+    x_label = "Generation" if args.x == "gen" else "Phenotype evaluations"
+
+    for label, colour, summary, weights in runs:
+        x = summary["gen"] if args.x == "gen" else summary["evals"]
+        draw_main(ax, x, summary, colour, label, args.elite_means)
+        if args.noise_floor:
+            if all(meg[s].size >= 2 for s in weights):
+                floor = noise_floor(meg, weights, summary["n_trials"])
+                ax.axhline(floor, color="0.3", ls=":", lw=1.5,
+                           label=f"{label} noise floor ({summary['n_trials']} trials)")
+                print(f"{label}: noise floor {floor:.3g} with {summary['n_trials']} trials")
+            else:
+                print(f"{label}: no noise floor, MEG files for {list(weights)} not all found in {args.meg}")
+
     if not args.linear:
-        ax.set_yscale("log")
-        plain = matplotlib.ticker.FuncFormatter(lambda y, _: f"{y:g}")
-        ax.yaxis.set_major_formatter(plain)
-        ax.yaxis.set_minor_formatter(plain)
-    ax.set_xlabel("Generation", fontsize=14)
-    ax.set_ylabel("Fitness (lower is better)", fontsize=14)
+        plain_log_axis(ax)
+    ax.set_xlabel(x_label, fontsize=13)
+    ax.set_ylabel("Fitness (lower is better)", fontsize=13)
     ax.set_title(f"Best and top {args.top} per generation (ranked by {args.rank} fitness)", fontsize=13)
-    ax.tick_params(labelsize=11)
     ax.grid(color="0.92", lw=0.8)
     ax.set_axisbelow(True)
-    ax.legend(frameon=False, fontsize=10)
-    fig.tight_layout()
+    ax.legend(frameon=False, fontsize=8.5, ncol=2, loc="upper right")
+
+    if show_terms:
+        used = set().union(*(w.keys() for _, _, _, w in runs))
+        for column, (stat, (_, title)) in enumerate(STATS.items()):
+            term_ax = fig.add_subplot(grid[1, column])
+            for _, colour, summary, _ in runs:
+                x = summary["gen"] if args.x == "gen" else summary["evals"]
+                draw_term(term_ax, x, summary, stat, colour)
+            term_ax.set_title(title if stat in used else f"{title}\n(not in fitness)", fontsize=10)
+            term_ax.grid(color="0.92", lw=0.8)
+            term_ax.tick_params(labelsize=8)
+            term_ax.set_xlabel(x_label, fontsize=9)
+            if meg[stat].size < 2:
+                term_ax.text(0.5, 0.5, "no MEG data", transform=term_ax.transAxes,
+                             ha="center", va="center", fontsize=9, color="0.5")
+                term_ax.set_xticks([])
+                term_ax.set_yticks([])
+            elif not args.linear:
+                plain_log_axis(term_ax, label_minor=False)
+        fig.text(0.5, 0.01, "small panels: the best phenotype's fitness term (bold) and the generation's median term (thin)",
+                 ha="center", va="bottom", fontsize=8, color="0.4")
 
     suffix = "" if last_gen is None else f"_to_gen{last_gen}"
     out = args.out or os.path.join(run_dirs[0], f"fitness_by_gen{suffix}.png")
-    fig.savefig(out, dpi=args.dpi)
+    fig.savefig(out, dpi=args.dpi, bbox_inches="tight")
     print(f"saved {out}")
     if args.show:
         plt.show()
