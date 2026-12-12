@@ -81,6 +81,12 @@ const PARAM_BOUNDS = Dict{Symbol,Tuple{Float64,Float64}}(
 )
 
 
+# Parameters coded as genes on a log10 scale by default (they span more than
+# a decade from a positive lower bound); see src/ga/genotype_coding.jl and
+# [genotype] log_scale in config.toml.
+const DEFAULT_LOG_SCALED = (:σE, :σI, :αEE, :αIE, :αEI, :αII, :ΔE, :ΔI)
+
+
 # phenotype  
 mutable struct Phenotype
     params::MassModelParameters
