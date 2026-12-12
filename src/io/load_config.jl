@@ -56,9 +56,37 @@ const CONFIG_SCHEMA = Dict{String,Vector{ConfigKey}}(
         ConfigKey("n_selected", Int, REQUIRED; check = >=(2), rule = "≥ 2"),
         ConfigKey("n_children", Int, REQUIRED; check = >=(0), rule = "≥ 0"),
         ConfigKey("n_elite_offspring", Int, REQUIRED; check = >=(0), rule = "≥ 0"),
-        # not used by the code (mutation adapts, crossover is 0.9); kept for old configs
+        # not used by the code (see [mutation] instead); kept for old configs
         ConfigKey("mutation_rate", Float64, 0.05),
         ConfigKey("crossover_rate", Float64, 0.8),
+    ],
+    # mutation, crossover and selection pressure (adaptive_mutation.jl, genetic_operators.jl);
+    # the defaults are DEFAULT_MUTATION_SETTINGS, the GA's settings before they were configurable
+    "mutation" => [
+        ConfigKey("rate", Float64, DEFAULT_MUTATION_SETTINGS.rate; check = x -> 0 <= x <= 1, rule = "between 0 and 1"),
+        ConfigKey("strength", Float64, DEFAULT_MUTATION_SETTINGS.strength; check = >=(0), rule = "≥ 0"),
+        ConfigKey("rate_max", Float64, DEFAULT_MUTATION_SETTINGS.rate_max; check = x -> 0 <= x <= 1, rule = "between 0 and 1"),
+        ConfigKey("strength_max", Float64, DEFAULT_MUTATION_SETTINGS.strength_max; check = >=(0), rule = "≥ 0"),
+        ConfigKey("stagnation_soft", Int, DEFAULT_MUTATION_SETTINGS.stagnation_soft; check = >=(0), rule = "≥ 0"),
+        ConfigKey("stagnation_hard", Int, DEFAULT_MUTATION_SETTINGS.stagnation_hard; check = >=(1), rule = "≥ 1"),
+        ConfigKey("improvement_tol", Float64, DEFAULT_MUTATION_SETTINGS.improvement_tol; check = >=(0), rule = "≥ 0"),
+        ConfigKey("min_genes_mutated", Int, DEFAULT_MUTATION_SETTINGS.min_genes_mutated;
+                  check = x -> 0 <= x <= length(GA_PARAM_ORDER), rule = "between 0 and the number of genes"),
+        ConfigKey("crossover_probability", Float64, DEFAULT_MUTATION_SETTINGS.crossover_probability;
+                  check = x -> 0 <= x <= 1, rule = "between 0 and 1"),
+        ConfigKey("tournament_size", Int, DEFAULT_MUTATION_SETTINGS.tournament_size; check = >=(1), rule = "≥ 1"),
+        ConfigKey("elite_offspring_rate", Float64, DEFAULT_MUTATION_SETTINGS.elite_offspring_rate;
+                  check = x -> 0 <= x <= 1, rule = "between 0 and 1"),
+        ConfigKey("elite_offspring_strength", Float64, DEFAULT_MUTATION_SETTINGS.elite_offspring_strength;
+                  check = >=(0), rule = "≥ 0"),
+    ],
+    # keeping the population spread out (diversity.jl); the defaults change nothing
+    "diversity" => [
+        ConfigKey("elite_min_distance", Float64, DEFAULT_DIVERSITY_SETTINGS.elite_min_distance;
+                  check = >=(0), rule = "≥ 0"),
+        ConfigKey("n_local_random", Int, DEFAULT_DIVERSITY_SETTINGS.n_local_random; check = >=(0), rule = "≥ 0"),
+        ConfigKey("local_random_spread", Float64, DEFAULT_DIVERSITY_SETTINGS.local_random_spread;
+                  check = >(0), rule = "> 0"),
     ],
     "solver" => [
         ConfigKey("dt", Float64, REQUIRED; check = >(0), rule = "> 0"),
@@ -222,6 +250,14 @@ function cross_checks(cfg)
         "ga: n_elite_offspring ($(ga["n_elite_offspring"])) exceeds n_children ($(ga["n_children"]))")
     ga["n_selected"] <= ga["population_size"] ||
         push!(problems, "ga: n_selected ($(ga["n_selected"])) exceeds population_size")
+    mutation = cfg["mutation"]
+    mutation["stagnation_hard"] > mutation["stagnation_soft"] || push!(problems,
+        "mutation: stagnation_hard ($(mutation["stagnation_hard"])) must be above " *
+        "stagnation_soft ($(mutation["stagnation_soft"]))")
+    n_random = ga["population_size"] - n_elites - ga["n_children"]
+    cfg["diversity"]["n_local_random"] <= n_random || push!(problems,
+        "diversity: n_local_random ($(cfg["diversity"]["n_local_random"])) exceeds the " *
+        "$n_random random phenotypes per generation (population_size - elites - children)")
 
     sample_interval = 1000 / solver["sampling_rate"]   # ms
     on_grid(t) = abs(t / solver["dt"] - round(t / solver["dt"])) < 1e-6
@@ -327,6 +363,30 @@ function solver_parameters_from_config(cfg::AbstractDict)
 end
 
 """
+    mutation_settings_from_config(cfg) -> NamedTuple
+
+The `[mutation]` settings, with the same names as `DEFAULT_MUTATION_SETTINGS`
+(whose values are used for keys the config leaves out).
+"""
+function mutation_settings_from_config(cfg::AbstractDict)
+    section = get(cfg, "mutation", Dict{String,Any}())
+    return NamedTuple{keys(DEFAULT_MUTATION_SETTINGS)}(
+        Tuple(get(section, String(name), default) for (name, default) in pairs(DEFAULT_MUTATION_SETTINGS)))
+end
+
+"""
+    diversity_settings_from_config(cfg) -> NamedTuple
+
+The `[diversity]` settings, with the same names as `DEFAULT_DIVERSITY_SETTINGS`
+(whose values are used for keys the config leaves out).
+"""
+function diversity_settings_from_config(cfg::AbstractDict)
+    section = get(cfg, "diversity", Dict{String,Any}())
+    return NamedTuple{keys(DEFAULT_DIVERSITY_SETTINGS)}(
+        Tuple(get(section, String(name), default) for (name, default) in pairs(DEFAULT_DIVERSITY_SETTINGS)))
+end
+
+"""
     ga_settings_from_config(cfg; project_root) -> NamedTuple
 
 Everything `run_ga!` needs: GA sizes from `[ga]`, the solver parameters,
@@ -352,6 +412,8 @@ function ga_settings_from_config(cfg::AbstractDict; project_root::AbstractString
         ga_data_dir       = joinpath(project_root, "GA_data"),
         meg_data_dir      = joinpath(project_root, "meg_data"),
         early_stop        = early_stop_from_config(cfg),
+        mutation          = mutation_settings_from_config(cfg),
+        diversity         = diversity_settings_from_config(cfg),
     )
     @assert settings.n_elites_min + settings.n_elites_mean + settings.n_children <= settings.pop_size "elites + children must fit in the population"
     return settings

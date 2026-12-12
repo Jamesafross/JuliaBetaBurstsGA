@@ -22,6 +22,12 @@ julia -t auto main.jl --early_stop.enabled=false
 
 # restart from the phenotypes saved in GA_data/Gen24 (runs generation 25 on)
 julia -t auto restart.jl 25
+
+# restart with stronger mutation and more diversity to escape a plateau (see running.md)
+julia -t auto restart.jl 25 --mutation.rate=0.1 --mutation.strength=0.1 --mutation.rate_max=0.3 --mutation.strength_max=0.25 --mutation.stagnation_soft=3 --mutation.stagnation_hard=20 --mutation.improvement_tol=0.03 --mutation.min_genes_mutated=1 --mutation.tournament_size=2 --diversity.elite_min_distance=0.03 --diversity.n_local_random=10
+
+# how spread out generation 24 is: gene spread of all and the top 10, distances to the best
+julia scripts/population_diversity.jl 24
 ```
 
 ## CMA-ES

@@ -35,7 +35,7 @@ script started on one thread prints a warning.
     julia -t auto test/runtests.jl               # tests
 
 Other scripts in `scripts/`: `generation_report.jl GEN`, `convert_meg_to_jld2.jl`,
-`fitness_of_phenotype.jl GEN PH`, `threshold_test_data.jl`,
+`fitness_of_phenotype.jl GEN PH`, `population_diversity.jl GEN`, `threshold_test_data.jl`,
 `rescore_phenotypes.jl FILE.json ...`; `python scripts/compare_optimisers.py`.
 
 ## Config
@@ -71,6 +71,36 @@ the reference is every phenotype scored so far, once there are
 
 The first batch runs `first_trials` trials in parallel, so a multiple of the
 thread count uses the machine best.
+
+## Mutation and diversity
+
+How children are made and how spread out the population stays are set in
+`[mutation]` and `[diversity]`; the values in `config.toml` are the GA's
+original settings, so an old run restarts unchanged. Distances are in gene
+units: the root mean square gene difference, where 0.1 is about 10% of each
+parameter's range and uniformly random phenotypes are about 0.41 apart.
+
+- Mutation adapts to stagnation: `rate`/`strength` while the best mean
+  fitness improves, rising after `stagnation_soft` generations without
+  improvement to `rate_max`/`strength_max` at `stagnation_hard`. An
+  improvement only counts if it is larger than `improvement_tol`, so lucky
+  re-scores of the same basin (fitness noise) don't keep resetting it.
+- `min_genes_mutated` makes every child change at least that many genes.
+- `tournament_size` sets the selection pressure on the parents (2 is gentler).
+- `elite_min_distance` keeps the elites apart: a phenotype closer than that
+  to a better elite is not kept as an elite (its slot goes to a random
+  phenotype), so ranks 2-25 can't all be near copies of the best.
+- `n_local_random` of the random phenotypes are scattered around the elites
+  (every gene moved by `local_random_spread`) instead of drawn uniformly:
+  uniform random phenotypes rarely compete once the GA has found a good basin.
+
+Each generation's summary and `progress.csv` (`gene_spread_population`,
+`gene_spread_top10`) log how spread out the population and its top 10 are.
+`scripts/population_diversity.jl GEN` prints this for a saved generation.
+
+Settings to escape a plateau, e.g. when restarting at generation 41:
+
+    julia -t auto restart.jl 41 --mutation.rate=0.1 --mutation.strength=0.1 --mutation.rate_max=0.3 --mutation.strength_max=0.25 --mutation.stagnation_soft=3 --mutation.stagnation_hard=20 --mutation.improvement_tol=0.03 --mutation.min_genes_mutated=1 --mutation.tournament_size=2 --diversity.elite_min_distance=0.03 --diversity.n_local_random=10
 
 ## Genotype coding
 
@@ -183,7 +213,8 @@ To use a newer HMMMAR after it changes: `julia --project=. -e 'using Pkg; Pkg.up
   `GA CMAES --x evals` (both runs against phenotype evaluations), `--top 3`,
   `--rank mean`, `--linear`, `--from-gen 10`, `--no-terms`, `--out fig.pdf`.
 - `GA_data/progress.csv` gets one row per generation (best and median
-  fitness, failures, stagnation, mutation, minutes) for plotting.
+  fitness, failures, stagnation, mutation, minutes, gene spread of the
+  population and of its top 10) for plotting.
 
 Each generation writes `GA_data/Gen<g>/Phenotype<i>/` with
 `pop_current_burst_{duration,power,num_bursts,interval}.txt` (one value per

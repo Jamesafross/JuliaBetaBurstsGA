@@ -135,6 +135,35 @@ struct SolverParameters
 end
 
 """
+The mutation and selection settings used when `[mutation]` is not in the
+config. These are the values the GA always used before they could be set.
+"""
+const DEFAULT_MUTATION_SETTINGS = (
+    rate = 0.05,                     # chance each gene of a child is mutated
+    strength = 0.05,                 # std of the change to a mutated gene (genes run 0-1)
+    rate_max = 0.2,                  # rate reached after stagnation_hard stagnant generations
+    strength_max = 0.08,             # strength reached after stagnation_hard stagnant generations
+    stagnation_soft = 8,             # stagnant generations before mutation starts to rise
+    stagnation_hard = 50,            # stagnant generations at which it reaches the maximum
+    improvement_tol = 0.0,           # the best must improve by more than this to reset stagnation
+    min_genes_mutated = 0,           # every child gets at least this many mutated genes
+    crossover_probability = 0.9,     # chance two parents are blended rather than copied
+    tournament_size = 3,             # phenotypes per tournament when picking parents
+    elite_offspring_rate = 0.1,      # mutation rate of the children of the long-run elites
+    elite_offspring_strength = 0.1,  # mutation strength of the children of the long-run elites
+)
+
+"""
+The `[diversity]` settings used when it is not in the config. These change
+nothing: elites may be close together and all random phenotypes are uniform.
+"""
+const DEFAULT_DIVERSITY_SETTINGS = (
+    elite_min_distance = 0.0,     # elites must be at least this gene_distance apart (0: off)
+    n_local_random = 0,           # random phenotypes drawn around the elites instead of uniformly
+    local_random_spread = 0.1,    # gene std of those local random phenotypes
+)
+
+"""
 The best mean fitness seen so far, and for how many generations it has not
 improved (drives the adaptive mutation).
 """
