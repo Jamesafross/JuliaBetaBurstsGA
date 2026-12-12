@@ -8,8 +8,8 @@
 
 A phenotype whose parameters are decoded from `chromosome`.
 """
-function new_phenotype(chromosome::Vector{Float64}; birth_gen::Integer,
-                       fitness_history::Vector{Float64} = Float64[],
+function new_phenotype(chromosome::AbstractVector{<:Real}; birth_gen::Integer,
+                       fitness_history::AbstractVector = Float64[],
                        generations::Integer = 0, elite::Bool = false)
     params = decode_params(chromosome)
     return Phenotype(params, params_to_vector(params), chromosome, fitness_history,
