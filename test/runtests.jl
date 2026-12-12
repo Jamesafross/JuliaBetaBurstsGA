@@ -343,6 +343,54 @@ end
     @test all(ph -> !ph.elite && isempty(ph.fitness_history), nxt[6:end])
 end
 
+@testset "no duplicate phenotypes" begin
+    Random.seed!(11)
+    a = random_phenotype()
+    twin = new_phenotype(a.chromosome .+ 1e-9; birth_gen = 1)
+    other = random_phenotype()
+    @test same_genes(a, twin) && !same_genes(a, other)
+    @test is_duplicate(twin, [other, a]) && !is_duplicate(other, [a, twin])
+
+    # the copy with the longest history is kept, wherever it is
+    a.fitness_history = [1.0, 1.0]
+    twin.fitness_history = [1.0, 1.0, 1.0]
+    @test duplicate_indices([a, other, twin]) == [1]
+    @test remove_duplicates([a, other, twin]) == [other, twin]
+
+    # cloned parents never give cloned children, even with no crossover
+    # and no mutation forced on any gene
+    parents = [random_phenotype() for _ in 1:3]
+    kids = make_children(parents, 2, 30; pc = 0.0, mutation_rate = 0.05,
+                         mutation_strength = 0.05, existing = [other])
+    @test length(kids) == 30
+    @test isempty(duplicate_indices(vcat(parents, [other], kids)))
+    @test_throws ErrorException make_children(parents, 2, 3; pc = 0.0, mutation_rate = 0.0,
+                                              max_attempts = 50)
+
+    # the elite and its clone (the GA's "#1 and #2") take one elite slot,
+    # and the next best phenotype fills the other
+    s = (pop_size = 20, n_elites_min = 3, n_elites_mean = 2, n_selected = 6,
+         n_children = 10, n_elite_offspring = 4)
+    pop = [random_phenotype() for _ in 1:20]
+    for (i, ph) in enumerate(pop)
+        ph.fitness_history = fill(Float64(i), 6)
+    end
+    clone = new_phenotype(copy(pop[1].chromosome); birth_gen = 1,
+                          fitness_history = fill(1.0, 5))
+    pop[20] = clone
+    nxt = next_generation(pop, 3, s; mutation_rate = 0.0, mutation_strength = 0.05)
+    @test length(nxt) == 20
+    @test isempty(duplicate_indices(nxt))
+    @test nxt[1:5] == pop[1:5]          # pop[1] kept (longer history), clone dropped
+    @test !any(ph -> ph === clone, nxt)
+
+    # a restart swaps a saved duplicate for a random phenotype
+    saved = [pop[1], pop[2], new_phenotype(copy(pop[2].chromosome); birth_gen = 2)]
+    @test replace_duplicates_with_random!(saved, 4) == 1
+    @test isempty(duplicate_indices(saved)) && length(saved) == 3
+    @test saved[3].birth_generation == 4
+end
+
 @testset "restart from saved generation" begin
     gen_dir = mktempdir()
     pop = [random_phenotype(birth_gen = 2) for _ in 1:3]
