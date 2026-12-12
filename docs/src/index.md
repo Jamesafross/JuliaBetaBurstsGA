@@ -11,22 +11,35 @@ Julia 1.11 or later. HMMMAR.jl is installed from GitHub automatically.
 
     julia --project=. -e 'using Pkg; Pkg.resolve(); Pkg.instantiate()'
 
+Every script switches to this folder's packages by itself
+(`activate_project.jl`), so `julia cmaes.jl` is enough: no `--project=.`
+needed. Julia's thread count is fixed when it starts, so either add `-t auto`
+(`julia -t auto cmaes.jl`) or set it once in `~/.bashrc`:
+
+    export JULIA_NUM_THREADS=auto
+
+after which plain `julia main.jl`, `julia cmaes.jl` etc. use every core. A
+script started on one thread prints a warning.
+
 ## The main commands
 
-julia --project=. -t auto main.jl                        # GA from a random population
-    julia --project=. -t auto restart.jl GEN                 # restart from GA_data/Gen<GEN-1>
-    julia --project=. -t auto scripts/make_meg_reference.jl  # recompute meg_data/real_data_*.txt
-    julia --project=. -t auto test/runtests.jl               # tests
+    julia -t auto main.jl                        # GA from a random population
+    julia -t auto restart.jl GEN                 # restart from GA_data/Gen<GEN-1>
+    julia -t auto cmaes.jl                       # CMA-ES instead of the GA (resumable)
+    julia -t auto scripts/make_meg_reference.jl  # recompute meg_data/real_data_*.txt
+    julia -t auto test/runtests.jl               # tests
 
 Other scripts in `scripts/`: `generation_report.jl GEN`, `convert_meg_to_jld2.jl`,
 `fitness_of_phenotype.jl GEN PH`, `threshold_test_data.jl`.
 
-Other tools are described in [Scripts](@ref).
+Copyable examples of every command are in [Command examples](@ref); the other tools are described in [Scripts](@ref).
 
 ## Where to go next
 
 - [Running the GA](@ref): the config file, early stopping, the genotype
   coding and restarting a run.
+- [CMA-ES: a second optimiser](@ref): fitting with CMA-ES, and comparing
+  it with the GA on the same budget.
 - [Tracking a run and plotting](@ref): the progress rows, generation
   reports and violin plots.
 - [Parameter sweep and analysis](@ref): how each parameter affects the burst
@@ -38,10 +51,11 @@ Other tools are described in [Scripts](@ref).
 
 ## Layout
 
-main.jl, restart.jl    entry points (GA)
+    main.jl, restart.jl    entry points (GA)
+    cmaes.jl               entry point (CMA-ES)
     sweep.jl               entry point (parameter sweep)
     init.jl                loads the code, config.toml and the log
-    config.toml            all settings: [ga] [solver] [hmm] [meg] [fitness] [output] [sweep]
+    config.toml            all settings: [ga] [solver] [hmm] [meg] [fitness] [output] [cmaes] [sweep]
     src/
       load_code.jl         includes everything below (used by init.jl and the tests)
       types.jl             MassModelParameters, Phenotype, SolverParameters, bounds
@@ -53,6 +67,7 @@ main.jl, restart.jl    entry points (GA)
     test/runtests.jl
     meg_data/              MEG reference statistics (raw_data/ is not tracked)
     GA_data/               GA output (not tracked)
+    CMAES_data/            CMA-ES output (not tracked)
     Sweep_data/            sweep output (not tracked)
 
 ## Building these docs

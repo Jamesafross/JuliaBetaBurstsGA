@@ -21,3 +21,11 @@ network_log.txt.old
 data/connectome/*.csv
 data/connectome/labels.txt
 docs/build/
+
+# CMA-ES runs (cmaes.jl)
+CMAES_data/
+cmaes_log.txt
+cmaes_log.txt.old
+Rescore_data/
+rescore_log.txt
+rescore_log.txt.old

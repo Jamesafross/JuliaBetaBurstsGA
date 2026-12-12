@@ -1,0 +1,166 @@
+# CMA-ES: a second optimiser
+
+`cmaes.jl` fits the same model to the same MEG burst statistics as the GA,
+with CMA-ES (covariance matrix adaptation evolution strategy) instead of
+selection and breeding. The GA is unchanged: `main.jl` still runs the GA,
+`cmaes.jl` runs CMA-ES, and the two write to different folders
+(`GA_data/` and `CMAES_data/`), so both can be run and compared.
+
+```
+julia -t auto cmaes.jl
+```
+
+## How it works
+
+CMA-ES keeps one search distribution over the genes, a multivariate normal
+N(mean, σ² C). It still works in **generations** (also called iterations):
+
+1. draw `λ` candidate chromosomes from the distribution;
+2. score them all, exactly as the GA scores a generation;
+3. move the mean to a weighted average of the best half (`μ = λ ÷ 2`), and
+   adapt the step size σ and the covariance C from the steps that worked.
+
+Over the generations C learns which directions in parameter space matter
+(e.g. that two parameters must change together), and σ shrinks as the
+search closes in. Nothing survives from one generation to the next except
+the distribution: every candidate is new. The answer is the distribution
+mean, which is also evaluated each generation (`Phenotype1`).
+
+The update is the standard one from Hansen, *The CMA Evolution Strategy: A
+Tutorial* (2016), with its default settings (`cmaes_parameters`), written
+out in `src/ga/cmaes.jl` (about 100 lines of the algorithm) rather than taken
+from a package, so it can use the GA's evaluation pipeline directly and
+save its state as a readable JSON file.
+
+## What is shared with the GA
+
+- the genes: CMA-ES works in the same [0, 1] gene space, with the same
+  log10 coding (`[genotype] log_scale`), so a step is a relative change for
+  the wide-range parameters;
+- the evaluation: `evaluate_generation!`, i.e. the simulation, HMM burst
+  statistics, fitness (`[fitness]`), threads and the progress rows;
+- common random numbers: every phenotype in a generation gets the same noise
+  (`generation_seed`), so CMA-ES ranks candidates on the same trials;
+- early stopping (`[early_stop]`), see below;
+- the reports: `Gen<g>/summary.txt`, `Gen<g>/violins.png`,
+  `Gen<g>/gen_info.json`, `progress.csv` and a log (`cmaes_log.txt`).
+
+## Settings (`[cmaes]` in config.toml)
+
+| key | default | meaning |
+|---|---|---|
+| `num_generations` | 300 | generations to run |
+| `population_size` | 30 | candidates per generation `λ`; 0 means Hansen's textbook default `4 + ⌊3 ln n⌋`, 13 for 25 genes (see [Noisy fitness](@ref)) |
+| `sigma0` | 0.3 | initial step size in gene units (genes run 0 to 1) |
+| `start` | `""` | a `phenotype<i>.json` to start from (e.g. the GA's best); empty: the centre of the gene box |
+| `evaluate_mean` | true | also score the distribution mean each generation, as `Phenotype1` |
+| `num_trials` | 0 | trials per phenotype; 0 means `[ga] num_trials` |
+| `seed` | 1 | seeds the candidates and the noise |
+| `stop_spread` | 0.001 | stop once the distribution spreads less than this in every gene |
+| `out_dir` | `"CMAES_data"` | output folder |
+
+Overrides work as for the GA:
+
+    julia -t auto cmaes.jl --cmaes.population_size=40 --cmaes.start=GA_data/Gen50/Phenotype3/phenotype3.json
+
+## Noisy fitness
+
+The fitness of a phenotype changes from one set of trials to the next
+(a few % with 40 × 240 s trials). CMA-ES copes with this in three ways here:
+
+- **common random numbers**: within a generation every candidate is scored
+  on the same noise, so the ranking (all CMA-ES uses) reflects the
+  parameters, not the draws;
+- **averaging over the best half**: the mean moves to a weighted average of
+  `μ` candidates, which smooths out the noise in any one score. A larger
+  `population_size` averages more and gives steadier progress for more
+  evaluations per generation. config.toml uses 30 (`μ` = 15 parents)
+  rather than the textbook 13 (`μ` = 6), because with a fitness noise of a
+  few % six parents let lucky scores pull the mean around, and the cost
+  per generation is still under a quarter of a GA generation; use
+  `--cmaes.population_size=0` for 13;
+- **the mean is scored every generation** (`evaluate_mean`), so progress is
+  read from one phenotype that moves slowly rather than from the best of
+  many noisy scores, which is always a lucky one.
+
+## Early stopping
+
+CMA-ES needs a full ranking of the candidates, not just the scores of the
+good ones. With `[early_stop] enabled = true`, each candidate is first
+scored on its first `first_trials` trials and stopped if that is above
+`margin` × the `reference_quantile` quantile of what has been scored so
+far this generation (there are no elites; the mean, scored first and in
+full, counts). `cmaes_ranking` then ranks:
+
+1. the fully scored candidates, by fitness;
+2. the early-stopped ones, by their partial fitness (all were worse than the
+   cutoff, so they go after the full ones);
+3. the failed ones (blew up, no bursts) last.
+
+With the default `μ = λ/2`, a stopped candidate only affects the update if
+more than half were stopped or failed, and then it still counts in the
+right order. Turn early stopping off for CMA-ES only with
+`--early_stop.enabled=false`.
+
+## Bounds
+
+CMA-ES samples unbounded vectors. Before a candidate is evaluated, each gene
+is reflected into [0, 1] at the edges (`reflect_into_unit`: 1.2 becomes 0.8,
+-0.1 becomes 0.1). Inside the box nothing changes; outside, the fitness
+landscape is a mirror image, so a minimum on an edge is still found, and
+no candidate is wasted or clipped onto the edge.
+
+## Output
+
+    CMAES_data/
+      Gen<g>/Phenotype<i>/       as in the GA; Phenotype1 is the distribution mean
+      Gen<g>/summary.txt         the GA's report, plus the mean's fitness and sigma
+      Gen<g>/violins.png
+      Gen<g>/cmaes_state.json    the state after generation g
+      cmaes_state.json           the latest state
+      progress.csv               one row per generation
+      config_latest.toml
+
+`progress.csv` has `mean_fitness` (the distribution mean's score),
+`best_this_gen`, `median_this_gen`, `n_failed`, `n_early_stopped`,
+`sigma`, `spread` (largest standard deviation along a gene) and
+`axis_ratio` (longest / shortest principal axis: how much CMA-ES has learnt
+that some directions matter more), and `minutes`.
+
+## Stopping and resuming
+
+The state (mean, σ, C and the two evolution paths) is saved as JSON after
+every generation. Rerun the same command and it carries on after the last
+finished generation:
+
+    julia -t auto cmaes.jl                # carries on from CMAES_data/cmaes_state.json
+    julia -t auto cmaes.jl 12             # reruns from the state after generation 11
+
+Generation `g` always draws the same candidates from the same state, so a
+restart repeats a generation exactly. A state saved with a different gene
+coding (`[genotype] log_scale`) is refused. For a fresh run, use a new
+`--cmaes.out_dir` or delete the folder.
+
+## Comparing CMA-ES with the GA on the same budget
+
+Run both with the same `[ga] num_trials`, `[solver]` and `[fitness]`
+settings on the same machine, then plot both runs against the computing
+time spent:
+
+    python scripts/compare_optimisers.py            # reads GA_data/ and CMAES_data/
+
+It plots the GA's best elite mean fitness and the CMA-ES mean's fitness
+(solid) and each generation's best single score (dotted), against
+cumulative hours and against generations. Time is the fair budget: a GA
+generation scores 140 phenotypes, a CMA-ES generation 31 (30 + the mean), so per
+generation they are not comparable.
+
+Last, score the final pick of each run again on the same fresh trials,
+which removes the luck in their run scores:
+
+    julia -t auto scripts/rescore_phenotypes.jl \
+        GA_data/Gen40/Phenotype3/phenotype3.json \
+        CMAES_data/Gen400/Phenotype1/phenotype1.json --ga.num_trials=80
+
+(the GA's best is the top phenotype in its `summary.txt`; CMA-ES's is the
+mean, `Phenotype1`.)

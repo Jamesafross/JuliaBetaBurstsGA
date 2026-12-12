@@ -1,7 +1,7 @@
 # Recompute the MEG reference burst statistics (meg_data/real_data_*.txt)
 # with the HMMMAR.jl pipeline the GA uses for the model.
 #
-#   julia --project=. -t auto scripts/make_meg_reference.jl [DATA_DIR]
+#   julia -t auto scripts/make_meg_reference.jl [DATA_DIR]
 #
 # Reads every .jld2/.mat file in DATA_DIR (default meg_data/raw_data), each a
 # regions × time matrix (either orientation), and writes

@@ -1,7 +1,7 @@
 # Download the structural connectome used by the network model and save its
 # 78 cortical AAL regions to data/connectome/.
 #
-#   julia --project=. scripts/download_connectome.jl
+#   julia scripts/download_connectome.jl
 #
 # Source: the group-average AAL90 connectome from 32 Human Connectome Project
 # subjects (streamline counts and mean fibre tract lengths in mm) shared with
@@ -13,6 +13,7 @@
 
 using MAT, DelimitedFiles, LinearAlgebra, Statistics
 
+include(joinpath(@__DIR__, "..", "activate_project.jl"))
 include(joinpath(@__DIR__, "..", "src", "network", "connectome.jl"))
 
 const SOURCE_COMMIT = "df15b24e04b79ea578b24c74a3fe405e4c9ab591"

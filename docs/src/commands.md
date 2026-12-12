@@ -1,0 +1,121 @@
+# Command examples
+
+Copy and paste from the repository root. Every script finds this folder's
+packages by itself, so no `--project=.` is needed. `-t auto` runs on every
+core; leave it out if `JULIA_NUM_THREADS=auto` is set in `~/.bashrc`.
+
+Any setting in `config.toml` can be changed for one run by adding
+`--section.key=value` (for the network scripts, settings in
+`network.toml`). The run saves the config it used next to its output.
+
+## GA
+
+```bash
+# start from a random population
+julia -t auto main.jl
+
+# a smaller, quicker run: 60 phenotypes, 20 trials of 80 s
+julia -t auto main.jl --ga.population_size=60 --ga.n_children=40 --ga.num_trials=20 --solver.trial_duration_ms=80000
+
+# without early stopping
+julia -t auto main.jl --early_stop.enabled=false
+
+# restart from the phenotypes saved in GA_data/Gen24 (runs generation 25 on)
+julia -t auto restart.jl 25
+```
+
+## CMA-ES
+
+```bash
+# start (or carry on from CMAES_data/cmaes_state.json)
+julia -t auto cmaes.jl
+
+# 30 candidates per generation (the value in config.toml); 0 gives the textbook 13
+julia -t auto cmaes.jl --cmaes.population_size=30
+
+# start from the GA's best phenotype, with smaller first steps
+julia -t auto cmaes.jl --cmaes.start=GA_data/Gen40/Phenotype3/phenotype3.json --cmaes.sigma0=0.1
+
+# a second, separate run (fresh start, another folder and seed)
+julia -t auto cmaes.jl --cmaes.out_dir=CMAES_run2 --cmaes.seed=2
+
+# go back and rerun from generation 12 (uses the state saved after generation 11)
+julia -t auto cmaes.jl 12
+
+# fewer trials per phenotype than the GA uses
+julia -t auto cmaes.jl --cmaes.num_trials=20
+```
+
+## Comparing runs
+
+```bash
+# GA vs CMA-ES progress against computing time
+python scripts/compare_optimisers.py
+python scripts/compare_optimisers.py --ga GA_data --cmaes CMAES_run2 --out compare_run2.png
+
+# score each run's final pick again on the same fresh 80 trials
+julia -t auto scripts/rescore_phenotypes.jl \
+    GA_data/Gen40/Phenotype3/phenotype3.json \
+    CMAES_data/Gen100/Phenotype1/phenotype1.json --ga.num_trials=80
+```
+
+## Looking at a run
+
+```bash
+# print generation 12's report again and redraw its violins
+julia scripts/generation_report.jl 12
+julia scripts/generation_report.jl 12 8          # top 8
+
+# fitness of phenotype 3 in generation 12
+julia scripts/fitness_of_phenotype.jl 12 3
+
+# violin plots in Python (seaborn look)
+python scripts/plot_violins.py 12
+python scripts/plot_violins.py 12 --top 8 --rank mean --out gen12.pdf
+python scripts/plot_violins.py --gens 1 5 10 20
+```
+
+## Parameter sweep
+
+```bash
+# sweep across the bounds (rerun to carry on)
+julia -t auto sweep.jl
+julia -t auto sweep.jl --sweep.n_samples=500 --sweep.num_trials=5
+
+# a box around one phenotype, in its own folder
+julia -t auto sweep.jl --sweep.out_dir=Sweep_local \
+    --sweep.center=GA_data/Gen50/Phenotype3/phenotype3.json --sweep.width=0.2
+
+# then the analysis
+python scripts/param_associations.py Sweep_data
+```
+
+## MEG data
+
+```bash
+# recompute meg_data/real_data_*.txt from the .mat files in ./data
+julia -t auto scripts/make_meg_reference.jl data
+
+# convert the .mat files in meg_data/raw_data to faster .jld2
+julia scripts/convert_meg_to_jld2.jl
+```
+
+## Network
+
+```bash
+julia scripts/download_connectome.jl                 # once
+julia -t auto network.jl
+julia -t auto network.jl --coupling.global_coupling=2.5
+julia -t auto scripts/network_sweep.jl
+julia -t auto scripts/meg_functional_connectivity.jl data
+```
+
+## Tests and docs
+
+```bash
+julia -t auto test/runtests.jl
+GA_TEST_FAST=1 julia test/runtests.jl                 # skip the slow end-to-end tests
+
+julia --project=docs -e 'using Pkg; Pkg.instantiate()'   # docs, first time only
+julia --project=docs docs/make.jl                        # then open docs/build/index.html
+```

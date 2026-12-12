@@ -1,6 +1,8 @@
 # Loads the code and config.toml, and starts the log (ga_log.txt).
 # Included by main.jl, restart.jl and the scripts.
 
+include(joinpath(@__DIR__, "activate_project.jl"))
+
 using LinearAlgebra, Random, Parameters, Dates, MAT, DelimitedFiles, JSON3,
       ProgressMeter, Statistics, DSP, StatsBase, JLD2
 

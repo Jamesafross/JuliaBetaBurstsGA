@@ -1,10 +1,11 @@
 # Tests for JuliaBetaBurstsGA.
 #
-#   julia --project=. -t auto test/runtests.jl
+#   julia -t auto test/runtests.jl
 #
 # Set GA_TEST_FAST=1 to skip the end-to-end generation test (it runs the
 # neural mass model and the HMM, a minute or two).
 
+include(joinpath(@__DIR__, "..", "activate_project.jl"))
 using Test
 using TOML, LinearAlgebra, StaticArrays, Random, Parameters, Dates, MAT, DelimitedFiles, JSON3,
       ProgressMeter, Statistics, DSP, StatsBase, JLD2
@@ -571,6 +572,82 @@ end
     @test calculate_fitness(out, dir) ≈ 0 atol = 1e-12
 end
 
+@testset "CMA-ES" begin
+    # reflection into the gene box
+    @test reflect_into_unit(0.3) == 0.3 && reflect_into_unit(1.0) == 1.0 && reflect_into_unit(0.0) == 0.0
+    @test reflect_into_unit(1.2) ≈ 0.8 && reflect_into_unit(-0.1) ≈ 0.1 && reflect_into_unit(2.3) ≈ 0.3
+    @test all(x -> 0 <= reflect_into_unit(x) <= 1, -5:0.37:5)
+
+    # Hansen's default settings
+    p = cmaes_parameters(25)
+    @test p.λ == default_cmaes_population(25) == 13 && p.μ == 6
+    @test sum(p.weights) ≈ 1 && issorted(p.weights; rev = true)
+    @test 1 < p.μ_eff < p.μ
+    @test 0 < p.c_1 + p.c_μ < 1 && 0 < p.c_σ < 1 && 0 < p.c_c < 1
+    @test_throws ArgumentError cmaes_parameters(25, 1)
+
+    # it finds the minimum of an ill-conditioned quadratic in 25-d (inside the box)
+    target = range(0.2, 0.8; length = 25)
+    scales = exp10.(range(0, 2; length = 25))     # axis scales 1 to 100
+    f(genes) = sum(scales .* (genes .- target) .^ 2)
+    state = initial_cmaes_state(fill(0.5, 25), 0.3)
+    rng = Xoshiro(1)
+    for _ in 1:600
+        X = sample_candidates(state, p.λ, rng)
+        fitnesses = [f(reflect_into_unit.(x)) for x in eachcol(X)]
+        update_cmaes!(state, X, sortperm(fitnesses), p)
+        spread_in_genes(state) < 1e-8 && break
+    end
+    @test maximum(abs.(reflect_into_unit.(state.mean) .- target)) < 1e-4
+    @test axis_ratio(state) > 3          # it learnt the different scales
+    # a minimum on the edge of the box is reached through the reflection
+    edge_target = [0.0; fill(0.5, 4); 1.0]
+    g(genes) = sum(abs2, genes .- edge_target)
+    p6 = cmaes_parameters(6)
+    state = initial_cmaes_state(fill(0.5, 6), 0.3)
+    for _ in 1:300
+        X = sample_candidates(state, p6.λ, rng)
+        update_cmaes!(state, X, sortperm([g(reflect_into_unit.(x)) for x in eachcol(X)]), p6)
+    end
+    @test maximum(abs.(reflect_into_unit.(state.mean) .- edge_target)) < 1e-3
+
+    # ranking: fully scored by fitness, then early-stopped by partial fitness, then failed
+    P = PENALTY_FITNESS
+    fitnesses = [3.0, P, 1.0, P, P, 2.0]
+    partials  = [2.9, 9.0, 1.1, 5.0, NaN, NaN]
+    stopped   = [false, true, false, true, false, false]
+    @test cmaes_ranking(fitnesses, partials, stopped) == [3, 6, 1, 4, 2, 5]
+
+    # the state saves and loads back exactly
+    state = initial_cmaes_state(rand(Xoshiro(2), 25), 0.2)
+    X = sample_candidates(state, p.λ, Xoshiro(3))
+    update_cmaes!(state, X, collect(1:p.λ), p)
+    path = joinpath(mktempdir(), "state.json")
+    save_cmaes_state(path, state; generation = 7, settings_id = cmaes_settings_id())
+    loaded, generation, settings_id = load_cmaes_state(path)
+    @test generation == 7 && settings_id == cmaes_settings_id()
+    @test loaded.mean == state.mean && loaded.covariance == state.covariance
+    @test loaded.sigma == state.sigma && loaded.path_c == state.path_c &&
+          loaded.path_sigma == state.path_sigma && loaded.updates == state.updates == 1
+
+    # settings from [cmaes]
+    cfg = load_config(joinpath(@__DIR__, "..", "config.toml"))
+    s = cmaes_settings_from_config(cfg; project_root = "/p")
+    @test s.population_size == 30 && s.start == fill(0.5, 25) && s.out_dir == "/p/CMAES_data"
+    c0 = load_config(joinpath(@__DIR__, "..", "config.toml"); args = ["--cmaes.population_size=0"])
+    @test cmaes_settings_from_config(c0; project_root = "/p").population_size == 13
+    @test s.solver_parameters.num_trials == cfg["ga"]["num_trials"]
+    cfg = load_config(joinpath(@__DIR__, "..", "config.toml");
+                      args = ["--cmaes.population_size=20", "--cmaes.num_trials=6"])
+    s = cmaes_settings_from_config(cfg; project_root = "/p")
+    @test s.population_size == 20 && s.solver_parameters.num_trials == 6
+    raw = TOML.parsefile(joinpath(@__DIR__, "..", "config.toml"))
+    raw["cmaes"]["sigma0"] = 0.0
+    @test_throws ConfigError check_config(raw)
+    raw["cmaes"]["sigma0"] = 0.3; raw["cmaes"]["population_size"] = 2
+    @test_throws ConfigError check_config(raw)
+end
+
 if get(ENV, "GA_TEST_FAST", "0") != "1"
 @testset "staged evaluation and early stopping" begin
     tmax = 500.0 + 20_000.0             # 20 s per trial at 100 Hz
@@ -692,6 +769,35 @@ end
     @test occursin("2 done, 1 to go", String(take!(out)))
     @test length(readlines(csv)) == 5
     @test_throws ArgumentError run_sweep!(merge(sw, (n_samples = 5,)); io = out)
+
+    # CMA-ES: same pipeline, 4 candidates + the mean, resumable
+    cm = (num_generations = 2, population_size = 4, sigma0 = 0.2, start = fill(0.5, 25),
+          start_file = "", evaluate_mean = true, seed = 1, stop_spread = 0.0,
+          out_dir = joinpath(root, "CMAES"), solver_parameters = sp, sampling_rate = 100,
+          meg_data_dir = meg, n_top = 3, plots = false,
+          early_stop = (enabled = false, first_trials = 1, margin = 1.5, quantile = 0.75, min_reference = 5))
+    out = IOBuffer()
+    state1 = run_cmaes!(merge(cm, (num_generations = 1,)); io = out)
+    printed = String(take!(out)); print(printed)
+    @test occursin("λ = 4 candidates", printed) && occursin("Generation 1/1  ·  5 phenotypes", printed)
+    @test occursin("Distribution mean (Phenotype1): fitness", printed)
+    @test occursin("CMA-ES after generation 1: sigma", printed)
+    @test state1.updates == 1 && state1.mean != fill(0.5, 25)
+    gen1 = joinpath(root, "CMAES", "Gen1")
+    @test all(i -> isfile(joinpath(gen1, "Phenotype$i", "phenotype$i.json")), 1:5)
+    @test isfile(joinpath(gen1, "summary.txt")) && isfile(joinpath(gen1, "cmaes_state.json"))
+    # Phenotype1 is the starting mean
+    j = JSON3.read(read(joinpath(gen1, "Phenotype1", "phenotype1.json"), String))
+    @test Float64.(j.chromosome) ≈ fill(0.5, 25)
+    # a rerun carries on at generation 2 from the saved state
+    state2 = run_cmaes!(cm; io = out)
+    printed = String(take!(out))
+    @test occursin("generations 2-2", printed) && state2.updates == 2
+    csv = readlines(joinpath(root, "CMAES", "progress.csv"))
+    @test length(csv) == 3 && startswith(csv[1], "generation,mean_fitness")
+    # restarting at generation 2 again draws the same candidates and gets the same state
+    state2b = run_cmaes!(cm; restart_gen = 2, io = out)
+    @test state2b.mean ≈ state2.mean && state2b.sigma ≈ state2.sigma
 end
 end
 

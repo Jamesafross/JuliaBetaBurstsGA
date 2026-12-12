@@ -29,7 +29,9 @@ makedocs(
     ),
     pages = [
         "Home"                          => "index.md",
+        "Command examples"              => "commands.md",
         "Running the GA"                => "running.md",
+        "CMA-ES optimiser"              => "cmaes.md",
         "Tracking a run and plotting"   => "tracking.md",
         "Parameter sweep and analysis"  => "sweep.md",
         "78-region network"             => "network.md",

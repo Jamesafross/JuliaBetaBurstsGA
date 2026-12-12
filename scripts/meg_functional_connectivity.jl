@@ -1,6 +1,6 @@
 # Functional connectivity of the MEG data, for comparison with the network.
 #
-#   julia --project=. -t auto scripts/meg_functional_connectivity.jl DATA_DIR [--section.key=value ...]
+#   julia -t auto scripts/meg_functional_connectivity.jl DATA_DIR [--section.key=value ...]
 #
 # Reads every .mat/.jld2 file in DATA_DIR (regions × time, as for
 # make_meg_reference.jl; sampling rate and variable name from [meg] in

@@ -1,6 +1,6 @@
 # Sweep the global coupling and the conduction velocity of the network.
 #
-#   julia --project=. -t auto scripts/network_sweep.jl [--section.key=value ...]
+#   julia -t auto scripts/network_sweep.jl [--section.key=value ...]
 #
 # For every combination of [sweep] global_coupling × conduction_velocity in
 # network.toml, simulates the network for [sweep] duration_ms (other settings

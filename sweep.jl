@@ -4,7 +4,7 @@
 # config.toml; output goes to Sweep_data/ in the same layout as a GA
 # generation. Rerun the same command to resume a stopped sweep.
 #
-#   julia --project=. -t auto sweep.jl [--sweep.key=value ...]
+#   julia -t auto sweep.jl [--sweep.key=value ...]
 #
 # e.g. sweep.jl --sweep.n_samples=500 --sweep.num_trials=5
 # Then:  python scripts/param_associations.py Sweep_data

@@ -1,0 +1,230 @@
+# Running CMA-ES on the burst fitness: the same evaluation pipeline as the GA
+# (simulation, HMM bursts, fitness, early stopping, progress rows, reports,
+# violins), but the next generation comes from the CMA-ES update
+# (src/ga/cmaes.jl) instead of selection and breeding.
+#
+#   julia -t auto cmaes.jl [GEN] [--cmaes.key=value ...]
+#
+# Output goes to CMAES_data/ (settings in [cmaes] of config.toml):
+#   Gen<g>/Phenotype<i>/       one folder per phenotype, as in the GA
+#                              (Phenotype1 is the distribution mean when
+#                              [cmaes] evaluate_mean = true)
+#   Gen<g>/summary.txt, violins.png, gen_info.json
+#   Gen<g>/cmaes_state.json    the state after generation g (for restarts)
+#   cmaes_state.json           the latest state (a rerun carries on from it)
+#   progress.csv               one row per generation
+
+"""
+    cmaes_settings_from_config(cfg; project_root) -> NamedTuple
+
+Everything `run_cmaes!` needs, from `[cmaes]` (see config.toml) plus the
+solver, early-stopping and output settings shared with the GA.
+`population_size = 0` means Hansen's default `4 + ⌊3 ln n⌋`, and
+`num_trials = 0` means `[ga] num_trials`.
+"""
+function cmaes_settings_from_config(cfg::AbstractDict; project_root::AbstractString)
+    section = cfg["cmaes"]
+    n_genes = length(GA_PARAM_ORDER)
+    num_trials = section["num_trials"] > 0 ? section["num_trials"] : cfg["ga"]["num_trials"]
+    solver_cfg = deepcopy(cfg)
+    solver_cfg["ga"]["num_trials"] = num_trials
+    out_dir = isabspath(section["out_dir"]) ? section["out_dir"] : joinpath(project_root, section["out_dir"])
+    start = isempty(section["start"]) ? fill(0.5, n_genes) :
+            chromosome_from_json(section["start"], project_root)
+    output = cfg["output"]
+    return (
+        num_generations   = section["num_generations"],
+        population_size   = section["population_size"] > 0 ? section["population_size"] :
+                            default_cmaes_population(n_genes),
+        sigma0            = section["sigma0"],
+        start             = start,
+        start_file        = section["start"],
+        evaluate_mean     = section["evaluate_mean"],
+        seed              = section["seed"],
+        stop_spread       = section["stop_spread"],
+        out_dir           = out_dir,
+        solver_parameters = solver_parameters_from_config(solver_cfg),
+        sampling_rate     = cfg["solver"]["sampling_rate"],
+        meg_data_dir      = joinpath(project_root, "meg_data"),
+        early_stop        = early_stop_from_config(cfg),
+        n_top             = output["n_top"],
+        plots             = output["plots"],
+    )
+end
+
+"""
+    chromosome_from_json(path, project_root) -> Vector{Float64}
+
+The genes of a phenotype saved as `phenotype<i>.json` (by the GA, a sweep or
+CMA-ES), rebuilt from its parameter values so the current gene coding is
+used. `path` may be relative to the project folder.
+"""
+function chromosome_from_json(path::AbstractString, project_root::AbstractString)
+    full_path = isabspath(path) ? path : joinpath(project_root, path)
+    isfile(full_path) || throw(ArgumentError("no phenotype file $full_path"))
+    saved = JSON3.read(read(full_path, String))
+    haskey(saved, :param_vec) || return Float64.(saved.chromosome)
+    return encode_params(vector_to_params(Float64.(saved.param_vec)))
+end
+
+"""
+What the genes mean (parameter order and log10 coding). Saved with the
+CMA-ES state, so a run is not resumed after the coding has changed.
+"""
+cmaes_settings_id() = Dict{String,Any}("genes" => join(string.(GA_PARAM_ORDER), " "),
+                                       "log_scale" => fmt_log_scaled())
+
+"""
+    start_cmaes_state(settings; restart_gen = nothing) -> (state, first_gen)
+
+The state to run from, and the first generation to run:
+
+- `restart_gen` given: the state saved after generation `restart_gen - 1`
+  (`Gen<restart_gen-1>/cmaes_state.json`), or a fresh start for 1;
+- otherwise the latest state in `out_dir/cmaes_state.json` if there is one
+  (a stopped run carries on);
+- otherwise a fresh start at `settings.start` with step size `settings.sigma0`.
+"""
+function start_cmaes_state(settings; restart_gen = nothing)
+    fresh() = (initial_cmaes_state(settings.start, settings.sigma0), 1)
+    if restart_gen !== nothing
+        restart_gen == 1 && return fresh()
+        path = joinpath(settings.out_dir, "Gen$(restart_gen - 1)", "cmaes_state.json")
+        isfile(path) || throw(ArgumentError("cannot restart at generation $restart_gen: no $path"))
+    else
+        path = joinpath(settings.out_dir, "cmaes_state.json")
+        isfile(path) || return fresh()
+    end
+    state, generation, settings_id = load_cmaes_state(path)
+    settings_id == cmaes_settings_id() || throw(ArgumentError(
+        "$path was saved with another gene coding ($(settings_id)); " *
+        "use a new --cmaes.out_dir or the same [genotype] log_scale"))
+    log_info("Resuming CMA-ES from $path (generation $generation)")
+    return state, generation + 1
+end
+
+"""
+    cmaes_population(state, candidates, gen; evaluate_mean) -> Vector{Phenotype}
+
+The phenotypes evaluated in generation `gen`: the distribution mean first
+(when `evaluate_mean`), then one per candidate column, each reflected into
+the gene box.
+"""
+function cmaes_population(state::CMAESState, candidates::AbstractMatrix, gen::Integer;
+                          evaluate_mean::Bool)
+    population = [from_chromosome_phenotype(reflect_into_unit.(column), gen)
+                  for column in eachcol(candidates)]
+    evaluate_mean && pushfirst!(population, from_chromosome_phenotype(reflect_into_unit.(state.mean), gen))
+    return population
+end
+
+"""One-line description of the CMA-ES state, for the report and the log."""
+function fmt_cmaes_state(state::CMAESState)
+    return "sigma $(fmt(state.sigma)), spread $(fmt(spread_in_genes(state))) (genes 0-1), " *
+           "axis ratio $(fmt(axis_ratio(state)))"
+end
+
+"""Short description of a CMA-ES run, printed once at the start."""
+function cmaes_run_header(settings, params::CMAESParameters, first_gen::Integer)
+    sp = settings.solver_parameters
+    start = isempty(settings.start_file) ? "centre of the gene box" : settings.start_file
+    # no elites in CMA-ES: the early-stop reference is everything scored so far this generation
+    early_stop = replace(fmt_early_stop(settings.early_stop, sp.num_trials), "the elites'" => "this generation's scores")
+    return """
+    JuliaBetaBurstsGA CMA-ES  ·  generations $first_gen-$(settings.num_generations)  ·  λ = $(params.λ) candidates, μ = $(params.μ) parents$(settings.evaluate_mean ? " (+ the mean)" : "")  ·  $(Threads.nthreads()) threads
+    trials $(sp.num_trials) × $(fmt(trial_seconds(sp))) s at $(settings.sampling_rate) Hz  ·  seed $(settings.seed)  ·  fitness $(fmt_fitness_options())
+    start $start, sigma0 $(settings.sigma0)  ·  $early_stop  ·  log10-coded: $(fmt_log_scaled())
+    output $(settings.out_dir)  ·  details in cmaes_log.txt"""
+end
+
+"""
+    run_cmaes!(settings; restart_gen = nothing, io = stdout) -> CMAESState
+
+Run CMA-ES for generations `first_gen:settings.num_generations` (see
+`start_cmaes_state` for where it starts). Each generation:
+
+1. draw `λ` candidates from the search distribution (seeded from
+   `(seed, gen)`, so a restarted run draws the same ones);
+2. evaluate them with `evaluate_generation!`, all on the same noise
+   (common random numbers), with early stopping as in the GA. The
+   distribution mean is evaluated too (first, in full) when
+   `evaluate_mean`: it is CMA-ES's current best guess, and its fitness is
+   the least noisy view of progress;
+3. rank the candidates (`cmaes_ranking`: fully scored, then early-stopped
+   by partial fitness, then failed) and update the distribution;
+4. write the report, violins, `progress.csv` and the state.
+
+Stops early once the distribution has shrunk below `stop_spread` in every
+gene. Returns the final state; its `mean` (reflected into the box) is the
+answer.
+"""
+function run_cmaes!(settings; restart_gen = nothing, io::IO = stdout)
+    n_genes = length(GA_PARAM_ORDER)
+    params = cmaes_parameters(n_genes, settings.population_size)
+    state, first_gen = start_cmaes_state(settings; restart_gen)
+    println(io, cmaes_run_header(settings, params, first_gen)); flush(io)
+    offset = settings.evaluate_mean ? 1 : 0     # population index of candidate 1 is 1 + offset
+    for gen in first_gen:settings.num_generations
+        log_info("Starting CMA-ES generation $gen: $(fmt_cmaes_state(state))")
+        gen_dir = joinpath(settings.out_dir, "Gen$(gen)")
+        mkpath(gen_dir)
+        start_time = time()
+
+        rng = Xoshiro(hash((settings.seed, gen, "cmaes candidates")))
+        candidates = sample_candidates(state, params.λ, rng)
+        population = cmaes_population(state, candidates, gen; evaluate_mean = settings.evaluate_mean)
+        fitnesses, stopped, partials = evaluate_generation!(
+            population, gen_dir, settings.solver_parameters, settings.meg_data_dir,
+            settings.sampling_rate; seed = generation_seed(settings.seed, gen), gen,
+            ngens = settings.num_generations, early_stop = settings.early_stop, io)
+        elapsed = time() - start_time
+
+        is_candidate = (1 + offset):length(population)
+        ranking = cmaes_ranking(fitnesses[is_candidate], partials[is_candidate], stopped[is_candidate])
+        mean_fitness_now = settings.evaluate_mean ? fitnesses[1] : NaN
+        update_cmaes!(state, candidates, ranking, params)
+
+        top_min, idx_min = select_top_best(population)
+        save_generation_info(gen, gen_dir, top_min, idx_min, nothing, nothing)
+        report = generation_report(gen, gen_dir, population, fitnesses, settings.meg_data_dir;
+                                   n_top = settings.n_top, elapsed, stopped)
+        mean_line = settings.evaluate_mean ? "Distribution mean (Phenotype1): fitness $(fmt(mean_fitness_now))\n" : ""
+        report *= mean_line * "CMA-ES after generation $gen: $(fmt_cmaes_state(state))\n"
+        print(io, report); flush(io)
+        write(joinpath(gen_dir, "summary.txt"), report)
+        log_info("\n" * report)
+        settings.plots && save_violin_plot(gen, gen_dir, population, settings.n_top, settings)
+
+        evaluated = fitnesses .< PENALTY_FITNESS
+        append_progress_csv(joinpath(settings.out_dir, "progress.csv"), (
+            generation = gen,
+            mean_fitness = mean_fitness_now,
+            best_this_gen = any(evaluated) ? minimum(fitnesses[evaluated]) : NaN,
+            median_this_gen = any(evaluated) ? median(fitnesses[evaluated]) : NaN,
+            best_phenotype = idx_min,
+            n_phenotypes = length(population),
+            n_failed = count(!, evaluated) - count(stopped),
+            n_early_stopped = count(stopped),
+            sigma = state.sigma,
+            spread = spread_in_genes(state),
+            axis_ratio = axis_ratio(state),
+            minutes = round(elapsed / 60; digits = 2),
+        ))
+
+        settings_id = cmaes_settings_id()
+        save_cmaes_state(joinpath(gen_dir, "cmaes_state.json"), state; generation = gen, settings_id)
+        save_cmaes_state(joinpath(settings.out_dir, "cmaes_state.json"), state; generation = gen, settings_id)
+
+        if spread_in_genes(state) < settings.stop_spread
+            println(io, "CMA-ES converged: spread $(fmt(spread_in_genes(state))) < stop_spread $(settings.stop_spread)")
+            log_info("CMA-ES stopped after generation $gen: converged")
+            break
+        end
+    end
+    println(io, "Final distribution mean: ", fmt_params(decode_params(reflect_into_unit.(state.mean))))
+    return state
+end
+
+"""Parameters as `name=value` pairs to 4 significant digits, on one line."""
+fmt_params(params::MassModelParameters) =
+    join(("$name=$(round(getfield(params, name); sigdigits = 4))" for name in GA_PARAM_ORDER), " ")

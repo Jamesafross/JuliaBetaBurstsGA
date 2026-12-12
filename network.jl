@@ -1,10 +1,10 @@
 # Run the GA-fitted model as a 78-region network and analyse its functional
 # connectivity.
 #
-#   julia --project=. -t auto network.jl [--section.key=value ...]
+#   julia -t auto network.jl [--section.key=value ...]
 #
 # Settings are in network.toml, e.g.
-#   julia --project=. -t auto network.jl --model.phenotype=GA_data/Gen40 --coupling.global_coupling=2
+#   julia -t auto network.jl --model.phenotype=GA_data/Gen40 --coupling.global_coupling=2
 #
 # Writes Network_data/run_<timestamp>/:
 #   simulation.jld2            regions × time output, labels, parameters
