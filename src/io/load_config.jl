@@ -76,6 +76,8 @@ const CONFIG_SCHEMA = Dict{String,Vector{ConfigKey}}(
         ConfigKey("band", Vector{Float64}, [13.0, 30.0];
                   check = b -> length(b) == 2 && 0 < b[1] < b[2], rule = "[low, high] with 0 < low < high"),
         ConfigKey("seed", Int, 1),
+        ConfigKey("init_repeats", Int, 5; check = >=(1), rule = "≥ 1"),
+        ConfigKey("tolerance", Float64, 1e-5; check = x -> 0 < x < 1, rule = "between 0 and 1"),
     ],
     "meg" => [
         ConfigKey("sampling_rate", Float64, 600.0; check = >(0), rule = "> 0"),

@@ -521,6 +521,8 @@ end
     @test Dict(pairs(o)) == Dict(:new_fs => 100, :lags => 7, :K => 4,
                                  :gamma_thresh => 0.5, :band => (15, 25))
     @test hmm_options_from_config(Dict{String,Any}()) == NamedTuple()
+    training = hmm_options_from_config(Dict("hmm" => Dict("init_repeats" => 2, "tolerance" => 1e-4)))
+    @test training == (hmm_options = (initrep = 2, tol = 1e-4),)
 end
 
 @testset "HMM burst statistics" begin

@@ -23,7 +23,12 @@ const BURST_STAT_SUFFIXES = (
 
 Keyword arguments for `hmm_burst_detect_and_stats` from the optional `[hmm]`
 section of config.toml. Missing keys fall back to the HMMMAR defaults
-(100 Hz, 4 s dummy trials, lags 11, K = 3, Gamma threshold 2/3, 13-30 Hz).
+(100 Hz, 4 s dummy trials, lags 11, K = 3, Gamma threshold 2/3, 13-30 Hz,
+5 random initialisations, tolerance 1e-5).
+
+`init_repeats` and `tolerance` are training settings of the HMM itself
+(`initrep` and `tol` of `HMMMAR.hmmmar`), so they are passed on inside the
+`hmm_options` keyword.
 """
 function hmm_options_from_config(cfg::AbstractDict)
     section = get(cfg, "hmm", Dict{String,Any}())
@@ -36,6 +41,12 @@ function hmm_options_from_config(cfg::AbstractDict)
         haskey(section, config_key) && (options[keyword] = section[config_key])
     end
     haskey(section, "band") && (options[:band] = Tuple(section["band"]))
+    # config key => option of HMMMAR.hmmmar
+    training = Pair{Symbol,Any}[]
+    for (config_key, option) in (("init_repeats", :initrep), ("tolerance", :tol))
+        haskey(section, config_key) && push!(training, option => section[config_key])
+    end
+    isempty(training) || (options[:hmm_options] = (; training...))
     return (; options...)
 end
 
