@@ -52,3 +52,21 @@ weights = [1.0, 1.0, 1.0]
 save_timeseries = false   # keep each phenotype's simulations as pop_current.jld2
 n_top = 5                 # phenotypes compared with the MEG data in each generation's summary
 plots = true              # save Gen<g>/violins.png (top phenotypes vs MEG)
+
+[sweep]
+# Parameter sweep (sweep.jl): phenotypes sampled across the parameter bounds
+# with no selection, to see how each parameter affects the burst statistics
+# (analyse with scripts/param_associations.py). Resumable: rerun to carry on.
+n_samples = 2000
+num_trials = 10              # trials per phenotype (0: same as ga.num_trials)
+trial_duration_ms = 60000    # length of each trial (0: same as solver.trial_duration_ms)
+design = "lhs"               # "lhs" (Latin hypercube) or "random"
+seed = 1
+common_noise = true          # every phenotype gets the same noise draws
+concurrent = 0               # phenotypes run at once (0: threads ÷ num_trials)
+out_dir = "Sweep_data"
+# Local sweep: sample a box around one phenotype instead of the full bounds.
+# center = "GA_data/Gen50/Phenotype3/phenotype3.json"
+center = ""
+width = 1.0                  # box width as a fraction of each parameter's range
+vary = []                    # parameters to vary (empty: all); the rest stay at center
