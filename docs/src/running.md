@@ -1,7 +1,7 @@
 # Running the GA
 
 ```
-julia --project=. -t auto main.jl
+julia -t auto main.jl
 ```
 
 starts the GA from a random population. `-t auto` runs the trials of each
@@ -16,7 +16,7 @@ get their defaults (see `CONFIG_SCHEMA` in `src/io/load_config.jl`).
 
 Any setting can be overridden on the command line without editing the file:
 
-    julia --project=. -t auto main.jl --ga.population_size=200 --solver.trial_duration_ms=80000
+    julia -t auto main.jl --ga.population_size=200 --solver.trial_duration_ms=80000
 
 Each run saves the config it actually used (overrides and defaults included)
 to `GA_data/config_<timestamp>.toml` and `GA_data/config_latest.toml`.
@@ -24,7 +24,7 @@ to `GA_data/config_<timestamp>.toml` and `GA_data/config_latest.toml`.
 ## Restarting a run
 
 ```
-julia --project=. -t auto restart.jl GEN
+julia -t auto restart.jl GEN
 ```
 
 re-evaluates the phenotypes saved in `GA_data/Gen<GEN-1>` as generation

@@ -2,17 +2,18 @@
 
 Run them from the repository root. Each one's settings come from
 `config.toml` (or `network.toml` for the network scripts), and they accept
-the same `--section.key=value` overrides.
+the same `--section.key=value` overrides. Examples you can copy are in
+[Command examples](@ref).
 
 ## Entry points
 
 | command | what it does |
 |---|---|
-| `julia --project=. -t auto main.jl` | run the GA from a random population |
-| `julia --project=. -t auto restart.jl GEN` | restart from `GA_data/Gen<GEN-1>` |
-| `julia --project=. -t auto cmaes.jl [GEN]` | fit with CMA-ES instead of the GA (resumable); see [CMA-ES: a second optimiser](@ref) |
-| `julia --project=. -t auto sweep.jl` | parameter sweep with no selection (resumable) |
-| `julia --project=. -t auto network.jl` | one run of the 78-region network |
+| `julia -t auto main.jl` | run the GA from a random population |
+| `julia -t auto restart.jl GEN` | restart from `GA_data/Gen<GEN-1>` |
+| `julia -t auto cmaes.jl [GEN]` | fit with CMA-ES instead of the GA (resumable); see [CMA-ES: a second optimiser](@ref) |
+| `julia -t auto sweep.jl` | parameter sweep with no selection (resumable) |
+| `julia -t auto network.jl` | one run of the 78-region network |
 
 ## MEG data
 
@@ -46,4 +47,4 @@ the same `--section.key=value` overrides.
 |---|---|
 | `scripts/threshold_test_data.jl` | compare threshold-based burst statistics with the HMM ones on a few random phenotypes |
 
-All Julia scripts are run as `julia --project=. -t auto scripts/<name>.jl`.
+All Julia scripts are run as `julia -t auto scripts/<name>.jl` (or `julia scripts/<name>.jl` with `JULIA_NUM_THREADS=auto` set).

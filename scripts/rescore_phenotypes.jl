@@ -4,7 +4,7 @@
 # the best of many noisy scores is usually a lucky one; rescoring removes
 # that bias.
 #
-#   julia --project=. -t auto scripts/rescore_phenotypes.jl FILE.json [FILE.json ...] [--section.key=value ...]
+#   julia -t auto scripts/rescore_phenotypes.jl FILE.json [FILE.json ...] [--section.key=value ...]
 #
 # e.g. the GA's best phenotype and CMA-ES's mean after 40 generations, on 80 trials:
 #   scripts/rescore_phenotypes.jl GA_data/Gen40/Phenotype3/phenotype3.json \
@@ -17,7 +17,7 @@ const LOG_NAME = "rescore_log.txt"
 include(joinpath(@__DIR__, "..", "init.jl"))
 
 paths = script_args()
-isempty(paths) && error("usage: julia --project=. -t auto scripts/rescore_phenotypes.jl FILE.json [FILE.json ...]")
+isempty(paths) && error("usage: julia -t auto scripts/rescore_phenotypes.jl FILE.json [FILE.json ...]")
 
 solver_parameters = ga_settings.solver_parameters
 rescore_seed = hash(("rescore", cfg["ga"]["seed"]))   # different from every generation's noise

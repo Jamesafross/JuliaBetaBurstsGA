@@ -1,6 +1,6 @@
 # Structural connectome (78 cortical AAL regions)
 
-Made by `julia --project=. scripts/download_connectome.jl`, which writes
+Made by `julia scripts/download_connectome.jl`, which writes
 `labels.txt`, `weights.csv` and `tract_lengths_mm.csv` here (not tracked by git).
 
 ## Source

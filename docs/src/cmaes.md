@@ -7,7 +7,7 @@ selection and breeding. The GA is unchanged: `main.jl` still runs the GA,
 (`GA_data/` and `CMAES_data/`), so both can be run and compared.
 
 ```
-julia --project=. -t auto cmaes.jl
+julia -t auto cmaes.jl
 ```
 
 ## How it works
@@ -50,7 +50,7 @@ save its state as a readable JSON file.
 | key | default | meaning |
 |---|---|---|
 | `num_generations` | 300 | generations to run |
-| `population_size` | 0 | candidates per generation `λ`; 0 means Hansen's default `4 + ⌊3 ln n⌋`, 13 for 25 genes |
+| `population_size` | 30 | candidates per generation `λ`; 0 means Hansen's textbook default `4 + ⌊3 ln n⌋`, 13 for 25 genes (see [Noisy fitness](@ref)) |
 | `sigma0` | 0.3 | initial step size in gene units (genes run 0 to 1) |
 | `start` | `""` | a `phenotype<i>.json` to start from (e.g. the GA's best); empty: the centre of the gene box |
 | `evaluate_mean` | true | also score the distribution mean each generation, as `Phenotype1` |
@@ -61,7 +61,7 @@ save its state as a readable JSON file.
 
 Overrides work as for the GA:
 
-    julia --project=. -t auto cmaes.jl --cmaes.population_size=24 --cmaes.start=GA_data/Gen50/Phenotype3/phenotype3.json
+    julia -t auto cmaes.jl --cmaes.population_size=40 --cmaes.start=GA_data/Gen50/Phenotype3/phenotype3.json
 
 ## Noisy fitness
 
@@ -73,8 +73,12 @@ The fitness of a phenotype changes from one set of trials to the next
   parameters, not the draws;
 - **averaging over the best half**: the mean moves to a weighted average of
   `μ` candidates, which smooths out the noise in any one score. A larger
-  `population_size` (e.g. 20 to 30) averages more and gives steadier
-  progress for more evaluations per generation; 13 is the default;
+  `population_size` averages more and gives steadier progress for more
+  evaluations per generation. config.toml uses 30 (`μ` = 15 parents)
+  rather than the textbook 13 (`μ` = 6), because with a fitness noise of a
+  few % six parents let lucky scores pull the mean around, and the cost
+  per generation is still under a quarter of a GA generation; use
+  `--cmaes.population_size=0` for 13;
 - **the mean is scored every generation** (`evaluate_mean`), so progress is
   read from one phenotype that moves slowly rather than from the best of
   many noisy scores, which is always a lucky one.
@@ -129,8 +133,8 @@ The state (mean, σ, C and the two evolution paths) is saved as JSON after
 every generation. Rerun the same command and it carries on after the last
 finished generation:
 
-    julia --project=. -t auto cmaes.jl                # carries on from CMAES_data/cmaes_state.json
-    julia --project=. -t auto cmaes.jl 12             # reruns from the state after generation 11
+    julia -t auto cmaes.jl                # carries on from CMAES_data/cmaes_state.json
+    julia -t auto cmaes.jl 12             # reruns from the state after generation 11
 
 Generation `g` always draws the same candidates from the same state, so a
 restart repeats a generation exactly. A state saved with a different gene
@@ -148,13 +152,13 @@ time spent:
 It plots the GA's best elite mean fitness and the CMA-ES mean's fitness
 (solid) and each generation's best single score (dotted), against
 cumulative hours and against generations. Time is the fair budget: a GA
-generation scores 140 phenotypes, a CMA-ES generation 14, so per
+generation scores 140 phenotypes, a CMA-ES generation 31 (30 + the mean), so per
 generation they are not comparable.
 
 Last, score the final pick of each run again on the same fresh trials,
 which removes the luck in their run scores:
 
-    julia --project=. -t auto scripts/rescore_phenotypes.jl \
+    julia -t auto scripts/rescore_phenotypes.jl \
         GA_data/Gen40/Phenotype3/phenotype3.json \
         CMAES_data/Gen400/Phenotype1/phenotype1.json --ga.num_trials=80
 

@@ -10,10 +10,10 @@ simulation and HMM pipeline as the GA, with no selection. Settings are in
 design, seed, a box around one phenotype). Shorter and fewer trials than the
 GA are fine here: the noise averages out over many phenotypes.
 
-    julia --project=. -t auto sweep.jl
-    julia --project=. -t auto sweep.jl --sweep.n_samples=500 --sweep.num_trials=5
+    julia -t auto sweep.jl
+    julia -t auto sweep.jl --sweep.n_samples=500 --sweep.num_trials=5
     # local sweep: ±10% of each range around a GA phenotype
-    julia --project=. -t auto sweep.jl --sweep.out_dir=Sweep_local \
+    julia -t auto sweep.jl --sweep.out_dir=Sweep_local \
         --sweep.center=GA_data/Gen50/Phenotype3/phenotype3.json --sweep.width=0.2
 
 Output goes to `Sweep_data/` in the same layout as a GA generation

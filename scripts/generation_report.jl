@@ -2,7 +2,7 @@
 # mean fitness and their burst statistics next to the MEG data, and redraw
 # its violin plot (Gen<GEN>/violins.png).
 #
-#   julia --project=. scripts/generation_report.jl GEN [N_TOP]
+#   julia scripts/generation_report.jl GEN [N_TOP]
 
 include(joinpath(@__DIR__, "..", "init.jl"))
 

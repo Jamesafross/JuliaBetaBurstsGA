@@ -1,6 +1,6 @@
 # Convert the MEG .mat files in meg_data/raw_data to .jld2 (faster to load).
 #
-#   julia --project=. scripts/convert_meg_to_jld2.jl
+#   julia scripts/convert_meg_to_jld2.jl
 
 include(joinpath(@__DIR__, "..", "init.jl"))
 

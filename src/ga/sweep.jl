@@ -4,7 +4,7 @@
 # layout as a GA generation (Phenotype<i>/phenotype<i>.json and
 # pop_current_burst_*.txt), so scripts/param_associations.py reads both.
 #
-#   julia --project=. -t auto sweep.jl [--sweep.key=value ...]
+#   julia -t auto sweep.jl [--sweep.key=value ...]
 
 """Ways of sampling the parameter space: Latin hypercube or uniform random."""
 const SWEEP_DESIGNS = ("lhs", "random")

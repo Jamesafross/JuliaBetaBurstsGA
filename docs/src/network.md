@@ -23,10 +23,10 @@ velocity (m/s). See `src/network/network_model.jl`.
 
 ## Steps
 
-    julia --project=. scripts/download_connectome.jl                       # once: data/connectome/
-    julia --project=. -t auto scripts/meg_functional_connectivity.jl data  # once: MEG FC from your .mat files
-    julia --project=. -t auto network.jl --model.phenotype=GA_data/Gen40   # one network run
-    julia --project=. -t auto scripts/network_sweep.jl                     # coupling × velocity sweep
+    julia scripts/download_connectome.jl                       # once: data/connectome/
+    julia -t auto scripts/meg_functional_connectivity.jl data  # once: MEG FC from your .mat files
+    julia -t auto network.jl --model.phenotype=GA_data/Gen40   # one network run
+    julia -t auto scripts/network_sweep.jl                     # coupling × velocity sweep
 
 Settings are in `network.toml` (checked like config.toml; override any key
 with `--section.key=value`). The HMM settings come from `[hmm]` in

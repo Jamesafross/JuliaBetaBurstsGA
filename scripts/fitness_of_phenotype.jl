@@ -1,6 +1,6 @@
 # Print the fitness of one evaluated phenotype.
 #
-#   julia --project=. scripts/fitness_of_phenotype.jl GEN PHENOTYPE
+#   julia scripts/fitness_of_phenotype.jl GEN PHENOTYPE
 
 include(joinpath(@__DIR__, "..", "init.jl"))
 

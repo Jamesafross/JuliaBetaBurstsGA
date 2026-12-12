@@ -29,6 +29,7 @@ makedocs(
     ),
     pages = [
         "Home"                          => "index.md",
+        "Command examples"              => "commands.md",
         "Running the GA"                => "running.md",
         "CMA-ES optimiser"              => "cmaes.md",
         "Tracking a run and plotting"   => "tracking.md",

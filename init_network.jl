@@ -4,6 +4,8 @@
 #
 # Command-line overrides (--section.key=value) apply to network.toml.
 
+include(joinpath(@__DIR__, "activate_project.jl"))
+
 using LinearAlgebra, Random, Parameters, Dates, MAT, DelimitedFiles, JSON3,
       ProgressMeter, Statistics, DSP, StatsBase, JLD2, TOML
 

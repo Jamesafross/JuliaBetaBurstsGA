@@ -3,7 +3,7 @@
 # violins), but the next generation comes from the CMA-ES update
 # (src/ga/cmaes.jl) instead of selection and breeding.
 #
-#   julia --project=. -t auto cmaes.jl [GEN] [--cmaes.key=value ...]
+#   julia -t auto cmaes.jl [GEN] [--cmaes.key=value ...]
 #
 # Output goes to CMAES_data/ (settings in [cmaes] of config.toml):
 #   Gen<g>/Phenotype<i>/       one folder per phenotype, as in the GA

@@ -1,10 +1,11 @@
 # Tests for JuliaBetaBurstsGA.
 #
-#   julia --project=. -t auto test/runtests.jl
+#   julia -t auto test/runtests.jl
 #
 # Set GA_TEST_FAST=1 to skip the end-to-end generation test (it runs the
 # neural mass model and the HMM, a minute or two).
 
+include(joinpath(@__DIR__, "..", "activate_project.jl"))
 using Test
 using TOML, LinearAlgebra, StaticArrays, Random, Parameters, Dates, MAT, DelimitedFiles, JSON3,
       ProgressMeter, Statistics, DSP, StatsBase, JLD2
@@ -630,7 +631,9 @@ end
     # settings from [cmaes]
     cfg = load_config(joinpath(@__DIR__, "..", "config.toml"))
     s = cmaes_settings_from_config(cfg; project_root = "/p")
-    @test s.population_size == 13 && s.start == fill(0.5, 25) && s.out_dir == "/p/CMAES_data"
+    @test s.population_size == 30 && s.start == fill(0.5, 25) && s.out_dir == "/p/CMAES_data"
+    c0 = load_config(joinpath(@__DIR__, "..", "config.toml"); args = ["--cmaes.population_size=0"])
+    @test cmaes_settings_from_config(c0; project_root = "/p").population_size == 13
     @test s.solver_parameters.num_trials == cfg["ga"]["num_trials"]
     cfg = load_config(joinpath(@__DIR__, "..", "config.toml");
                       args = ["--cmaes.population_size=20", "--cmaes.num_trials=6"])

@@ -11,18 +11,28 @@ Julia 1.11 or later. HMMMAR.jl is installed from GitHub automatically.
 
     julia --project=. -e 'using Pkg; Pkg.resolve(); Pkg.instantiate()'
 
+Every script switches to this folder's packages by itself
+(`activate_project.jl`), so `julia cmaes.jl` is enough: no `--project=.`
+needed. Julia's thread count is fixed when it starts, so either add `-t auto`
+(`julia -t auto cmaes.jl`) or set it once in `~/.bashrc`:
+
+    export JULIA_NUM_THREADS=auto
+
+after which plain `julia main.jl`, `julia cmaes.jl` etc. use every core. A
+script started on one thread prints a warning.
+
 ## The main commands
 
-julia --project=. -t auto main.jl                        # GA from a random population
-    julia --project=. -t auto restart.jl GEN                 # restart from GA_data/Gen<GEN-1>
-    julia --project=. -t auto cmaes.jl                       # CMA-ES instead of the GA (resumable)
-    julia --project=. -t auto scripts/make_meg_reference.jl  # recompute meg_data/real_data_*.txt
-    julia --project=. -t auto test/runtests.jl               # tests
+    julia -t auto main.jl                        # GA from a random population
+    julia -t auto restart.jl GEN                 # restart from GA_data/Gen<GEN-1>
+    julia -t auto cmaes.jl                       # CMA-ES instead of the GA (resumable)
+    julia -t auto scripts/make_meg_reference.jl  # recompute meg_data/real_data_*.txt
+    julia -t auto test/runtests.jl               # tests
 
 Other scripts in `scripts/`: `generation_report.jl GEN`, `convert_meg_to_jld2.jl`,
 `fitness_of_phenotype.jl GEN PH`, `threshold_test_data.jl`.
 
-Other tools are described in [Scripts](@ref).
+Copyable examples of every command are in [Command examples](@ref); the other tools are described in [Scripts](@ref).
 
 ## Where to go next
 
@@ -41,7 +51,7 @@ Other tools are described in [Scripts](@ref).
 
 ## Layout
 
-main.jl, restart.jl    entry points (GA)
+    main.jl, restart.jl    entry points (GA)
     cmaes.jl               entry point (CMA-ES)
     sweep.jl               entry point (parameter sweep)
     init.jl                loads the code, config.toml and the log
