@@ -21,6 +21,19 @@ ConfigKey(name, type, default; check = _ -> true, rule = "") = ConfigKey(name, t
 const FITNESS_STAT_NAMES = ("duration", "power", "num_bursts", "interval")
 
 const CONFIG_SCHEMA = Dict{String,Vector{ConfigKey}}(
+    # stage each phenotype's trials and drop clearly bad ones early (evaluate_generation.jl)
+    "early_stop" => [
+        ConfigKey("enabled", Bool, true),
+        ConfigKey("first_trials", Int, 8; check = >=(1), rule = "≥ 1"),
+        ConfigKey("margin", Float64, 1.5; check = >=(1), rule = "≥ 1"),
+        ConfigKey("reference_quantile", Float64, 0.75; check = x -> 0 <= x <= 1, rule = "between 0 and 1"),
+        ConfigKey("min_reference", Int, 5; check = >=(1), rule = "≥ 1"),
+    ],
+    # how parameters are coded as genes in [0, 1] (genotype_coding.jl)
+    "genotype" => [
+        ConfigKey("log_scale", Vector{String}, String.(collect(DEFAULT_LOG_SCALED));
+                  check = allunique, rule = "no repeats"),
+    ],
     "ga" => [
         ConfigKey("num_generations", Int, REQUIRED; check = >=(1), rule = "≥ 1"),
         ConfigKey("population_size", Int, REQUIRED; check = >=(2), rule = "≥ 2"),
@@ -132,6 +145,12 @@ end
 
 function cross_checks(c)
     errs = String[]
+    for m in log_scale_problems(c["genotype"]["log_scale"])
+        push!(errs, "genotype.log_scale: $m")
+    end
+    es = c["early_stop"]
+    !es["enabled"] || es["first_trials"] < c["ga"]["num_trials"] || push!(errs,
+        "early_stop.first_trials ($(es["first_trials"])) must be below ga.num_trials ($(c["ga"]["num_trials"])), or set early_stop.enabled = false")
     g, s, h, f = c["ga"], c["solver"], c["hmm"], c["fitness"]
     nel = g["n_elites_min"] + g["n_elites_mean"]
     nel + g["n_children"] <= g["population_size"] || push!(errs,
@@ -257,6 +276,7 @@ function ga_settings_from_config(cfg::AbstractDict; project_root::AbstractString
         project_root      = project_root,
         ga_data_dir       = joinpath(project_root, "GA_data"),
         meg_data_dir      = joinpath(project_root, "meg_data"),
+        early_stop        = early_stop_from_config(cfg),
     )
     @assert s.n_elites_min + s.n_elites_mean + s.n_children <= s.pop_size "elites + children must fit in the population"
     return s
