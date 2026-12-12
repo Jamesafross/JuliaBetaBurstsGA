@@ -1,0 +1,51 @@
+# Loads the code, config.toml (for the HMM burst settings) and network.toml
+# (for the network and connectivity settings). Included by network.jl and
+# the network scripts.
+#
+# Command-line overrides (--section.key=value) apply to network.toml.
+
+using LinearAlgebra, Random, Parameters, Dates, MAT, DelimitedFiles, JSON3,
+      ProgressMeter, Statistics, DSP, StatsBase, JLD2, TOML
+
+const project_root = @__DIR__
+const meg_data_dir = joinpath(project_root, "meg_data")
+const network_data_dir = joinpath(project_root, "Network_data")
+
+# Network simulations are run one at a time on one thread, while the HMM
+# fits and the envelope correlations use Julia threads; BLAS threads on top
+# only compete for the same cores.
+Threads.nthreads() > 1 && BLAS.set_num_threads(1)
+
+include(joinpath(project_root, "src", "load_code.jl"))
+
+# the GA's config.toml supplies the HMM burst settings ([hmm]), so bursts
+# are detected exactly as in the GA
+const hmm_options = hmm_options_from_config(load_config(joinpath(project_root, "config.toml")))
+
+const network_config = load_network_config(joinpath(project_root, "network.toml"); args = ARGS)
+
+"""A path from network.toml, relative to the project folder unless absolute."""
+project_path(path::AbstractString) = isabspath(path) ? path : joinpath(project_root, path)
+
+"""
+    load_network_connectome(config) -> (connectome, scaled_weights)
+
+The connectome in the configured region order, and its weights scaled as
+configured (see `scale_weights`).
+"""
+function load_network_connectome(config::AbstractDict)
+    c = config["connectome"]
+    connectome = load_connectome(project_path(c["dir"]); region_order = c["region_order"])
+    weights = scale_weights(connectome.weights; transform = c["weight_transform"],
+                            normalisation = c["weight_normalisation"])
+    return connectome, weights
+end
+
+"""Keyword arguments of `analyse_recording` from the [analysis] section."""
+function analysis_options(config::AbstractDict; bursts = config["analysis"]["bursts"])
+    a = config["analysis"]
+    return (band = Tuple(a["band"]), orthogonalisation = a["orthogonalisation"],
+            envelope_window_s = a["envelope_window_s"], bursts, hmm_options)
+end
+
+logger_init(project_root; filename = "network_log.txt")

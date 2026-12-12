@@ -13,3 +13,10 @@ sweep_log.txt
 sweep_log.txt.old
 associations/
 __pycache__/
+
+# network runs and the downloaded connectome (see data/connectome/README.md)
+Network_data/
+network_log.txt
+network_log.txt.old
+data/connectome/*.csv
+data/connectome/labels.txt

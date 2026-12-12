@@ -1,0 +1,182 @@
+# network.toml: the settings of the network simulations and the functional
+# connectivity analysis. It is checked the same way as config.toml (see
+# src/io/load_config.jl): unknown keys, wrong types and out-of-range values
+# stop the run with a list of every problem, and any key can be overridden
+# on the command line with --section.key=value.
+
+const ORTHOGONALISATION_METHODS = ("pairwise", "symmetric", "none")
+
+const NETWORK_CONFIG_SCHEMA = Dict{String,Vector{ConfigKey}}(
+    "model" => [
+        # a phenotype<i>.json file, or a GA_data/Gen<g> folder (its best
+        # phenotype by mean fitness is used)
+        ConfigKey("phenotype", String, REQUIRED),
+    ],
+    "connectome" => [
+        ConfigKey("dir", String, "data/connectome"),
+        ConfigKey("region_order", String, "nottingham"; check = in(("nottingham", "aal")),
+                  rule = "\"nottingham\" or \"aal\""),
+        ConfigKey("weight_transform", String, "log"; check = in(("log", "none")),
+                  rule = "\"log\" or \"none\""),
+        ConfigKey("weight_normalisation", String, "mean_input";
+                  check = in(("mean_input", "max", "none")), rule = "\"mean_input\", \"max\" or \"none\""),
+    ],
+    "coupling" => [
+        ConfigKey("global_coupling", Float64, 1.0; check = >=(0), rule = "≥ 0"),
+        ConfigKey("conduction_velocity", Float64, 10.0; check = >(0), rule = "> 0 (m/s; inf for no delays)"),
+        ConfigKey("to_excitatory", Float64, 1.0; check = >=(0), rule = "≥ 0"),
+        ConfigKey("to_inhibitory", Float64, 0.0; check = >=(0), rule = "≥ 0"),
+        ConfigKey("coupling_step_ms", Float64, 0.1; check = >(0), rule = "> 0"),
+    ],
+    "simulation" => [
+        ConfigKey("dt", Float64, 0.01; check = >(0), rule = "> 0"),
+        ConfigKey("buffer_ms", Float64, 2000.0; check = >=(0), rule = "≥ 0"),
+        ConfigKey("duration_ms", Float64, 240_000.0; check = >(0), rule = "> 0"),
+        ConfigKey("sampling_rate", Float64, 100.0; check = >(0), rule = "> 0"),
+        ConfigKey("seed", Int, 1),
+    ],
+    "analysis" => [
+        ConfigKey("band", Vector{Float64}, [13.0, 30.0];
+                  check = b -> length(b) == 2 && 0 < b[1] < b[2], rule = "[low, high] with 0 < low < high"),
+        ConfigKey("orthogonalisation", String, "pairwise"; check = in(ORTHOGONALISATION_METHODS),
+                  rule = join(repr.(ORTHOGONALISATION_METHODS), ", ")),
+        ConfigKey("envelope_window_s", Float64, 1.0; check = >=(0), rule = "≥ 0"),
+        ConfigKey("bursts", Bool, true),
+        ConfigKey("meg_fc", String, "meg_data/meg_functional_connectivity.jld2"),
+    ],
+    "heterogeneity" => [
+        # random spread: parameter names, and each one's standard deviation as
+        # a fraction of its GA range
+        ConfigKey("spread_parameters", Vector{String}, String[]; check = v -> all(in(string.(GA_PARAM_ORDER)), v),
+                  rule = "model parameter names ($(join(GA_PARAM_ORDER, ", ")))"),
+        ConfigKey("spread", Vector{Float64}, Float64[]; check = v -> all(>=(0), v), rule = "all ≥ 0"),
+        # regional map: file with one value per region, parameter names, and
+        # each one's scaling (p = p0 * (1 + scaling * map), map rescaled to [0, 1])
+        ConfigKey("map_file", String, ""),
+        ConfigKey("map_parameters", Vector{String}, String[]; check = v -> all(in(string.(GA_PARAM_ORDER)), v),
+                  rule = "model parameter names ($(join(GA_PARAM_ORDER, ", ")))"),
+        ConfigKey("map_scaling", Vector{Float64}, Float64[]),
+        ConfigKey("seed", Int, 1),
+    ],
+    "sweep" => [
+        ConfigKey("global_coupling", Vector{Float64}, [0.0, 0.5, 1.0, 2.0, 4.0, 8.0];
+                  check = v -> !isempty(v) && all(>=(0), v), rule = "non-empty, all ≥ 0"),
+        ConfigKey("conduction_velocity", Vector{Float64}, [2.0, 4.0, 6.0, 10.0, 20.0];
+                  check = v -> !isempty(v) && all(>(0), v), rule = "non-empty, all > 0"),
+        ConfigKey("duration_ms", Float64, 60_000.0; check = >(0), rule = "> 0"),
+        ConfigKey("bursts", Bool, false),
+    ],
+)
+
+"""
+    check_network_config(raw) -> Dict
+
+Check a parsed network.toml against `NETWORK_CONFIG_SCHEMA`, fill in
+defaults, and throw a `ConfigError` listing every problem.
+"""
+function check_network_config(raw::AbstractDict)
+    problems = String[]
+    for section in keys(raw)
+        haskey(NETWORK_CONFIG_SCHEMA, section) || push!(problems,
+            "unknown section [$section] (known: $(join(sort(collect(keys(NETWORK_CONFIG_SCHEMA))), ", ")))")
+    end
+    checked = Dict{String,Any}()
+    for (section, schema) in NETWORK_CONFIG_SCHEMA
+        given = get(raw, section, Dict{String,Any}())
+        known_names = [key.name for key in schema]
+        for name in keys(given)
+            name in known_names || push!(problems, "unknown key $section.$name (known: $(join(known_names, ", ")))")
+        end
+        values = Dict{String,Any}()
+        for key in schema
+            if !haskey(given, key.name)
+                key.default === REQUIRED ? push!(problems, "missing required key $section.$(key.name)") :
+                                           (values[key.name] = deepcopy(key.default))
+                continue
+            end
+            value = _convert(key.type, given[key.name])
+            if value === nothing
+                push!(problems, "$section.$(key.name) = $(repr(given[key.name])) should be $(key.type)")
+            elseif !key.check(value)
+                push!(problems, "$section.$(key.name) = $(repr(value)) must be $(key.rule)")
+            else
+                values[key.name] = value
+            end
+        end
+        checked[section] = values
+    end
+    if isempty(problems)
+        h = checked["heterogeneity"]
+        length(h["spread"]) == length(h["spread_parameters"]) ||
+            push!(problems, "heterogeneity: give one spread value per entry of spread_parameters")
+        length(h["map_scaling"]) == length(h["map_parameters"]) ||
+            push!(problems, "heterogeneity: give one map_scaling value per entry of map_parameters")
+        isempty(h["map_parameters"]) || !isempty(h["map_file"]) ||
+            push!(problems, "heterogeneity: map_parameters are set but map_file is empty")
+    end
+    isempty(problems) || throw(ConfigError(problems))
+    return checked
+end
+
+"""
+    load_network_config(path; args = String[]) -> Dict
+
+Read network.toml, apply `--section.key=value` overrides from `args` and
+check it.
+"""
+function load_network_config(path::AbstractString; args = String[])
+    raw = TOML.parsefile(path)
+    apply_overrides!(raw, args)
+    return check_network_config(raw)
+end
+
+"""The `NetworkSettings` described by a checked network config."""
+function network_settings_from_config(config::AbstractDict; duration_ms = config["simulation"]["duration_ms"],
+                                      global_coupling = config["coupling"]["global_coupling"],
+                                      conduction_velocity = config["coupling"]["conduction_velocity"])
+    coupling, simulation = config["coupling"], config["simulation"]
+    return NetworkSettings(;
+        global_coupling, conduction_velocity, duration_ms,
+        coupling_to_excitatory = coupling["to_excitatory"],
+        coupling_to_inhibitory = coupling["to_inhibitory"],
+        coupling_step_ms = coupling["coupling_step_ms"],
+        dt = simulation["dt"],
+        buffer_ms = simulation["buffer_ms"],
+        sampling_rate = simulation["sampling_rate"])
+end
+
+"""
+    load_phenotype_parameters(path) -> (params, description)
+
+Model parameters from a `phenotype<i>.json` file, or, for a `Gen<g>` folder,
+from its phenotype with the best (lowest) mean fitness.
+"""
+function load_phenotype_parameters(path::AbstractString)
+    if isdir(path)
+        json_files = String[]
+        for folder in readdir(path; join = true)
+            isdir(folder) && startswith(basename(folder), "Phenotype") || continue
+            number = basename(folder)[length("Phenotype") + 1:end]
+            file = joinpath(folder, "phenotype$(number).json")
+            isfile(file) && push!(json_files, file)
+        end
+        isempty(json_files) && error("no Phenotype*/phenotype*.json files in $path")
+        function mean_fitness(file)
+            history = Float64.(JSON3.read(read(file, String)).fitness_history)
+            return isempty(history) ? Inf : mean(history)
+        end
+        path = json_files[argmin(mean_fitness.(json_files))]
+    end
+    phenotype = JSON3.read(read(path, String))
+    params = MassModelParameters(; (name => Float64(phenotype.params[name]) for name in GA_PARAM_ORDER)...)
+    return params, path
+end
+
+"""The `HeterogeneitySettings` described by a checked network config."""
+function heterogeneity_settings_from_config(config::AbstractDict)
+    h = config["heterogeneity"]
+    return HeterogeneitySettings(;
+        spread_parameters = Symbol.(h["spread_parameters"]), spread = h["spread"],
+        map_file = h["map_file"], map_parameters = Symbol.(h["map_parameters"]),
+        map_scaling = h["map_scaling"], seed = h["seed"])
+end

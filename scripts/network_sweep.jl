@@ -1,0 +1,94 @@
+# Sweep the global coupling and the conduction velocity of the network.
+#
+#   julia --project=. -t auto scripts/network_sweep.jl [--section.key=value ...]
+#
+# For every combination of [sweep] global_coupling × conduction_velocity in
+# network.toml, simulates the network for [sweep] duration_ms (other settings
+# as in network.toml), computes its functional connectivity and records:
+# mean AEC, how well the model AEC matches the MEG AEC and the structure,
+# and, with [sweep] bursts = true, burst statistics and burst coincidence.
+# Grid points run in parallel on the Julia threads.
+#
+# Writes Network_data/sweep_<timestamp>/:
+#   sweep_results.csv          one row per grid point
+#   point_G<g>_v<v>.jld2       connectivity matrices of each point
+#   <measure>.png              a map of each measure over the grid
+#   network.toml               the settings used
+
+include(joinpath(@__DIR__, "..", "init_network.jl"))
+
+config = network_config
+sweep = config["sweep"]
+base_params, phenotype_file = load_phenotype_parameters(project_path(config["model"]["phenotype"]))
+connectome, weights = load_network_connectome(config)
+params = regional_parameters(base_params, number_of_regions(connectome), heterogeneity_settings_from_config(config))
+meg_fc = load_meg_connectivity(project_path(config["analysis"]["meg_fc"]))
+options = analysis_options(config; bursts = sweep["bursts"])
+
+couplings, velocities = sweep["global_coupling"], sweep["conduction_velocity"]
+grid = [(g, v) for g in couplings for v in velocities]
+
+sweep_dir = joinpath(network_data_dir, "sweep_" * Dates.format(now(), "yyyymmdd-HHMMSS"))
+mkpath(sweep_dir)
+open(io -> TOML.print(io, config; sorted = true), joinpath(sweep_dir, "network.toml"), "w")
+println("Sweep of $(length(grid)) points ($(length(couplings)) couplings × $(length(velocities)) velocities), ",
+        "$(sweep["duration_ms"] / 1000) s each, parameters from $phenotype_file")
+
+finite_mean(v) = (ok = filter(isfinite, v); isempty(ok) ? NaN : mean(ok))
+
+"""Simulate and analyse one grid point; returns a row of results."""
+function run_grid_point(global_coupling, conduction_velocity)
+    settings = network_settings_from_config(config; duration_ms = sweep["duration_ms"],
+                                            global_coupling, conduction_velocity)
+    output = simulate_network(params, connectome, settings; weights, seed = config["simulation"]["seed"])
+    row = Dict{String,Any}("global_coupling" => global_coupling, "conduction_velocity" => conduction_velocity,
+                           "blew_up" => !all(isfinite, output))
+    row["blew_up"] && return row
+    result = analyse_recording(output, settings.sampling_rate; options...)
+    JLD2.jldsave(joinpath(sweep_dir, "point_G$(global_coupling)_v$(conduction_velocity).jld2");
+                 fc = Dict(string(k) => v for (k, v) in pairs(result.fc)), global_coupling, conduction_velocity)
+    row["mean_aec"] = mean(upper_triangle(result.fc.aec))
+    merge!(row, compare_with_meg(result.fc, meg_fc, weights))
+    if result.burst_stats !== nothing
+        row["mean_burst_duration_ms"] = finite_mean(result.burst_stats.duration)
+        row["mean_burst_rate_per_s"] = finite_mean(result.burst_stats.num_bursts)
+        row["mean_burst_amplitude"] = finite_mean(result.burst_stats.power)
+        row["mean_burst_coincidence_ratio"] = finite_mean(upper_triangle(result.fc.burst_coincidence_ratio))
+    end
+    return row
+end
+
+rows = Vector{Dict{String,Any}}(undef, length(grid))
+progress = Progress(length(grid); desc = "Sweep ")
+# one grid point per thread (the threaded steps inside a point share the same threads)
+Threads.@threads for k in eachindex(grid)
+    rows[k] = run_grid_point(grid[k]...)
+    next!(progress)
+end
+
+columns = ["global_coupling", "conduction_velocity", "blew_up"]
+measure_names = sort(unique(name for row in rows for name in keys(row) if !(name in columns)))
+open(joinpath(sweep_dir, "sweep_results.csv"), "w") do io
+    println(io, join([columns; measure_names], ","))
+    for row in rows
+        println(io, join((get(row, name, NaN) for name in [columns; measure_names]), ","))
+    end
+end
+
+# a map of every measure that changes over the grid (the MEG-vs-structure
+# similarity does not)
+for name in filter(!startswith("meg_vs_"), measure_names)
+    values = [get(rows[findfirst(r -> r["global_coupling"] == g && r["conduction_velocity"] == v, rows)], name, NaN)
+              for g in couplings, v in velocities]
+    plot_sweep(joinpath(sweep_dir, "$name.png"), couplings, velocities, Float64.(values); label = name)
+end
+
+if any(startswith("model_vs_meg_aec"), measure_names)
+    scored = filter(r -> isfinite(get(r, "model_vs_meg_aec", NaN)), rows)
+    if !isempty(scored)
+        best = scored[argmax([r["model_vs_meg_aec"] for r in scored])]
+        println("Best match to the MEG AEC: global coupling $(best["global_coupling"]), ",
+                "velocity $(best["conduction_velocity"]) m/s (r = $(round(best["model_vs_meg_aec"]; digits = 3)))")
+    end
+end
+println("Saved to $sweep_dir")

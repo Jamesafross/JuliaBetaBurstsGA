@@ -1,0 +1,55 @@
+# Settings for the 78-region network (network.jl, scripts/network_sweep.jl,
+# scripts/meg_functional_connectivity.jl). Checked when loaded; any key can be
+# overridden on the command line, e.g. --coupling.global_coupling=2.5
+# The HMM burst settings come from [hmm] in config.toml, as in the GA.
+
+[model]
+# a phenotype<i>.json file, or a GA_data/Gen<g> folder to use its best
+# phenotype by mean fitness
+phenotype = "GA_data/Gen1"
+
+[connectome]
+dir = "data/connectome"           # made by scripts/download_connectome.jl
+region_order = "nottingham"       # "nottingham" (all left, then all right) or "aal" (L/R alternating)
+weight_transform = "log"          # "log" (log(1 + streamlines)) or "none"
+weight_normalisation = "mean_input"   # "mean_input" (average total input = 1), "max" or "none"
+
+[coupling]
+global_coupling = 1.0      # gain of the long-range input, same scale as κSEE
+conduction_velocity = 10.0 # m/s; delays = tract length / velocity (inf = no delays)
+to_excitatory = 1.0        # share of the long-range input onto E (pEE)
+to_inhibitory = 0.0        # share onto I (pIE); > 0 adds feed-forward inhibition
+coupling_step_ms = 0.1     # how often the long-range input is updated
+
+[simulation]
+dt = 0.01                  # ms, as in the GA
+buffer_ms = 2000           # discarded at the start
+duration_ms = 240000       # like the MEG recordings (240-290 s)
+sampling_rate = 100        # Hz of the saved output
+seed = 1
+
+[heterogeneity]
+# Off by default: every region uses the same parameters.
+# Random spread: standard deviation of each parameter as a fraction of its
+# GA range, e.g. spread_parameters = ["η_0E", "κSEE"]; spread = [0.05, 0.05]
+spread_parameters = []
+spread = []
+# Regional map: one value per line, one line per region (in region_order);
+# p = p0 * (1 + scaling * map), with the map rescaled to [0, 1]
+map_file = ""
+map_parameters = []
+map_scaling = []
+seed = 1
+
+[analysis]
+band = [13, 30]                 # Hz, for the envelope correlation
+orthogonalisation = "pairwise"  # "pairwise", "symmetric" or "none" (leakage correction, as for MEG)
+envelope_window_s = 1.0         # envelopes averaged in windows of this length before correlating
+bursts = true                   # run the HMM per region: burst statistics and burst coincidence
+meg_fc = "meg_data/meg_functional_connectivity.jld2"   # made by scripts/meg_functional_connectivity.jl
+
+[sweep]
+global_coupling = [0.0, 0.5, 1.0, 2.0, 4.0, 8.0]
+conduction_velocity = [2.0, 4.0, 6.0, 10.0, 20.0]
+duration_ms = 60000             # shorter runs per grid point
+bursts = false                  # the HMM per region per point is slow; turn on for a final, finer sweep

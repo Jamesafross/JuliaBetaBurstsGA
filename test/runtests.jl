@@ -635,3 +635,5 @@ end
 end
 
 end
+
+include(joinpath(@__DIR__, "test_network.jl"))
