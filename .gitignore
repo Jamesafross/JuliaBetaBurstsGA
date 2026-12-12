@@ -33,3 +33,7 @@ CMAES_from_ga/
 
 # drive-plane analysis output (dynamics/analyse_drive_plane.jl)
 dynamics_output/
+data/
+GA_data/
+MEG_data/
+meg_data/
