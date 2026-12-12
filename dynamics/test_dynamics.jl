@@ -77,7 +77,19 @@ random_params = [random_phenotype().params for _ in 1:15]
         spread = drive_noise_std(example)
         @test isapprox(std(trial.drive_E), spread.E; rtol = 0.15)
         @test isapprox(std(trial.drive_I), spread.I; rtol = 0.15)
-        @test size(trial.states) == (12, 6000)
+        @test size(trial.states) == (12, 30000)   # 500 Hz by default
+        slow = downsample_trial(trial, 100)
+        @test size(slow.states) == (12, 6000)
+        @test slow.output[1] ≈ mean(trial.output[1:5])
+        @test slow.times[1] ≈ trial.times[5]
+        @test_throws ArgumentError downsample_trial(trial, 300)
+    end
+
+    @testset "HMM bursts line up with the downsampled trial" begin
+        trials = [simulate_noisy_trial(example; duration = 20_000, rng = Xoshiro(k)) for k in 1:2]
+        bursts = bursts_of_trials(trials; seed = 1)
+        @test bursts.fs == 100
+        @test size(bursts.burst_mask, 2) == length(downsample_trial(trials[1], bursts.fs).times)
     end
 
     @testset "small helpers" begin
