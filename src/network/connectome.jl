@@ -81,6 +81,7 @@ struct Connectome
     tract_lengths_mm::Matrix{Float64}
 end
 
+"""Number of regions in the connectome."""
 number_of_regions(connectome::Connectome) = length(connectome.labels)
 
 """

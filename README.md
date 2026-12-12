@@ -5,10 +5,14 @@ beta-burst statistics of MEG data. The model and the MEG data both get their
 burst statistics from the same time-delay embedded HMM pipeline in
 [HMMMAR.jl](https://github.com/jamesafross/julia_hmmmar). No MATLAB is needed.
 
+**Documentation:** https://jamesafross.github.io/JuliaBetaBurstsGA/dev/
+(how to run everything, and every function). To build it locally:
+`julia --project=docs -e 'using Pkg; Pkg.instantiate()'`, then
+`julia --project=docs docs/make.jl` and open `docs/build/index.html`.
+
 ## Setup
 
-Julia 1.11 or later. HMMMAR is a private repository, so git on this machine
-needs access to it.
+Julia 1.11 or later. HMMMAR.jl is installed from GitHub automatically.
 
     julia --project=. -e 'using Pkg; Pkg.resolve(); Pkg.instantiate()'
 

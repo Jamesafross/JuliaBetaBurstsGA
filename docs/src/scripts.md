@@ -1,0 +1,46 @@
+# Scripts
+
+Run them from the repository root. Each one's settings come from
+`config.toml` (or `network.toml` for the network scripts), and they accept
+the same `--section.key=value` overrides.
+
+## Entry points
+
+| command | what it does |
+|---|---|
+| `julia --project=. -t auto main.jl` | run the GA from a random population |
+| `julia --project=. -t auto restart.jl GEN` | restart from `GA_data/Gen<GEN-1>` |
+| `julia --project=. -t auto sweep.jl` | parameter sweep with no selection (resumable) |
+| `julia --project=. -t auto network.jl` | one run of the 78-region network |
+
+## MEG data
+
+| command | what it does |
+|---|---|
+| `scripts/make_meg_reference.jl [DATA_DIR]` | recompute the MEG burst statistics (`meg_data/real_data_*.txt`) with the same HMM pipeline as the model. Reads every `.mat`/`.jld2` file in `DATA_DIR` (default `meg_data/raw_data`). Sampling rate and variable name come from `[meg]` in config.toml. |
+| `scripts/convert_meg_to_jld2.jl` | convert the MEG `.mat` files in `meg_data/raw_data` to `.jld2`, which loads faster |
+| `scripts/meg_functional_connectivity.jl DATA_DIR` | MEG functional connectivity (beta AEC and burst coincidence), averaged over files, for comparison with the network |
+
+## Looking at a run
+
+| command | what it does |
+|---|---|
+| `scripts/generation_report.jl GEN [N_TOP]` | print a generation's report again and redraw its violin plot |
+| `scripts/fitness_of_phenotype.jl GEN PHENOTYPE` | print the fitness of one evaluated phenotype |
+| `python scripts/plot_violins.py GEN` | violin plots by hand (numpy, matplotlib); see `--help` |
+| `python scripts/param_associations.py Sweep_data` | how each parameter affects the burst statistics (numpy, pandas, scipy, matplotlib, scikit-learn) |
+
+## Network
+
+| command | what it does |
+|---|---|
+| `scripts/download_connectome.jl` | download the structural connectome once, into `data/connectome/` |
+| `scripts/network_sweep.jl` | sweep global coupling × conduction velocity |
+
+## Other
+
+| command | what it does |
+|---|---|
+| `scripts/threshold_test_data.jl` | compare threshold-based burst statistics with the HMM ones on a few random phenotypes |
+
+All Julia scripts are run as `julia --project=. -t auto scripts/<name>.jl`.
