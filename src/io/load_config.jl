@@ -69,6 +69,20 @@ const CONFIG_SCHEMA = Dict{String,Vector{ConfigKey}}(
         ConfigKey("n_top", Int, 5; check = >=(1), rule = "≥ 1"),
         ConfigKey("plots", Bool, true),
     ],
+    # parameter sweep (sweep.jl): no selection, for parameter/statistic associations
+    "sweep" => [
+        ConfigKey("n_samples", Int, 2000; check = >=(2), rule = "≥ 2"),
+        ConfigKey("num_trials", Int, 10; check = >=(0), rule = "≥ 0 (0: ga.num_trials)"),
+        ConfigKey("trial_duration_ms", Float64, 60_000.0; check = >=(0), rule = "≥ 0 (0: solver.trial_duration_ms)"),
+        ConfigKey("design", String, "lhs"; check = in(("lhs", "random")), rule = "\"lhs\" or \"random\""),
+        ConfigKey("seed", Int, 1),
+        ConfigKey("common_noise", Bool, true),
+        ConfigKey("concurrent", Int, 0; check = >=(0), rule = "≥ 0 (0: automatic)"),
+        ConfigKey("out_dir", String, "Sweep_data"; check = !isempty, rule = "non-empty"),
+        ConfigKey("center", String, ""),
+        ConfigKey("width", Float64, 1.0; check = x -> 0 < x <= 1, rule = "in (0, 1]"),
+        ConfigKey("vary", Vector{String}, String[]),
+    ],
 )
 
 struct ConfigError <: Exception
@@ -150,6 +164,13 @@ function cross_checks(c)
         push!(errs, "hmm.band upper edge must be below new_fs / 2 = $(h["new_fs"] / 2) Hz")
     s["trial_duration_ms"] / 1000 >= 2 * h["trial_length"] || push!(errs,
         "solver.trial_duration_ms is shorter than two HMM dummy trials (hmm.trial_length = $(h["trial_length"]) s)")
+    sw = c["sweep"]
+    sdur = sw["trial_duration_ms"] > 0 ? sw["trial_duration_ms"] : s["trial_duration_ms"]
+    sdur / 1000 >= 2 * h["trial_length"] || push!(errs,
+        "sweep.trial_duration_ms is shorter than two HMM dummy trials (hmm.trial_length = $(h["trial_length"]) s)")
+    for v in sw["vary"]
+        v in string.(GA_PARAM_ORDER) || push!(errs, "sweep.vary: unknown parameter \"$v\"")
+    end
     w = f["weights"]
     isempty(w) && (f["weights"] = ones(length(f["stats"])))
     length(f["weights"]) == length(f["stats"]) ||

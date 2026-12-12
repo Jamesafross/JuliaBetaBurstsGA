@@ -28,4 +28,5 @@ const fitness_options = fitness_options_from_config(cfg)
 const ga_settings = ga_settings_from_config(cfg; project_root)
 const sampling_rate = ga_settings.sampling_rate
 
-logger_init(project_root)
+# Scripts can set LOG_NAME before including this file (sweep.jl uses its own log)
+logger_init(project_root; filename = @isdefined(LOG_NAME) ? LOG_NAME : "ga_log.txt")

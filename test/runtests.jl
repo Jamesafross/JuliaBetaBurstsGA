@@ -221,6 +221,33 @@ end
     @test isfile(joinpath(d, "config_latest.toml"))
 end
 
+@testset "sweep design" begin
+    X = sweep_design(50, 25; seed = 3)
+    @test size(X) == (50, 25) && all(0 .<= X .< 1)
+    # Latin hypercube: one point per bin in every column
+    @test all(j -> sort(floor.(Int, X[:, j] .* 50)) == 0:49, 1:25)
+    @test X == sweep_design(50, 25; seed = 3) != sweep_design(50, 25; seed = 4)
+    @test all(0 .<= sweep_design(20, 3; design = "random") .< 1)
+    @test_throws ArgumentError sweep_design(5, 3; design = "sobol")
+    # a box around a centre, kept inside the bounds; fixed parameters stay at the centre
+    c = [0.5, 0.95, 0.3]
+    Y = sweep_design(40, 3; center = c, width = 0.2, vary = [true, true, false])
+    @test all(0.4 .<= Y[:, 1] .<= 0.6) && all(0.8 .<= Y[:, 2] .<= 1.0) && all(Y[:, 3] .== 0.3)
+
+    cfg = load_config(joinpath(@__DIR__, "..", "config.toml"); args = ["--sweep.num_trials=3",
+          "--sweep.trial_duration_ms=10000", "--sweep.n_samples=4", "--sweep.out_dir=/tmp/x"])
+    s = sweep_settings_from_config(cfg; project_root = "/p")
+    @test s.solver_parameters.num_trials == 3 && s.n_samples == 4 && s.out_dir == "/tmp/x"
+    @test length(s.solver_parameters.time_range) == 10_000 * cfg["solver"]["sampling_rate"] / 1000
+    @test sweep_seed(s, 1) == sweep_seed(s, 2)
+    @test sweep_seed(merge(s, (common_noise = false,)), 1) != sweep_seed(merge(s, (common_noise = false,)), 2)
+    raw = TOML.parsefile(joinpath(@__DIR__, "..", "config.toml"))
+    raw["sweep"]["vary"] = ["κSEE", "nope"]
+    @test_throws ConfigError check_config(raw)
+    c2 = load_config(joinpath(@__DIR__, "..", "config.toml"); args = ["--sweep.vary=[\"κSEE\"]"])
+    @test_throws ArgumentError sweep_settings_from_config(c2; project_root = "/p")  # needs a centre
+end
+
 @testset "next generation" begin
     s = (pop_size = 20, n_elites_min = 3, n_elites_mean = 2, n_selected = 6,
          n_children = 10, n_elite_offspring = 4)
@@ -443,6 +470,28 @@ if get(ENV, "GA_TEST_FAST", "0") != "1"
     @test isfile(joinpath(root, "GA_data", "Gen1", "gen_info.json"))
     @test isfile(joinpath(root, "gen_info.json"))
     @test filesize(joinpath(root, "GA_data", "Gen1", "violins.png")) > 10_000
+
+    # parameter sweep: same pipeline, no selection, resumable
+    sw = (n_samples = 3, design = "lhs", seed = 1, common_noise = true, concurrent = 2,
+          center = nothing, width = 1.0, vary = trues(25), out_dir = joinpath(root, "Sweep"),
+          solver_parameters = sp, sampling_rate = 100, meg_data_dir = meg)
+    out = IOBuffer()
+    csv = run_sweep!(sw; io = out)
+    printed = String(take!(out)); print(printed)
+    @test length(readlines(csv)) == 4
+    for i in 1:3
+        j = JSON3.read(read(joinpath(root, "Sweep", "Phenotype$i", "phenotype$i.json"), String))
+        @test j.sweep_index == i && j.status in ("ok", "blew_up", "no_bursts", "hmm_failed")
+        j.status == "ok" && @test isfile(joinpath(root, "Sweep", "Phenotype$i", "pop_current_burst_duration.txt"))
+    end
+    X = readdlm(joinpath(root, "Sweep", "design.csv"), ','; skipstart = 2)
+    @test size(X) == (3, 25)
+    # rerun: nothing left to do; a larger sweep in the same folder is refused
+    rm(joinpath(root, "Sweep", "Phenotype2", "phenotype2.json"))
+    run_sweep!(sw; io = out)
+    @test occursin("2 done, 1 to go", String(take!(out)))
+    @test length(readlines(csv)) == 5
+    @test_throws ArgumentError run_sweep!(merge(sw, (n_samples = 5,)); io = out)
 end
 end
 
