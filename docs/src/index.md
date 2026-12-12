@@ -35,6 +35,9 @@ Other tools are described in [Scripts](@ref).
 - [Parameter sweep and analysis](@ref): how each parameter affects the burst
   statistics.
 - [78-region network](@ref): the network model and its functional connectivity.
+- [Drive plane: bifurcations and noise](@ref): where a fitted phenotype
+  sits relative to Hopf and fold bifurcations in its two drives, and how
+  the noise moves it.
 - [How HMMMAR.jl is used](@ref)
 - The API reference pages document every function, grouped by folder of
   `src/`.

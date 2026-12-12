@@ -1,0 +1,55 @@
+Phenotype: dynamics/example_phenotype.json
+Fitted drives: η_0E = 1.518, η_0I = 2.709
+Noise on the drives (SD of the OU input, σ √(τx/2)): E 0.356, I 0.357
+
+1. Steady states with the noise off (homotopy; checked by grid scan and multi-start Newton)
+   stable focus     rE = 0.0002345, rI = 0.02643;  oscillatory mode: damping 0.036 /s, 27.5 Hz
+   Attractors found by simulation: steady state, cycle (27.0 Hz), steady state, steady state, steady state, steady state
+
+2. One drive at a time (the other fixed)
+   hopf at η_0E = 1.5945  (0.215 noise SDs from the fit)
+   hopf at η_0E = 3.4527  (5.43 noise SDs from the fit)
+   hopf at η_0I = -0.064302  (-7.76 noise SDs from the fit)
+   hopf at η_0I = 0.53737  (-6.08 noise SDs from the fit)
+   hopf at η_0I = 2.72  (0.0316 noise SDs from the fit)
+
+3. Drive-plane maps (41 × 41)
+   Hopf/fold curves followed by continuation: 6
+   local map: 1 stable state: 47.2%, oscillation: 51.2%, stable state
++ oscillation: 1.6%
+   wide map: 1 stable state: 40.7%, oscillation: 56.8%, stable state
++ oscillation: 2.3%, blow-up: 0.2%
+   local map: an independent (rE, rI) scan agrees with the homotopy steady states at 1681 of 1681 points
+   wide map: an independent (rE, rI) scan agrees with the homotopy steady states at 1681 of 1681 points
+   Nearest Hopf: η_0E = 1.518, η_0I = 2.72, 0.0321 noise SDs from the fitted drives
+
+4. Noisy trials (4 × 60.0 s) and HMM bursts
+   Mean burst duration 234.7 ms, 1.36 bursts/s, 31.7% of time in bursts
+   Effective drive past the Hopf (oscillating side) 41.9% of the time; P(burst | past Hopf) = 0.14, P(burst | not past) = 0.45
+   Drive to E over the 100 ms before each sample: 0.027 noise SDs higher in bursts than outside
+   Drive to I over the 100 ms before each sample: -0.58 noise SDs higher in bursts than outside
+   Distance from the steady state (scaled): in bursts 3.3, outside 2.57 (medians, trial 1)
+
+5. Burst statistics with the mean drive moved across the Hopf, and the noise scaled
+   Direction (noise SDs): η_0E 0.14, η_0I 0.99
+   σ×0.5, offset -3.0 SD: damping 5.05 /s, duration 199.9 ms, 0.71 /s, power 1.01, in bursts 14.0%
+   σ×0.5, offset -2.0 SD: damping 2.94 /s, duration 215.5 ms, 0.9 /s, power 0.948, in bursts 19.4%
+   σ×0.5, offset -1.0 SD: damping 1.32 /s, duration 242.6 ms, 0.97 /s, power 0.842, in bursts 23.5%
+   σ×0.5, offset 0.0 SD: damping 0.036 /s, duration 209.8 ms, 1.58 /s, power 0.602, in bursts 31.6%
+   σ×0.5, offset 1.0 SD: damping -1.02 /s, duration 196.9 ms, 1.46 /s, power 0.457, in bursts 28.8%
+   σ×0.5, offset 2.0 SD: damping -1.89 /s, duration 180.8 ms, 1.34 /s, power 0.348, in bursts 24.3%
+   σ×0.5, offset 3.0 SD: damping -2.64 /s, duration 285.7 ms, 1.52 /s, power 0.258, in bursts 43.0%
+   σ×1.0, offset -3.0 SD: damping 5.05 /s, duration 244.1 ms, 1.15 /s, power 0.914, in bursts 28.3%
+   σ×1.0, offset -2.0 SD: damping 2.94 /s, duration 225.3 ms, 1.02 /s, power 0.886, in bursts 22.6%
+   σ×1.0, offset -1.0 SD: damping 1.32 /s, duration 256.3 ms, 1.13 /s, power 0.806, in bursts 28.6%
+   σ×1.0, offset 0.0 SD: damping 0.036 /s, duration 234.7 ms, 1.36 /s, power 0.678, in bursts 31.7%
+   σ×1.0, offset 1.0 SD: damping -1.02 /s, duration 162.3 ms, 1.73 /s, power 0.505, in bursts 27.0%
+   σ×1.0, offset 2.0 SD: damping -1.89 /s, duration 188.3 ms, 1.49 /s, power 0.403, in bursts 27.9%
+   σ×1.0, offset 3.0 SD: damping -2.64 /s, duration 152.0 ms, 1.53 /s, power 0.292, in bursts 22.9%
+   σ×2.0, offset -3.0 SD: damping 5.05 /s, duration 138.9 ms, 1.44 /s, power 0.873, in bursts 20.1%
+   σ×2.0, offset -2.0 SD: damping 2.94 /s, duration 208.4 ms, 0.85 /s, power 0.939, in bursts 16.9%
+   σ×2.0, offset -1.0 SD: damping 1.32 /s, duration 222.9 ms, 0.82 /s, power 0.86, in bursts 18.2%
+   σ×2.0, offset 0.0 SD: damping 0.036 /s, duration 178.4 ms, 0.98 /s, power 0.768, in bursts 17.5%
+   σ×2.0, offset 1.0 SD: damping -1.02 /s, duration 183.8 ms, 1.08 /s, power 0.689, in bursts 19.4%
+   σ×2.0, offset 2.0 SD: damping -1.89 /s, duration 162.2 ms, 1.44 /s, power 0.508, in bursts 23.3%
+   σ×2.0, offset 3.0 SD: damping -2.64 /s, duration 132.0 ms, 1.86 /s, power 0.408, in bursts 24.4%

@@ -34,6 +34,7 @@ makedocs(
         "Tracking a run and plotting"   => "tracking.md",
         "Parameter sweep and analysis"  => "sweep.md",
         "78-region network"             => "network.md",
+        "Drive plane: bifurcations and noise" => "dynamics.md",
         "How HMMMAR.jl is used"         => "hmmmar.md",
         "Scripts"                       => "scripts.md",
         "API reference" => [

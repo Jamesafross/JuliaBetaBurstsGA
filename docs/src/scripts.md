@@ -33,6 +33,13 @@ the same `--section.key=value` overrides.
 | `python scripts/plot_violins.py GEN` | violin plots by hand (numpy, matplotlib); see `--help` |
 | `python scripts/param_associations.py Sweep_data` | how each parameter affects the burst statistics (numpy, pandas, scipy, matplotlib, scikit-learn) |
 
+## Dynamics of a fitted phenotype
+
+| command | what it does |
+|---|---|
+| `julia --project=dynamics -t auto dynamics/analyse_drive_plane.jl FILE.json` | steady states, eigenvalues, Hopf/fold curves and attractors over the (η_0E, η_0I) drive plane, with the noise and HMM bursts on top; see [Drive plane: bifurcations and noise](@ref) |
+| `julia --project=dynamics dynamics/test_dynamics.jl` | tests for that analysis |
+
 ## Network
 
 | command | what it does |
