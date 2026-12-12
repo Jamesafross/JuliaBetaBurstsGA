@@ -12,4 +12,8 @@ log_info("Config saved to " * save_config_used(cfg, ga_data_dir))
 
 population = make_population_from_data(joinpath(ga_data_dir, "Gen$(restart_gen - 1)"),
                                        ga_settings.pop_size)
+# Generations saved before duplicates were prevented can hold the same
+# phenotype twice: swap the extra copies for random phenotypes.
+n_replaced = replace_duplicates_with_random!(population, restart_gen - 1)
+n_replaced > 0 && log_info("Replaced $n_replaced duplicate phenotypes with random ones")
 final_population = run_ga!(population, restart_gen:ga_settings.num_generations, ga_settings)

@@ -16,9 +16,19 @@ Build the population for generation `gen + 1` from the evaluated
    mean-elites (when there are at least two), the rest from
    `n_selected` tournament-selected parents with the adaptive mutation;
 3. random phenotypes to fill up to `pop_size`.
+
+No phenotype appears twice. Duplicates in `population` are dropped before
+the elites are chosen (the copy with the longest fitness history is kept),
+so their slots go to the next best; children and random phenotypes that
+repeat a phenotype already in the next generation are replaced
+(see `duplicates.jl`).
 """
 function next_generation(population::Vector{Phenotype}, gen::Integer, settings;
                          mutation_rate::Real, mutation_strength::Real)
+    n_duplicates = length(duplicate_indices(population))
+    n_duplicates > 0 && log_info("Dropped $n_duplicates duplicate phenotypes before selection")
+    population = remove_duplicates(population)
+
     elites_mean, remainder = select_elites_mean(population, settings.n_elites_mean)
     elites_min = select_elites_best(remainder, settings.n_elites_min)
     elites = vcat(elites_mean, elites_min)
@@ -29,16 +39,18 @@ function next_generation(population::Vector{Phenotype}, gen::Integer, settings;
     parents = tournament_select(population, settings.n_selected)
     children = Phenotype[]
     if length(elites_mean) > 1
-        append!(children, make_children(elites_mean, gen, settings.n_elite_offspring))
+        append!(children, make_children(elites_mean, gen, settings.n_elite_offspring;
+                                        existing = elites))
     end
     append!(children, make_children(parents, gen, settings.n_children - length(children);
                                     pc = 0.9,
                                     mutation_rate = Float64(mutation_rate),
-                                    mutation_strength = Float64(mutation_strength)))
+                                    mutation_strength = Float64(mutation_strength),
+                                    existing = vcat(elites, children)))
 
     next_population = vcat(elites, children)
     n_random = settings.pop_size - length(next_population)
-    append!(next_population, init_population(n_random; init_gen = gen))
+    append!(next_population, unique_random_phenotypes(n_random, next_population; birth_gen = gen))
     log_info("Next population: $(length(elites)) elites, $(length(children)) children, $n_random random")
 
     @assert length(next_population) == settings.pop_size "population needs to be of size $(settings.pop_size)"

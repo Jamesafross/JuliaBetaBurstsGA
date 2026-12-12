@@ -3,27 +3,46 @@
 
 """
     make_children(parents, gen, n_children; pc = 0.9, mutation_rate = 0.1,
-                  mutation_strength = 0.1) -> Vector{Phenotype}
+                  mutation_strength = 0.1, existing = Phenotype[]) -> Vector{Phenotype}
 
 Breed `n_children` children born in generation `gen`. Each time, two
 different parents are picked at random, crossed over (with probability
 `pc`) into two children, and both children are mutated.
+
+Every child is new: a child with the same genes as a parent, as a
+phenotype in `existing` (e.g. the elites already in the next generation),
+or as an earlier child is thrown away and another one is bred (see
+`is_duplicate`). Gives up with an error after `max_attempts` children in
+a row have been thrown away.
 """
 function make_children(parents::Vector{Phenotype}, gen::Int, n_children::Int;
                        pc::Float64 = 0.9,
                        mutation_rate::Float64 = 0.1,
-                       mutation_strength::Float64 = 0.1)::Vector{Phenotype}
+                       mutation_strength::Float64 = 0.1,
+                       existing = Phenotype[],
+                       max_attempts::Int = 10_000)::Vector{Phenotype}
     @assert length(parents) ≥ 2 "Need at least two parents for crossover"
     children = Phenotype[]
     sizehint!(children, n_children)
+    failed_attempts = 0
     while length(children) < n_children
         i = rand(1:length(parents))
         j = rand(1:length(parents))
         i == j && continue
-        child1, child2 = crossover(parents[i], parents[j], gen; pc)
-        push!(children, mutate(child1, gen; mutation_rate, mutation_strength))
-        length(children) ≥ n_children && break
-        push!(children, mutate(child2, gen; mutation_rate, mutation_strength))
+        for child in crossover(parents[i], parents[j], gen; pc)
+            length(children) ≥ n_children && break
+            child = mutate(child, gen; mutation_rate, mutation_strength)
+            if is_duplicate(child, parents) || is_duplicate(child, existing) ||
+               is_duplicate(child, children)
+                failed_attempts += 1
+                failed_attempts ≥ max_attempts && error(
+                    "make_children: $max_attempts children in a row were duplicates; " *
+                    "are all the parents the same, with no mutation?")
+            else
+                push!(children, child)
+                failed_attempts = 0
+            end
+        end
     end
     return children
 end
