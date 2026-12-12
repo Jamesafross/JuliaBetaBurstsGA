@@ -117,8 +117,13 @@ end
 Base.showerror(io::IO, e::ConfigError) =
     print(io, "invalid config:\n", join(("  - " * m for m in e.msgs), "\n"))
 
-# Convert a value read from TOML to the schema's type, or return `nothing`
-# if it can't be (e.g. 2.5 for an Int).
+"""
+    _convert(T, x)
+
+Convert a value read from TOML to the schema's type `T`, or return
+`nothing` if it can't be (e.g. 2.5 for an `Int`).
+"""
+function _convert end
 _convert(::Type{Float64}, x::Real) = Float64(x)
 _convert(::Type{Int}, x::Integer) = Int(x)
 _convert(::Type{Int}, x::AbstractFloat) = isinteger(x) ? Int(x) : nothing

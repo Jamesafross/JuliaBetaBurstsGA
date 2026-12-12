@@ -20,3 +20,4 @@ network_log.txt
 network_log.txt.old
 data/connectome/*.csv
 data/connectome/labels.txt
+docs/build/

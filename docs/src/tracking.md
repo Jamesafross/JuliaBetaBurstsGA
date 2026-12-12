@@ -1,0 +1,25 @@
+# Tracking a run and plotting
+
+- While a generation runs, one line per phenotype is printed (and logged to
+  `ga_log.txt`): its fitness split into terms, its mean over earlier
+  evaluations if it is a survivor, the best so far, time taken and an ETA.
+- When a generation ends, a report is printed and saved as
+  `GA_data/Gen<g>/summary.txt`: the fitness spread, the top `n_top`
+  phenotypes by mean fitness with their fitness terms, their median burst
+  statistics next to the MEG medians, and the best phenotype's parameters.
+  `scripts/generation_report.jl GEN [N]` prints it again for any generation.
+- `GA_data/Gen<g>/violins.png`: violin plots of burst duration, amplitude,
+  rate and time between bursts for the top `n_top` phenotypes (their
+  simulated trials) next to the MEG regions, with the MEG median dashed.
+  Turn off with `[output] plots = false`.
+- For nicer plots by hand, `scripts/plot_violins.py` (needs numpy and
+  matplotlib) reads the same files:
+  `python scripts/plot_violins.py 12` (top 5 of Gen12),
+  `--top 8 --rank mean`, `--phenotypes 3 17 41`, `--style new` (light violins + points), `--no-tails`, `--gens 1 5 10 20` (best
+  phenotype per generation), `--out fig.pdf`. See `--help`.
+- `GA_data/progress.csv` gets one row per generation (best and median
+  fitness, failures, stagnation, mutation, minutes) for plotting.
+
+Each generation writes `GA_data/Gen<g>/Phenotype<i>/` with
+`pop_current_burst_{duration,power,num_bursts,interval}.txt` (one value per
+simulated trial) and `phenotype<i>.json`.
