@@ -19,6 +19,48 @@ module JuliaBetaBurstsGA
     include(joinpath(@__DIR__, "..", "src", "load_code.jl"))
 end
 
+# The API reference has one page per folder of src/. The pages are written
+# here from the folder listing on every build, so a new source file appears
+# in the docs without anyone having to add it by hand.
+const API_FOLDERS = [
+    # folder     page title                    what is in it
+    ("model",   "The neural mass model",      "The single-region neural mass model, its parameters and the Euler-Maruyama solver."),
+    ("ga",      "Genetic algorithm",          "The GA loop, the multi-objective (NSGA-II) selection, the CMA-ES optimiser, evaluation of a generation, fitness, selection, duplicate checks, diversity, mutation, crossover, the genotype coding and the parameter sweep."),
+    ("bursts",  "Burst statistics",           "Burst statistics from the HMM (through HMMMAR.jl), the MEG reference and the older threshold method."),
+    ("io",      "Config, logging and output", "Reading and checking config.toml, the log, saving and loading phenotypes, generation reports and plots."),
+    ("network", "Network",                    "The 78-region network: connectome, network model, fitting the network to the MEG, regional heterogeneity, functional connectivity, analysis, settings and plots."),
+]
+
+"""Write docs/src/api/<folder>.md: a title, a short intro, the list of files
+and an `@autodocs` block for every `.jl` file in `src/<folder>/`."""
+function write_api_page(folder, title, intro)
+    src_dir = joinpath(@__DIR__, "..", "src", folder)
+    files = sort(filter(f -> endswith(f, ".jl"), readdir(src_dir)))
+    file_list  = join(("- `src/$folder/$f`" for f in files), "\n")
+    page_names = join(("    \"$folder/$f\"," for f in files), "\n")
+    page = """
+    # $title
+
+    $intro
+
+    Files:
+
+    $file_list
+
+    ```@autodocs
+    Modules = [JuliaBetaBurstsGA]
+    Pages = [
+    $page_names
+    ]
+    ```
+    """
+    write(joinpath(@__DIR__, "src", "api", "$folder.md"), page)
+end
+
+for (folder, title, intro) in API_FOLDERS
+    write_api_page(folder, title, intro)
+end
+
 makedocs(
     sitename = "JuliaBetaBurstsGA",
     modules  = [JuliaBetaBurstsGA],
@@ -26,6 +68,9 @@ makedocs(
         prettyurls = get(ENV, "CI", nothing) == "true",
         edit_link  = "main",
         inventory_version = "dev",
+        # the GA API page is long; only fail past 500 KiB
+        size_threshold_warn = 200 * 1024,
+        size_threshold      = 500 * 1024,
     ),
     pages = [
         "Home"                          => "index.md",

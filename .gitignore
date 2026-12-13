@@ -40,3 +40,10 @@ data/
 GA_data/
 MEG_data/
 meg_data/
+
+# written by docs/make.jl from the src/ folders
+docs/src/api/model.md
+docs/src/api/ga.md
+docs/src/api/bursts.md
+docs/src/api/io.md
+docs/src/api/network.md
