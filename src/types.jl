@@ -69,7 +69,7 @@ const PARAM_BOUNDS = Dict{Symbol,Tuple{Float64,Float64}}(
 
     # synaptic rate constants
     :αEE    => (0.01, 1.0),
-    :αIE    => (0.01, 1.0),
+    :αIE    => (0.01, 2.0),     # upper 1 → 2 /ms (2026-12-13): GA pinned it at 1
     :αEI    => (0.01, 1.0),
     :αII    => (0.01, 1.0),
 
@@ -86,7 +86,7 @@ const PARAM_BOUNDS = Dict{Symbol,Tuple{Float64,Float64}}(
 
     # population excitability and membrane time constants
     :ΔE     => (0.02, 1.0),
-    :ΔI     => (0.02, 1.0),
+    :ΔI     => (0.02, 2.0),     # upper 1 → 2 (2026-12-13): GA had it at 0.84
     :η_0E   => (-5.0, 10.0),
     :η_0I   => (-5.0, 10.0),
     :τE     => (5.0, 20.0),
@@ -111,6 +111,11 @@ One candidate in the GA.
   by the GA at present; kept so old JSON files still load)
 - `birth_generation`: the generation it was created in
 - `elite`: whether it was carried over unchanged as an elite
+- `objective_history`: the separate fitness terms (one per burst statistic,
+  in `[fitness] stats` order) of every evaluation, so the multi-objective
+  GA (`[ga] mode = "nsga2"`) can average each term over evaluations. A
+  failed or early-stopped evaluation is stored as `PENALTY_FITNESS` for
+  every term. Empty for phenotypes saved before this was recorded.
 """
 mutable struct Phenotype
     params::MassModelParameters
@@ -120,7 +125,18 @@ mutable struct Phenotype
     generations::Int
     birth_generation::Int
     elite::Bool
+    objective_history::Vector{Vector{Float64}}
 end
+
+"""
+    Phenotype(params, param_vec, chromosome, fitness_history, generations,
+              birth_generation, elite)
+
+A phenotype with no fitness terms recorded yet (empty `objective_history`).
+"""
+Phenotype(params, param_vec, chromosome, fitness_history, generations, birth_generation, elite) =
+    Phenotype(params, param_vec, chromosome, fitness_history, generations, birth_generation, elite,
+              Vector{Float64}[])
 
 """
 Simulation settings: the Euler-Maruyama step `dt` (ms), the simulated

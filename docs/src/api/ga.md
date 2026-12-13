@@ -1,6 +1,6 @@
 # Genetic algorithm
 
-The GA loop, the CMA-ES optimiser, evaluation of a generation, fitness, selection, duplicate checks, diversity, mutation, crossover, the genotype coding and the parameter sweep.
+The GA loop, the multi-objective (NSGA-II) selection, the CMA-ES optimiser, evaluation of a generation, fitness, selection, duplicate checks, diversity, mutation, crossover, the genotype coding and the parameter sweep.
 
 Files:
 
@@ -12,6 +12,7 @@ Files:
 - `src/ga/fitness.jl`
 - `src/ga/genetic_operators.jl`
 - `src/ga/genotype_coding.jl`
+- `src/ga/nsga2.jl`
 - `src/ga/phenotype.jl`
 - `src/ga/run_cmaes.jl`
 - `src/ga/run_ga.jl`
@@ -30,6 +31,7 @@ Pages = [
     "ga/fitness.jl",
     "ga/genetic_operators.jl",
     "ga/genotype_coding.jl",
+    "ga/nsga2.jl",
     "ga/phenotype.jl",
     "ga/run_cmaes.jl",
     "ga/run_ga.jl",

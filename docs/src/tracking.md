@@ -31,7 +31,14 @@
   `--rank mean`, `--linear`, `--from-gen 10`, `--no-terms`, `--out fig.pdf`.
 - `GA_data/progress.csv` gets one row per generation (best and median
   fitness, failures, stagnation, mutation, minutes, gene spread of the
-  population and of its top 10) for plotting.
+  population and of its top 10) for plotting. With `[ga] mode = "nsga2"` it
+  also gets `pareto_front_size`, `picked_phenotype` and
+  `picked_mean_fitness`.
+- With `[ga] mode = "nsga2"`, `GA_data/Gen<g>/pareto_front.csv` lists every
+  phenotype with its Pareto front, crowding distance, mean fitness terms and
+  whether it is the picked fit; the summary lists the first front.
+  `python scripts/plot_pareto_front.py [RUN] [GEN]` plots it (see
+  [Running the GA](running.md#Multi-objective-selection-(NSGA-II))).
 
 Each generation writes `GA_data/Gen<g>/Phenotype<i>/` with
 `pop_current_burst_{duration,power,num_bursts,interval}.txt` (one value per

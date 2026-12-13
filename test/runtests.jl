@@ -347,11 +347,12 @@ end
     # command-line overrides
     r = deepcopy(raw)
     rest = apply_overrides!(r, ["7", "--ga.population_size=200", "--fitness.scale=none",
-                                "--hmm.band=[15,25]", "--output.plots=false"])
+                                "--hmm.band=[15,25]", "--output.plots=false", "--cmaes.sigma0=0.2"])
     @test rest == ["7"]
     c = check_config(r)
     @test c["ga"]["population_size"] == 200 && c["fitness"]["scale"] == "none"
     @test c["hmm"]["band"] == [15.0, 25.0] && c["output"]["plots"] == false
+    @test c["cmaes"]["sigma0"] == 0.2        # keys and sections may contain digits
     @test_throws ConfigError apply_overrides!(deepcopy(raw), ["--population_size=3"])
     @test script_args(["3", "--ga.seed=2"]) == ["3"]
     # the resolved config is saved and reads back the same
@@ -433,6 +434,72 @@ end
     @test count(ph -> ph.birth_generation == 3, nxt) == 15
 end
 
+@testset "NSGA-II selection" begin
+    # dominance: lower is better; a tolerance needs a clear margin
+    @test dominates([1.0, 1.0], [2.0, 1.0])
+    @test !dominates([1.0, 1.0], [1.0, 1.0])
+    @test !dominates([1.0, 3.0], [2.0, 1.0]) && !dominates([2.0, 1.0], [1.0, 3.0])
+    @test !dominates([1.0, 1.0], [1.05, 1.0]; tolerance = 0.1)
+    @test dominates([1.0, 1.05], [1.5, 1.0]; tolerance = 0.1)
+
+    # fronts: (1,3), (2,2), (3,1) trade off; (3,3) is behind (2,2); (4,4) last
+    points = [[1.0, 3.0], [2.0, 2.0], [3.0, 1.0], [3.0, 3.0], [4.0, 4.0]]
+    fronts = pareto_fronts(points)
+    @test sort(fronts[1]) == [1, 2, 3] && fronts[2] == [4] && fronts[3] == [5]
+    # crowding: the two ends of a front are infinite, the middle finite
+    crowd = crowding_distances(points, [1, 2, 3])
+    @test isinf(crowd[1]) && isinf(crowd[3]) && crowd[2] ≈ 2.0
+    @test nsga2_order([1, 1, 2], [1.0, Inf, Inf]) == [2, 1, 3]
+
+    # picking one fit: lowest sum, or the closest to the ideal corner
+    @test pick_from_front([[0.0, 3.0], [1.6, 1.6], [3.0, 0.0]], [1, 2, 3]; rule = :knee) == 2
+    @test pick_from_front([[0.0, 3.0], [1.6, 1.6], [3.0, 0.0]], [1, 2, 3]; rule = :lowest_sum) == 1
+    @test_throws ArgumentError pick_from_front(points, [1]; rule = :middle)
+
+    # objectives are averaged over evaluations; no terms yet = ranked last
+    ph = random_phenotype()
+    @test all(==(PENALTY_FITNESS), mean_objectives(ph, 3))
+    ph.objective_history = [[1.0, 2.0, 3.0], [3.0, 2.0, 1.0]]
+    @test mean_objectives(ph, 3) == [2.0, 2.0, 2.0]
+
+    # the next generation: survivors by front, then children and random ones
+    Random.seed!(3)
+    s = (pop_size = 20, n_elites_min = 3, n_elites_mean = 2, n_selected = 6,
+         n_children = 10, n_elite_offspring = 4, nsga2 = (dominance_tolerance = 0.0, pick = :lowest_sum))
+    pop = [random_phenotype() for _ in 1:20]
+    for (i, ph) in enumerate(pop)
+        # phenotypes 1-4 trade off against each other; the rest are worse
+        terms = i <= 4 ? [Float64(i), Float64(5 - i), 1.0] : [5.0 + i, 5.0 + i, 5.0]
+        ph.objective_history = [terms]
+        ph.fitness_history = [sum(terms)]
+    end
+    nxt = next_generation_nsga2(pop, 3, s; mutation_rate = 0.1, mutation_strength = 0.05)
+    @test length(nxt) == 20 && isempty(duplicate_indices(nxt))
+    @test all(ph -> ph in nxt[1:5], pop[1:4])          # the whole first front survives
+    @test all(ph -> ph.elite, nxt[1:5])
+    @test count(ph -> ph.birth_generation == 3, nxt) == 15
+    @test all(ph -> !ph.elite && isempty(ph.fitness_history), nxt[6:end])
+
+    # the CSV and summary of a ranked generation
+    gen_dir = mktempdir()
+    pareto = record_pareto_front(pop, gen_dir, (nsga2 = (dominance_tolerance = 0.0, pick = :knee),))
+    @test pareto.front_size == 4 && pareto.picked in 1:4
+    rows = readlines(joinpath(gen_dir, "pareto_front.csv"))
+    @test rows[1] == "phenotype,front,crowding,duration,power,num_bursts,sum,n_evaluations,picked"
+    @test length(rows) == 21 && count(r -> endswith(r, ",1"), rows[2:end]) == 1
+    @test occursin("Pareto front 1: 4 phenotypes", pareto.report)
+
+    # config: single is the default, nsga2 and its settings are checked
+    raw = TOML.parsefile(joinpath(@__DIR__, "..", "config.toml"))
+    @test ga_settings_from_config(check_config(deepcopy(raw)); project_root = "/x").mode == :single
+    r = deepcopy(raw)
+    apply_overrides!(r, ["--ga.mode=nsga2", "--nsga2.pick=knee", "--nsga2.dominance_tolerance=0.05"])
+    settings = ga_settings_from_config(check_config(r); project_root = "/x")
+    @test settings.mode == :nsga2 && settings.nsga2 == (dominance_tolerance = 0.05, pick = :knee)
+    r = deepcopy(raw); r["ga"]["mode"] = "pareto"
+    @test_throws ConfigError check_config(r)
+end
+
 @testset "no duplicate phenotypes" begin
     Random.seed!(11)
     a = random_phenotype()
@@ -486,13 +553,21 @@ end
     pop = [random_phenotype(birth_gen = 2) for _ in 1:3]
     for (i, ph) in enumerate(pop)
         ph.fitness_history = [1.0 * i, 2.0]
+        ph.objective_history = [[1.0, 2.0, 3.0 * i], [0.5, 0.5, 1.0]]
         mkpath(joinpath(gen_dir, "Phenotype$i"))
         save_phenotype_json(ph, joinpath(gen_dir, "Phenotype$i", "phenotype$i.json"))
     end
     back = make_population_from_data(gen_dir, 3)
     @test [b.chromosome for b in back] ≈ [p.chromosome for p in pop]
     @test [b.fitness_history for b in back] == [p.fitness_history for p in pop]
+    @test [b.objective_history for b in back] == [p.objective_history for p in pop]
     @test all(b -> b.birth_generation == 2, back)
+    # files saved before the terms were recorded load with no term history
+    json_path = joinpath(gen_dir, "Phenotype1", "phenotype1.json")
+    saved = JSON3.read(read(json_path, String), Dict{String,Any})
+    delete!(saved, "objective_history")
+    open(io -> JSON3.write(io, saved), json_path, "w")
+    @test isempty(make_population_from_data(gen_dir, 3)[1].objective_history)
 end
 
 @testset "mass model" begin
@@ -862,6 +937,21 @@ end
     @test isfile(joinpath(root, "GA_data", "Gen1", "gen_info.json"))
     @test isfile(joinpath(root, "gen_info.json"))
     @test filesize(joinpath(root, "GA_data", "Gen1", "violins.png")) > 10_000
+    @test all(ph -> length(only(ph.objective_history)) == 3, pop)
+    @test [sum(only(ph.objective_history)) for ph in pop if ph.fitness_history[1] < PENALTY_FITNESS] ≈
+          [ph.fitness_history[1] for ph in pop if ph.fitness_history[1] < PENALTY_FITNESS]
+
+    # the same generation with NSGA-II selection
+    s_nsga2 = merge(s, (mode = :nsga2, nsga2 = (dominance_tolerance = 0.0, pick = :knee),
+                        ga_data_dir = joinpath(root, "GA_nsga2"), plots = false))
+    out = IOBuffer()
+    nxt = run_ga!([random_phenotype() for _ in 1:4], 1:1, s_nsga2; io = out)
+    printed = String(take!(out))
+    @test occursin("selection by Pareto front", printed) && occursin("Pareto front 1:", printed)
+    @test isfile(joinpath(root, "GA_nsga2", "Gen1", "pareto_front.csv"))
+    csv = readlines(joinpath(root, "GA_nsga2", "progress.csv"))
+    @test length(csv) == 2 && endswith(csv[1], "pareto_front_size,picked_phenotype,picked_mean_fitness")
+    @test length(nxt) == 4 && nxt[1].elite
 
     # parameter sweep: same pipeline, no selection, resumable
     sw = (n_samples = 3, design = "lhs", seed = 1, common_noise = true, concurrent = 2,

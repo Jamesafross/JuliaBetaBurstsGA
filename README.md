@@ -26,13 +26,17 @@ needed. Julia's thread count is fixed when it starts, so either add `-t auto`
 after which plain `julia main.jl`, `julia cmaes.jl` etc. use every core. A
 script started on one thread prints a warning.
 
+Simplest of all: the `./run` script in this folder does it for you
+(`julia -t auto --project=. ...`), so the commands below are written as
+`./run main.jl`. Plain `julia -t auto main.jl` works just the same.
+
 ## Run
 
-    julia -t auto main.jl                        # GA from a random population
-    julia -t auto restart.jl GEN                 # restart from GA_data/Gen<GEN-1>
-    julia -t auto cmaes.jl                       # CMA-ES instead of the GA (rerun to resume)
-    julia -t auto scripts/make_meg_reference.jl  # recompute meg_data/real_data_*.txt
-    julia -t auto test/runtests.jl               # tests
+    ./run main.jl                                # GA from a random population
+    ./run restart.jl GEN                         # restart from GA_data/Gen<GEN-1>
+    ./run cmaes.jl                               # CMA-ES instead of the GA (rerun to resume)
+    ./run scripts/make_meg_reference.jl          # recompute meg_data/real_data_*.txt
+    ./run test/runtests.jl                       # tests
 
 Other scripts in `scripts/`: `generation_report.jl GEN`, `convert_meg_to_jld2.jl`,
 `fitness_of_phenotype.jl GEN PH`, `population_diversity.jl GEN`, `threshold_test_data.jl`,
@@ -47,7 +51,7 @@ get their defaults (see `CONFIG_SCHEMA` in `src/io/load_config.jl`).
 
 Any setting can be overridden on the command line without editing the file:
 
-    julia -t auto main.jl --ga.population_size=200 --solver.trial_duration_ms=80000
+    ./run main.jl --ga.population_size=200 --solver.trial_duration_ms=80000
 
 Each run saves the config it actually used (overrides and defaults included)
 to `GA_data/config_<timestamp>.toml` and `GA_data/config_latest.toml`.
@@ -100,7 +104,7 @@ Each generation's summary and `progress.csv` (`gene_spread_population`,
 
 Settings to escape a plateau, e.g. when restarting at generation 41:
 
-    julia -t auto restart.jl 41 --mutation.rate=0.1 --mutation.strength=0.1 --mutation.rate_max=0.3 --mutation.strength_max=0.25 --mutation.stagnation_soft=3 --mutation.stagnation_hard=20 --mutation.improvement_tol=0.03 --mutation.min_genes_mutated=1 --mutation.tournament_size=2 --diversity.elite_min_distance=0.03 --diversity.n_local_random=10
+    ./run restart.jl 41 --mutation.rate=0.1 --mutation.strength=0.1 --mutation.rate_max=0.3 --mutation.strength_max=0.25 --mutation.stagnation_soft=3 --mutation.stagnation_hard=20 --mutation.improvement_tol=0.03 --mutation.min_genes_mutated=1 --mutation.tournament_size=2 --diversity.elite_min_distance=0.03 --diversity.n_local_random=10
 
 ## Genotype coding
 
@@ -131,7 +135,7 @@ bounds.
 
 CMA-ES is best at refining a good region, so by default it starts from the
 GA's best phenotype with small steps (`start = "ga_best"`, `sigma0 = 0.1`,
-output in `CMAES_from_ga/`): just `julia -t auto cmaes.jl`. With no GA run
+output in `CMAES_from_ga/`): just `./run cmaes.jl`. With no GA run
 yet it starts from the centre of the box and warns. Started from the centre
 with `sigma0 = 0.3` it wanders in this rugged landscape.
 
@@ -232,10 +236,10 @@ simulation and HMM pipeline as the GA, with no selection. Settings are in
 design, seed, a box around one phenotype). Shorter and fewer trials than the
 GA are fine here: the noise averages out over many phenotypes.
 
-    julia -t auto sweep.jl
-    julia -t auto sweep.jl --sweep.n_samples=500 --sweep.num_trials=5
+    ./run sweep.jl
+    ./run sweep.jl --sweep.n_samples=500 --sweep.num_trials=5
     # local sweep: ±10% of each range around a GA phenotype
-    julia -t auto sweep.jl --sweep.out_dir=Sweep_local \
+    ./run sweep.jl --sweep.out_dir=Sweep_local \
         --sweep.center=GA_data/Gen50/Phenotype3/phenotype3.json --sweep.width=0.2
 
 Output goes to `Sweep_data/` in the same layout as a GA generation
@@ -293,9 +297,9 @@ velocity (m/s). See `src/network/network_model.jl`.
 ### Steps
 
     julia scripts/download_connectome.jl                       # once: data/connectome/
-    julia -t auto scripts/meg_functional_connectivity.jl data  # once: MEG FC from your .mat files
-    julia -t auto network.jl --model.phenotype=GA_data/Gen40   # one network run
-    julia -t auto scripts/network_sweep.jl                     # coupling × velocity sweep
+    ./run scripts/meg_functional_connectivity.jl data          # once: MEG FC from your .mat files
+    ./run network.jl --model.phenotype=GA_data/Gen40           # one network run
+    ./run scripts/network_sweep.jl                             # coupling × velocity sweep
 
 Settings are in `network.toml` (checked like config.toml; override any key
 with `--section.key=value`). The HMM settings come from `[hmm]` in

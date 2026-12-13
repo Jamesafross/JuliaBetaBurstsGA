@@ -50,6 +50,58 @@ the reference is every phenotype scored so far, once there are
 The first batch runs `first_trials` trials in parallel, so a multiple of the
 thread count uses the machine best.
 
+## Multi-objective selection (NSGA-II)
+
+By default (`[ga] mode = "single"`) the fitness terms (duration, amplitude,
+rate) are added up and the GA minimises the sum. With
+
+    julia -t auto main.jl --ga.mode=nsga2
+
+(or `mode = "nsga2"` in `[ga]`) each term is kept as its own objective and
+the next generation is chosen in the style of NSGA-II (`src/ga/nsga2.jl`):
+
+- each phenotype's objectives are its fitness terms averaged over all its
+  evaluations (`objective_history` in `phenotype<i>.json`);
+- phenotypes are sorted into Pareto fronts: the first front is every
+  phenotype that no other beats on every term at once; within a front,
+  ones in sparse parts of the front (large crowding distance) come first;
+- the best `n_elites_min + n_elites_mean` survive and are re-scored next
+  generation; children are bred from tournament winners (better front, then
+  larger crowding distance) and from the survivors; random phenotypes fill
+  up, all with the usual `[mutation]` and `[diversity]` settings.
+
+The front shows whether the terms trade off. If the first front stretches
+along a line (rate only gets better when duration or amplitude get worse),
+the model cannot match all three at once, and a plateau in the summed
+fitness comes from the model rather than from the search. If the front
+shrinks to a tight cluster, the terms do not conflict.
+
+Fitness is noisy, so `[nsga2] dominance_tolerance` (fitness units) makes
+one phenotype beat another only when it is better by more than that on some
+term and not worse by more than that on any; noise of a few hundredths per
+term then does not decide the fronts. 0 gives plain Pareto dominance.
+
+One fit is picked from the first front each generation by `[nsga2] pick`:
+`"lowest_sum"` takes the lowest summed fitness (the number the single
+mode minimises, so the two modes can be compared), `"knee"` rescales each
+term to 0-1 across the front and takes the phenotype closest to the corner
+where every term is at its best (the best compromise). The front and the
+pick are in each generation's `summary.txt` and `pareto_front.csv`, and
+`progress.csv` gets `pareto_front_size`, `picked_phenotype` and
+`picked_mean_fitness`. Plot the front with
+
+    python scripts/plot_pareto_front.py [RUN] [GEN]
+    python scripts/plot_pareto_front.py --gens 5,20,40,60
+
+Everything else works as in the single mode: shared noise per generation,
+`restart.jl`, violins, `progress.csv`. Early stopping still compares the
+*summed* partial fitness with the elites'; a phenotype that is very good on
+one term but bad on the others can be stopped, so for a run that should
+map the whole front, consider a larger `[early_stop] margin` or
+`--early_stop.enabled=false`. Phenotypes saved before terms were recorded
+(older runs) start with no term history and are ranked once they have been
+re-scored, so `restart.jl` works on any run.
+
 ## Mutation and diversity
 
 How children are made and how spread out the population stays are set in

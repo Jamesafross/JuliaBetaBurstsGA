@@ -103,6 +103,14 @@ from the draws. Elites are re-evaluated on the next generation's draws.
 Early stopping (`settings.early_stop`, from `[early_stop]`): non-elites are
 first scored on a few trials and dropped (fitness `PENALTY_FITNESS`) if that
 is clearly worse than the elites on the same trials; see `evaluate_generation!`.
+
+Multi-objective mode (`settings.mode == :nsga2`, from `[ga] mode`): the next
+generation is chosen by Pareto front instead of summed fitness
+(`next_generation_nsga2`), each generation's ranking is saved as
+`Gen<g>/pareto_front.csv`, the first front and the picked fit are added to
+the summary, and `progress.csv` gets `pareto_front_size`,
+`picked_phenotype` and `picked_mean_fitness` columns. Everything else is
+unchanged.
 """
 function run_ga!(population::Vector{Phenotype}, generations, settings;
                  progress_state::ProgressState = ProgressState(Inf, 0), io::IO = stdout)
@@ -141,12 +149,15 @@ function run_ga!(population::Vector{Phenotype}, generations, settings;
                   "mutation rate $(round(mutation_rate; digits = 3)), " *
                   "strength $(round(mutation_strength; digits = 3)), " *
                   "stagnation $(progress_state.stagnation)\n"
+        nsga2 = get(settings, :mode, :single) === :nsga2
+        pareto = nsga2 ? record_pareto_front(population, gen_dir, settings) : nothing
+        nsga2 && (report *= pareto.report)
         print(io, report); flush(io)
         write(joinpath(gen_dir, "summary.txt"), report)
         log_info("\n" * report)
         get(settings, :plots, true) && save_violin_plot(gen, gen_dir, population, n_top, settings)
 
-        append_progress_csv(joinpath(settings.ga_data_dir, "progress.csv"), (
+        progress_row = (
             generation = gen,
             best_mean_fitness = mean_fitness(top_min),
             best_this_gen = any(evaluated) ? minimum(fitnesses[evaluated]) : NaN,
@@ -160,9 +171,17 @@ function run_ga!(population::Vector{Phenotype}, generations, settings;
             n_early_stopped = count(stopped),
             gene_spread_population = round(spread_population; digits = 4),
             gene_spread_top10 = round(spread_top10; digits = 4),
-        ))
+        )
+        if nsga2
+            progress_row = merge(progress_row, (pareto_front_size = pareto.front_size,
+                                                picked_phenotype = pareto.picked,
+                                                picked_mean_fitness = round(pareto.picked_sum; digits = 5)))
+        end
+        append_progress_csv(joinpath(settings.ga_data_dir, "progress.csv"), progress_row)
 
-        population = next_generation(population, gen, settings; mutation_rate, mutation_strength)
+        population = nsga2 ?
+            next_generation_nsga2(population, gen, settings; mutation_rate, mutation_strength) :
+            next_generation(population, gen, settings; mutation_rate, mutation_strength)
     end
     return population
 end

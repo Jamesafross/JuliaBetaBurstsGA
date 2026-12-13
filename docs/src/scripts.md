@@ -35,6 +35,7 @@ the same `--section.key=value` overrides. Examples you can copy are in
 | `python scripts/compare_optimisers.py` | GA vs CMA-ES progress against computing time (numpy, matplotlib) |
 | `python scripts/plot_violins.py GEN` | violin plots by hand (numpy, matplotlib); see `--help` |
 | `python scripts/plot_fitness.py [RUN ...] [UP_TO_GEN]` | fitness by generation: best, ranks 2-5, best so far, population band, per-term panels (numpy, matplotlib); see `--help` |
+| `python scripts/plot_pareto_front.py [RUN] [GEN]` | Pareto front of an `[ga] mode = "nsga2"` run, one panel per pair of fitness terms; `--gens 5,20,40` overlays generations (numpy, matplotlib) |
 | `python scripts/param_associations.py Sweep_data` | how each parameter affects the burst statistics (numpy, pandas, scipy, matplotlib, scikit-learn) |
 
 ## Dynamics of a fitted phenotype
