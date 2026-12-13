@@ -37,6 +37,9 @@ python scripts/plot_pareto_front.py --gens 5,20,40,60 --max-sum 3
 
 # how spread out generation 24 is: gene spread of all and the top 10, distances to the best
 julia scripts/population_diversity.jl 24
+
+# where the best 20 of generation 70 sit within each parameter's bounds (flags genes pressed against a bound)
+julia scripts/gene_edges.jl 70
 ```
 
 ## CMA-ES
