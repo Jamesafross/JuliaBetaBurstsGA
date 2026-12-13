@@ -6,6 +6,7 @@ mutation_rate = 0.05
 crossover_rate = 0.8
 num_trials = 40            # trials per phenotype (elites included)
 seed = 1                   # base seed; all phenotypes in a generation share the noise
+mode = "single"            # "single": select by summed fitness; "nsga2": by Pareto front of the fitness terms (see [nsga2])
 n_elites_min = 15          # elites by mean fitness over all evaluations
 n_elites_mean = 10
 n_selected = 30
@@ -31,6 +32,16 @@ crossover_probability = 0.9     # chance two parents are blended rather than cop
 tournament_size = 3             # phenotypes per tournament when picking parents (2: gentler selection, more diversity)
 elite_offspring_rate = 0.1      # mutation of the n_elite_offspring children of the long-run elites
 elite_offspring_strength = 0.1
+
+[nsga2]
+# Multi-objective selection, used only with [ga] mode = "nsga2" (src/ga/nsga2.jl).
+# Each [fitness] term (duration, amplitude, rate) is its own objective, averaged
+# over a phenotype's evaluations, and phenotypes are ranked by Pareto front then
+# crowding distance. The n_elites_min + n_elites_mean best survive; children and
+# random phenotypes are made as usual. Each generation saves Gen<g>/pareto_front.csv
+# (plot with scripts/plot_pareto_front.py).
+dominance_tolerance = 0.02      # A beats B only if better by more than this on some term and not worse by more than this on any (fitness noise is ~0.01-0.03 per term; 0: plain Pareto dominance)
+pick = "lowest_sum"             # the one fit picked from the first front: "lowest_sum" (lowest summed fitness) or "knee" (closest to the best value of every term, each term rescaled 0-1 across the front)
 
 [diversity]
 # Keeping the population spread out (src/ga/diversity.jl). Distances are the

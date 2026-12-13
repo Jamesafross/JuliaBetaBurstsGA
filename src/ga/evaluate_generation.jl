@@ -127,7 +127,9 @@ end
                          sampling_rate; seed, gen, early_stop) -> (fitnesses, stopped, partials)
 
 Evaluate every phenotype in turn (simulation, HMM burst statistics,
-fitness), append the fitness to its history, save `phenotype<i>.json`, and
+fitness), append the fitness to its `fitness_history` and the separate
+fitness terms to its `objective_history` (all `PENALTY_FITNESS` on a
+failure or early stop), save `phenotype<i>.json`, and
 print an aligned row for each to `io` (`progress_row`; the log gets the
 longer `progress_line`). Failed phenotypes get `PENALTY_FITNESS`.
 
@@ -177,6 +179,8 @@ function evaluate_generation!(
         partials[i] = outcome.partial
         isfinite(outcome.partial) && push!(ph.elite ? elite_partials : other_partials, outcome.partial)
         push!(ph.fitness_history, outcome.fitness)
+        push!(ph.objective_history, outcome.terms === nothing ?
+                                    fill(PENALTY_FITNESS, length(stats)) : collect(Float64, outcome.terms))
         try
             save_phenotype_json(ph, joinpath(ph_dir, "phenotype$(i).json"))
         catch e

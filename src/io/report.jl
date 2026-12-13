@@ -92,7 +92,7 @@ function run_header(settings, generations)
     return """
     JuliaBetaBurstsGA  ·  generations $(first(generations))-$(last(generations))  ·  population $(settings.pop_size)  ·  $(Threads.nthreads()) threads
     trials $(sp.num_trials) × $(fmt(trial_seconds(sp))) s at $(settings.sampling_rate) Hz  ·  seed $(settings.seed)  ·  fitness $(fmt_fitness_options())
-    $(fmt_early_stop(get(settings, :early_stop, nothing), sp.num_trials))  ·  log10-coded: $(fmt_log_scaled())
+    $(fmt_early_stop(get(settings, :early_stop, nothing), sp.num_trials))  ·  log10-coded: $(fmt_log_scaled())  ·  $(fmt_selection_mode(settings))
     output $(settings.ga_data_dir)  ·  details in ga_log.txt"""
 end
 
@@ -101,6 +101,13 @@ function fmt_early_stop(es, num_trials)
     (es === nothing || !es.enabled || !(0 < es.first_trials < num_trials)) && return "early stop off"
     return "early stop after $(es.first_trials) trials if partial fitness > $(es.margin) × " *
            "q$(round(Int, 100 * es.quantile)) of the elites'"
+end
+
+"""How the next generation is selected: summed fitness, or NSGA-II Pareto fronts."""
+function fmt_selection_mode(settings)
+    get(settings, :mode, :single) === :nsga2 || return "selection by summed fitness"
+    nsga2 = settings.nsga2
+    return "selection by Pareto front (NSGA-II, tolerance $(nsga2.dominance_tolerance), pick $(nsga2.pick))"
 end
 
 """The log10-coded parameters, in chromosome order."""

@@ -4,16 +4,18 @@
 
 """
     new_phenotype(chromosome; birth_gen, fitness_history = Float64[],
-                  generations = 0, elite = false) -> Phenotype
+                  generations = 0, elite = false,
+                  objective_history = Vector{Float64}[]) -> Phenotype
 
 A phenotype whose parameters are decoded from `chromosome`.
 """
 function new_phenotype(chromosome::AbstractVector{<:Real}; birth_gen::Integer,
                        fitness_history::AbstractVector = Float64[],
-                       generations::Integer = 0, elite::Bool = false)
+                       generations::Integer = 0, elite::Bool = false,
+                       objective_history::AbstractVector = Vector{Float64}[])
     params = decode_params(chromosome)
     return Phenotype(params, params_to_vector(params), chromosome, fitness_history,
-                     generations, birth_gen, elite)
+                     generations, birth_gen, elite, objective_history)
 end
 
 """
@@ -37,12 +39,15 @@ crossover and mutation.
 from_chromosome_phenotype(chromosome, birth_gen) = new_phenotype(chromosome; birth_gen)
 
 """
-    from_file_phenotype(chromosome, fitness_history, generations, birth_gen, elite)
+    from_file_phenotype(chromosome, fitness_history, generations, birth_gen, elite;
+                        objective_history = Vector{Float64}[])
 
-A phenotype rebuilt from a saved `phenotype<i>.json`, keeping its history.
+A phenotype rebuilt from a saved `phenotype<i>.json`, keeping its histories.
 """
-function from_file_phenotype(chromosome, fitness_history, generations, birth_gen, elite::Bool)
-    return new_phenotype(chromosome; birth_gen, fitness_history, generations, elite)
+function from_file_phenotype(chromosome, fitness_history, generations, birth_gen, elite::Bool;
+                             objective_history = Vector{Float64}[])
+    return new_phenotype(chromosome; birth_gen, fitness_history, generations, elite,
+                         objective_history)
 end
 
 """

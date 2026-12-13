@@ -26,6 +26,15 @@ julia -t auto restart.jl 25
 # restart with stronger mutation and more diversity to escape a plateau (see running.md)
 julia -t auto restart.jl 25 --mutation.rate=0.1 --mutation.strength=0.1 --mutation.rate_max=0.3 --mutation.strength_max=0.25 --mutation.stagnation_soft=3 --mutation.stagnation_hard=20 --mutation.improvement_tol=0.03 --mutation.min_genes_mutated=1 --mutation.tournament_size=2 --diversity.elite_min_distance=0.03 --diversity.n_local_random=10
 
+# multi-objective selection (NSGA-II): one objective per fitness term, see running.md
+julia -t auto main.jl --ga.mode=nsga2
+# ... picking the final fit as the best compromise instead of the lowest sum
+julia -t auto main.jl --ga.mode=nsga2 --nsga2.pick=knee
+
+# Pareto front of the latest generation of an nsga2 run, or how it moved over generations
+python scripts/plot_pareto_front.py
+python scripts/plot_pareto_front.py --gens 5,20,40,60 --max-sum 3
+
 # how spread out generation 24 is: gene spread of all and the top 10, distances to the best
 julia scripts/population_diversity.jl 24
 ```

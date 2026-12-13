@@ -111,6 +111,11 @@ One candidate in the GA.
   by the GA at present; kept so old JSON files still load)
 - `birth_generation`: the generation it was created in
 - `elite`: whether it was carried over unchanged as an elite
+- `objective_history`: the separate fitness terms (one per burst statistic,
+  in `[fitness] stats` order) of every evaluation, so the multi-objective
+  GA (`[ga] mode = "nsga2"`) can average each term over evaluations. A
+  failed or early-stopped evaluation is stored as `PENALTY_FITNESS` for
+  every term. Empty for phenotypes saved before this was recorded.
 """
 mutable struct Phenotype
     params::MassModelParameters
@@ -120,7 +125,18 @@ mutable struct Phenotype
     generations::Int
     birth_generation::Int
     elite::Bool
+    objective_history::Vector{Vector{Float64}}
 end
+
+"""
+    Phenotype(params, param_vec, chromosome, fitness_history, generations,
+              birth_generation, elite)
+
+A phenotype with no fitness terms recorded yet (empty `objective_history`).
+"""
+Phenotype(params, param_vec, chromosome, fitness_history, generations, birth_generation, elite) =
+    Phenotype(params, param_vec, chromosome, fitness_history, generations, birth_generation, elite,
+              Vector{Float64}[])
 
 """
 Simulation settings: the Euler-Maruyama step `dt` (ms), the simulated

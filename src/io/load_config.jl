@@ -51,6 +51,8 @@ const CONFIG_SCHEMA = Dict{String,Vector{ConfigKey}}(
         ConfigKey("population_size", Int, REQUIRED; check = >=(2), rule = "≥ 2"),
         ConfigKey("num_trials", Int, REQUIRED; check = >=(1), rule = "≥ 1"),
         ConfigKey("seed", Int, 1),
+        # "single": rank by summed fitness; "nsga2": rank by Pareto front of the terms (nsga2.jl)
+        ConfigKey("mode", String, "single"; check = in(("single", "nsga2")), rule = "\"single\" or \"nsga2\""),
         ConfigKey("n_elites_min", Int, REQUIRED; check = >=(1), rule = "≥ 1"),
         ConfigKey("n_elites_mean", Int, REQUIRED; check = >=(0), rule = "≥ 0"),
         ConfigKey("n_selected", Int, REQUIRED; check = >=(2), rule = "≥ 2"),
@@ -79,6 +81,12 @@ const CONFIG_SCHEMA = Dict{String,Vector{ConfigKey}}(
                   check = x -> 0 <= x <= 1, rule = "between 0 and 1"),
         ConfigKey("elite_offspring_strength", Float64, DEFAULT_MUTATION_SETTINGS.elite_offspring_strength;
                   check = >=(0), rule = "≥ 0"),
+    ],
+    # multi-objective selection, used when [ga] mode = "nsga2" (nsga2.jl)
+    "nsga2" => [
+        ConfigKey("dominance_tolerance", Float64, 0.0; check = >=(0), rule = "≥ 0"),
+        ConfigKey("pick", String, "lowest_sum"; check = in(("lowest_sum", "knee")),
+                  rule = "\"lowest_sum\" or \"knee\""),
     ],
     # keeping the population spread out (diversity.jl); the defaults change nothing
     "diversity" => [
@@ -299,7 +307,7 @@ returned unchanged.
 function apply_overrides!(raw::AbstractDict, args)
     other_args = String[]
     for arg in args
-        override = match(r"^--([A-Za-z_]+)\.([A-Za-z_]+)=(.*)$", arg)
+        override = match(r"^--([A-Za-z_][A-Za-z0-9_]*)\.([A-Za-z_][A-Za-z0-9_]*)=(.*)$", arg)
         if override === nothing
             startswith(arg, "--") && throw(ConfigError(["cannot read option $arg; use --section.key=value"]))
             push!(other_args, arg)
@@ -389,8 +397,9 @@ end
 """
     ga_settings_from_config(cfg; project_root) -> NamedTuple
 
-Everything `run_ga!` needs: GA sizes from `[ga]`, the solver parameters,
-the model sampling rate, and the data folders.
+Everything `run_ga!` needs: GA sizes and `mode` from `[ga]`, the solver
+parameters, the model sampling rate, the data folders, and the `[mutation]`,
+`[diversity]` and `[nsga2]` settings.
 """
 function ga_settings_from_config(cfg::AbstractDict; project_root::AbstractString)
     ga = cfg["ga"]
@@ -414,6 +423,8 @@ function ga_settings_from_config(cfg::AbstractDict; project_root::AbstractString
         early_stop        = early_stop_from_config(cfg),
         mutation          = mutation_settings_from_config(cfg),
         diversity         = diversity_settings_from_config(cfg),
+        mode              = Symbol(get(ga, "mode", "single")),
+        nsga2             = nsga2_settings_from_config(cfg),
     )
     @assert settings.n_elites_min + settings.n_elites_mean + settings.n_children <= settings.pop_size "elites + children must fit in the population"
     return settings
