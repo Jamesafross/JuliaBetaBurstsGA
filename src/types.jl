@@ -175,6 +175,7 @@ nothing: elites may be close together and all random phenotypes are uniform.
 """
 const DEFAULT_DIVERSITY_SETTINGS = (
     elite_min_distance = 0.0,     # elites must be at least this gene_distance apart (0: off)
+    elite_fitness_ratio = 0.0,    # spaced elites must have fitness ≤ this × the best's (0: no limit)
     n_local_random = 0,           # random phenotypes drawn around the elites instead of uniformly
     local_random_spread = 0.1,    # gene std of those local random phenotypes
 )

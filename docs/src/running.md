@@ -118,8 +118,13 @@ parameter's range and uniformly random phenotypes are about 0.41 apart.
 - `min_genes_mutated` makes every child change at least that many genes.
 - `tournament_size` sets the selection pressure on the parents (2 is gentler).
 - `elite_min_distance` keeps the elites apart: a phenotype closer than that
-  to a better elite is not kept as an elite (its slot goes to a random
-  phenotype), so ranks 2-25 can't all be near copies of the best.
+  to a better elite is passed over for a phenotype further away, so ranks
+  2-25 aren't all near copies of the best. `elite_fitness_ratio` (e.g. 1.2)
+  stops this reaching for poor phenotypes: only those with fitness up to
+  that ratio of the best's can take a spaced slot, and slots left over go to
+  the next best, near copies included. Without the ratio, a population that
+  has collapsed onto one point hands most elite slots to far-away random
+  phenotypes, and the population median jumps (seen on 2026-12-13).
 - `n_local_random` of the random phenotypes are scattered around the elites
   (every gene moved by `local_random_spread`) instead of drawn uniformly:
   uniform random phenotypes rarely compete once the GA has found a good basin.

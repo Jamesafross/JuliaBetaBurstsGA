@@ -14,7 +14,9 @@ Build the population for generation `gen + 1` from the evaluated
    both are flagged `elite` and carried over unchanged. With
    `[diversity] elite_min_distance > 0`, an elite must be at least that far
    (`gene_distance`) from every better elite, so near copies of the best
-   are skipped; unfilled elite slots go to random phenotypes;
+   are skipped. With `elite_fitness_ratio > 0` only phenotypes within that
+   ratio of the best fitness can take such a spaced slot; slots left over
+   go to the next best phenotypes, near copies included;
 2. `n_children` children: `n_elite_offspring` of them bred from the
    mean-elites (when there are at least two), the rest from
    `n_selected` tournament-selected parents with the adaptive mutation;
@@ -42,8 +44,10 @@ function next_generation(population::Vector{Phenotype}, gen::Integer, settings;
     population = remove_duplicates(population)
 
     min_distance = diversity.elite_min_distance
-    elites_mean, remainder = select_elites_mean(population, settings.n_elites_mean; min_distance)
-    elites_min = select_elites_best(remainder, settings.n_elites_min; min_distance,
+    max_fitness_ratio = diversity.elite_fitness_ratio
+    elites_mean, remainder = select_elites_mean(population, settings.n_elites_mean;
+                                                min_distance, max_fitness_ratio)
+    elites_min = select_elites_best(remainder, settings.n_elites_min; min_distance, max_fitness_ratio,
                                     already_chosen = elites_mean)
     elites = vcat(elites_mean, elites_min)
     @assert length(elites) < settings.pop_size

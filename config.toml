@@ -52,8 +52,9 @@ pick = "lowest_sum"             # the one fit picked from the first front: "lowe
 # elites 0.006 apart); set elite_min_distance = 0 and n_local_random = 0 for
 # the old behaviour.
 elite_min_distance = 0.03       # elites must be at least this far from every better elite (0: off); near copies of the best are skipped
+elite_fitness_ratio = 1.2       # only phenotypes with fitness ≤ this × the best's take a spaced elite slot; the rest of the slots go to the next best (0: no limit)
 n_local_random = 10             # of the random phenotypes (15 with the [ga] settings above), this many are scattered around the elites instead of uniform
-local_random_spread = 0.1       # gene std of those (every gene moves)
+local_random_spread = 0.2       # gene std of those (every gene moves)
 
 [early_stop]
 # Score each non-elite phenotype on its first trials before running the rest,

@@ -37,24 +37,46 @@ function gene_spread(phenotypes::AbstractVector{Phenotype})
 end
 
 """
-    pick_spread_out(candidates, n; min_distance = 0.0, already_chosen = Phenotype[])
-        -> Vector{Phenotype}
+    pick_spread_out(candidates, n; min_distance = 0.0, already_chosen = Phenotype[],
+                    fitness = mean_fitness, max_fitness_ratio = 0.0) -> Vector{Phenotype}
 
-Go through `candidates` in order (best first) and keep each one that is at
-least `min_distance` away from every phenotype kept so far and from every
-phenotype in `already_chosen`. Stops after `n`. May return fewer than `n`
-if too few candidates are far enough apart. With `min_distance = 0` it is
-simply the first `n` candidates.
+Choose `n` of `candidates` (sorted best first), preferring ones that are
+spread out:
+
+1. go through the candidates in order and keep each one that is at least
+   `min_distance` away from every phenotype kept so far and from every
+   phenotype in `already_chosen`. With `max_fitness_ratio > 0`, only
+   candidates whose `fitness` is at most `max_fitness_ratio` × the best
+   candidate's take part, so a collapsed population does not hand its elite
+   slots to far-away but poor phenotypes;
+2. if that leaves slots free, fill them with the best candidates not yet
+   chosen (near copies included).
+
+Returns `n` phenotypes (fewer only if there are fewer candidates). With
+`min_distance = 0` it is simply the first `n` candidates.
 """
 function pick_spread_out(candidates::AbstractVector{Phenotype}, n::Integer;
                          min_distance::Real = 0.0,
-                         already_chosen::AbstractVector{Phenotype} = Phenotype[])
+                         already_chosen::AbstractVector{Phenotype} = Phenotype[],
+                         fitness = mean_fitness,
+                         max_fitness_ratio::Real = 0.0)
     chosen = Phenotype[]
+    isempty(candidates) && return chosen
+    fitness_limit = max_fitness_ratio > 0 ? max_fitness_ratio * fitness(candidates[1]) : Inf
+
+    # 1. spread-out candidates that are good enough
     for candidate in candidates
         length(chosen) ≥ n && break
+        fitness(candidate) > fitness_limit && break
         too_close = any(other -> gene_distance(candidate, other) < min_distance,
                         vcat(already_chosen, chosen))
         too_close || push!(chosen, candidate)
+    end
+
+    # 2. free slots go to the best of the rest
+    for candidate in candidates
+        length(chosen) ≥ n && break
+        any(other -> other === candidate, chosen) || push!(chosen, candidate)
     end
     return chosen
 end

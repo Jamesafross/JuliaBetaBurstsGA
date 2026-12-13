@@ -297,13 +297,17 @@ end
 
     @test pick_spread_out([a, near, far], 2) == [a, near]
     @test pick_spread_out([a, near, far], 2; min_distance = 0.05) == [a, far]
-    @test pick_spread_out([a, near, far], 3; min_distance = 0.05) == [a, far]
-    @test pick_spread_out([near, far], 2; min_distance = 0.05, already_chosen = [a]) == [far]
+    # free slots are filled with the best of the rest
+    @test pick_spread_out([a, near, far], 3; min_distance = 0.05) == [a, far, near]
+    @test pick_spread_out([near, far], 2; min_distance = 0.05, already_chosen = [a]) == [far, near]
 
     # the elites skip a near copy of the best when elite_min_distance is set
     a.fitness_history = [1.0]; near.fitness_history = [1.1]; far.fitness_history = [2.0]
     @test select_elites_best([a, near, far], 2) == [a, near]
     @test select_elites_best([a, near, far], 2; min_distance = 0.05) == [a, far]
+    # ...but not for a far phenotype that is much worse than the best
+    @test select_elites_best([a, near, far], 2; min_distance = 0.05, max_fitness_ratio = 1.2) == [a, near]
+    @test select_elites_best([a, near, far], 2; min_distance = 0.05, max_fitness_ratio = 2.0) == [a, far]
 
     locals = local_random_phenotypes(30, [a], [a]; spread = 0.05, birth_gen = 4)
     @test length(locals) == 30 && isempty(duplicate_indices(vcat([a], locals)))
@@ -426,12 +430,17 @@ end
     pop[2] = new_phenotype(clamp.(pop[1].chromosome .+ 0.001, 0, 1); birth_gen = 1,
                            fitness_history = fill(2.0, 6))     # a near copy of the best
     s_div = merge(s, (mutation = merge(DEFAULT_MUTATION_SETTINGS, (min_genes_mutated = 1, tournament_size = 2)),
-                      diversity = (elite_min_distance = 0.05, n_local_random = 3, local_random_spread = 0.05)))
+                      diversity = (elite_min_distance = 0.05, elite_fitness_ratio = 0.0, n_local_random = 3, local_random_spread = 0.05)))
     nxt = next_generation(pop, 3, s_div; mutation_rate = 0.1, mutation_strength = 0.05)
     @test length(nxt) == 20 && isempty(duplicate_indices(nxt))
     @test count(ph -> ph.elite, nxt) == 5
     @test pop[1] in nxt && !(pop[2] in nxt)                    # near copy skipped
     @test count(ph -> ph.birth_generation == 3, nxt) == 15
+    # with a fitness ratio, poor far phenotypes can't take a spaced slot:
+    # the near copy (fitness 2) is kept instead of ones with fitness 3 and up
+    s_ratio = merge(s_div, (diversity = merge(s_div.diversity, (elite_fitness_ratio = 2.5,)),))
+    nxt = next_generation(pop, 3, s_ratio; mutation_rate = 0.1, mutation_strength = 0.05)
+    @test pop[1] in nxt && pop[2] in nxt && count(ph -> ph.elite, nxt) == 5
 end
 
 @testset "NSGA-II selection" begin

@@ -92,6 +92,8 @@ const CONFIG_SCHEMA = Dict{String,Vector{ConfigKey}}(
     "diversity" => [
         ConfigKey("elite_min_distance", Float64, DEFAULT_DIVERSITY_SETTINGS.elite_min_distance;
                   check = >=(0), rule = "≥ 0"),
+        ConfigKey("elite_fitness_ratio", Float64, DEFAULT_DIVERSITY_SETTINGS.elite_fitness_ratio;
+                  check = x -> x == 0 || x >= 1, rule = "0 (no limit) or ≥ 1"),
         ConfigKey("n_local_random", Int, DEFAULT_DIVERSITY_SETTINGS.n_local_random; check = >=(0), rule = "≥ 0"),
         ConfigKey("local_random_spread", Float64, DEFAULT_DIVERSITY_SETTINGS.local_random_spread;
                   check = >(0), rule = "> 0"),
