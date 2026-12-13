@@ -48,6 +48,27 @@ envelope_window_s = 1.0         # envelopes averaged in windows of this length b
 bursts = true                   # run the HMM per region: burst statistics and burst coincidence
 meg_fc = "meg_data/meg_functional_connectivity.jld2"   # made by scripts/meg_functional_connectivity.jl
 
+[fit]
+# network_fit.jl: fit the network to the MEG burst statistics with CMA-ES.
+# The 78 regions of a network run are pooled (like the MEG's regions ×
+# recordings) and scored with the GA's fitness ([fitness] in config.toml).
+# Starts from [model] phenotype, [coupling] global_coupling and
+# conduction_velocity (moved into the ranges below if outside them); the
+# simulation length is [simulation] duration_ms.
+out_dir = "Network_fit"
+local_parameters = ["η_0E", "η_0I", "σE", "σI"]  # model parameters refitted (within the GA ranges); [] keeps them all fixed
+spread_parameters = ["η_0E", "η_0I"]  # parameters given a fitted random spread across regions; [] for none
+global_coupling_range = [0.0, 4.0]
+conduction_velocity_range = [2.0, 20.0]   # m/s, coded on a log scale
+max_spread = 0.2           # largest spread (standard deviation as a fraction of the GA range)
+start_spread = 0.03
+num_generations = 30
+population_size = 0        # candidates per generation; 0 = 4 + 3 ln(number of genes)
+start_sigma = 0.15         # initial CMA-ES step size, in genes (each runs 0-1)
+num_trials = 1             # network runs per candidate (regions of all runs pooled)
+evaluate_mean = true       # also score the distribution mean each generation (Phenotype1)
+seed = 1
+
 [sweep]
 global_coupling = [0.0, 0.5, 1.0, 2.0, 4.0, 8.0]
 conduction_velocity = [2.0, 4.0, 6.0, 10.0, 20.0]

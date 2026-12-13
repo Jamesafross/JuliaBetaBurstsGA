@@ -47,6 +47,10 @@ Base.@kwdef struct NetworkSettings
     sampling_rate::Float64 = 100.0
 end
 
+"""Copy of `settings` with some fields changed, e.g. `NetworkSettings(settings; global_coupling = 2.0)`."""
+NetworkSettings(settings::NetworkSettings; changes...) =
+    NetworkSettings(; (name => getfield(settings, name) for name in fieldnames(NetworkSettings))..., changes...)
+
 """
 The connections into each region, stored as lists so the coupling sum only
 visits pairs that are connected. For region `i`, `sources[i]`, `weights[i]`

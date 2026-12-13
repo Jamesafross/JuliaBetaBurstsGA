@@ -11,9 +11,9 @@
 # The files are fetched from a fixed commit, so the result is always the same.
 # See data/connectome/README.md.
 
-using MAT, DelimitedFiles, LinearAlgebra, Statistics
-
 include(joinpath(@__DIR__, "..", "activate_project.jl"))
+
+using MAT, DelimitedFiles, LinearAlgebra, Statistics
 include(joinpath(@__DIR__, "..", "src", "network", "connectome.jl"))
 
 const SOURCE_COMMIT = "df15b24e04b79ea578b24c74a3fe405e4c9ab591"

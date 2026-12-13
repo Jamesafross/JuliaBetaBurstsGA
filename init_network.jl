@@ -50,4 +50,5 @@ function analysis_options(config::AbstractDict; bursts = config["analysis"]["bur
             envelope_window_s = a["envelope_window_s"], bursts, hmm_options)
 end
 
-logger_init(project_root; filename = "network_log.txt")
+# Scripts can set LOG_NAME before including this file (network_fit.jl uses its own log)
+logger_init(project_root; filename = @isdefined(LOG_NAME) ? LOG_NAME : "network_log.txt")

@@ -137,4 +137,62 @@ end
                                                  args = ["--heterogeneity.spread_parameters=[\"η_0E\"]"])
 end
 
+@testset "network fit" begin
+    config = load_network_config(joinpath(@__DIR__, "..", "network.toml"))
+    settings = merge(network_fit_settings_from_config(config; project_root = mktempdir()),
+                     (local_parameters = [:η_0E, :σE], spread_parameters = [:η_0I]))
+    genes = fit_genes(settings)
+    @test [g.name for g in genes] == ["global_coupling", "conduction_velocity", "η_0E", "σE", "spread_η_0I"]
+    for gene in genes, x in (0.0, 0.3, 1.0)
+        @test value_to_gene(gene, gene_to_value(gene, x)) ≈ x atol = 1e-12
+    end
+    @test gene_to_value(genes[2], 0.5) ≈ sqrt(prod(settings.conduction_velocity_range))   # log-coded
+    @test value_to_gene(genes[2], Inf) == 1.0                                              # clamped
+
+    start = starting_genes(genes, settings, params)
+    candidate = decode_candidate(start, genes, params, settings)
+    @test candidate.global_coupling ≈ config["coupling"]["global_coupling"]
+    @test candidate.base_params.η_0E ≈ params.η_0E && candidate.base_params.σE ≈ params.σE
+    @test candidate.base_params.κSEE == params.κSEE                 # not fitted: unchanged
+    @test candidate.spread ≈ [settings.start_spread]
+
+    # the regional pattern is the same in every candidate; only its size changes
+    small = candidate_region_parameters(candidate, 40, settings)
+    bigger = NetworkCandidate(candidate.base_params, 1.0, 10.0, 2 .* candidate.spread, candidate.values)
+    large = candidate_region_parameters(bigger, 40, settings)
+    offsets(ps) = [p.η_0I - params.η_0I for p in ps]
+    @test std(offsets(small)) > 0 && all(p -> p.η_0E == params.η_0E, small)
+    low, high = PARAM_BOUNDS[:η_0I]
+    inside = [low < params.η_0I + o < high for o in offsets(large)]     # not clamped at a bound
+    @test offsets(large)[inside] ≈ 2 .* offsets(small)[inside]
+
+    @test_throws ConfigError load_network_config(joinpath(@__DIR__, "..", "network.toml");
+                                                 args = ["--fit.local_parameters=[\"nope\"]"])
+    @test_throws ConfigError load_network_config(joinpath(@__DIR__, "..", "network.toml");
+                                                 args = ["--fit.start_spread=0.5"])
+
+    # two generations of a tiny fit (3 regions, 20 s runs) against made-up MEG statistics
+    meg = mktempdir()
+    for (k, suffix) in enumerate(values(BURST_STAT_SUFFIXES))
+        writedlm(joinpath(meg, "real_data_$suffix.txt"), [100.0, 0.5, 1.0, 150.0][k] .* (1 .+ 0.2 .* rand(Xoshiro(k), 2, 3)), ' ')
+    end
+    out_dir = mktempdir()
+    tiny = merge(settings, (out_dir = out_dir, num_generations = 1, population_size = 3,
+                            global_coupling_range = (0.0, 2.0), start_global_coupling = 0.5))
+    setup = (settings = tiny, genes = fit_genes(tiny), start_params = params, connectome = three_regions,
+             weights = three_regions.weights, meg_data_dir = meg,
+             network_settings = NetworkSettings(duration_ms = 20_000.0, buffer_ms = 500.0, sampling_rate = 500.0))
+    log = IOBuffer()
+    state1 = run_network_fit!(setup; io = log)
+    @test isfile(joinpath(out_dir, "Gen1", "Phenotype1", "pop_current_burst_duration.txt"))
+    @test length(vec(readdlm(joinpath(out_dir, "Gen1", "Phenotype2", "pop_current_burst_duration.txt")))) == 3
+    @test isfile(joinpath(out_dir, "Gen1", "Phenotype4", "network4.json"))
+    saved = JSON3.read(read(joinpath(out_dir, "Gen1", "Phenotype1", "phenotype1.json"), String))
+    @test length(saved.fitness_history) == 1
+    @test isfile(joinpath(out_dir, "progress.csv")) && isfile(joinpath(out_dir, "fit_state.json"))
+    # running again carries on at generation 2
+    state2 = run_network_fit!(merge(setup, (settings = merge(tiny, (num_generations = 2,)),)); io = log)
+    @test isdir(joinpath(out_dir, "Gen2")) && length(readlines(joinpath(out_dir, "progress.csv"))) == 3
+end
+
 end

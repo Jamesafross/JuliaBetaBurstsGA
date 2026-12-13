@@ -58,6 +58,28 @@ const NETWORK_CONFIG_SCHEMA = Dict{String,Vector{ConfigKey}}(
         ConfigKey("map_scaling", Vector{Float64}, Float64[]),
         ConfigKey("seed", Int, 1),
     ],
+    "fit" => [
+        # network_fit.jl: CMA-ES fit of the network to the MEG burst statistics
+        ConfigKey("out_dir", String, "Network_fit"),
+        ConfigKey("local_parameters", Vector{String}, ["η_0E", "η_0I", "σE", "σI"];
+                  check = v -> all(in(string.(GA_PARAM_ORDER)), v) && allunique(v),
+                  rule = "distinct model parameter names ($(join(GA_PARAM_ORDER, ", ")))"),
+        ConfigKey("spread_parameters", Vector{String}, ["η_0E", "η_0I"];
+                  check = v -> all(in(string.(GA_PARAM_ORDER)), v) && allunique(v),
+                  rule = "distinct model parameter names ($(join(GA_PARAM_ORDER, ", ")))"),
+        ConfigKey("global_coupling_range", Vector{Float64}, [0.0, 4.0];
+                  check = r -> length(r) == 2 && 0 <= r[1] < r[2], rule = "[low, high] with 0 ≤ low < high"),
+        ConfigKey("conduction_velocity_range", Vector{Float64}, [2.0, 20.0];
+                  check = r -> length(r) == 2 && 0 < r[1] < r[2] < Inf, rule = "[low, high] with 0 < low < high < inf"),
+        ConfigKey("max_spread", Float64, 0.2; check = >(0), rule = "> 0"),
+        ConfigKey("start_spread", Float64, 0.03; check = >=(0), rule = "≥ 0"),
+        ConfigKey("num_generations", Int, 30; check = >=(1), rule = "≥ 1"),
+        ConfigKey("population_size", Int, 0; check = x -> x == 0 || x >= 2, rule = "0 (default) or ≥ 2"),
+        ConfigKey("start_sigma", Float64, 0.15; check = >(0), rule = "> 0"),
+        ConfigKey("num_trials", Int, 1; check = >=(1), rule = "≥ 1"),
+        ConfigKey("evaluate_mean", Bool, true),
+        ConfigKey("seed", Int, 1),
+    ],
     "sweep" => [
         ConfigKey("global_coupling", Vector{Float64}, [0.0, 0.5, 1.0, 2.0, 4.0, 8.0];
                   check = v -> !isempty(v) && all(>=(0), v), rule = "non-empty, all ≥ 0"),
@@ -113,6 +135,8 @@ function check_network_config(raw::AbstractDict)
             push!(problems, "heterogeneity: give one map_scaling value per entry of map_parameters")
         isempty(h["map_parameters"]) || !isempty(h["map_file"]) ||
             push!(problems, "heterogeneity: map_parameters are set but map_file is empty")
+        f = checked["fit"]
+        f["start_spread"] <= f["max_spread"] || push!(problems, "fit: start_spread must be ≤ max_spread")
     end
     isempty(problems) || throw(ConfigError(problems))
     return checked

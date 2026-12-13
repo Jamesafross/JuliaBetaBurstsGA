@@ -18,6 +18,9 @@ __pycache__/
 Network_data/
 network_log.txt
 network_log.txt.old
+Network_fit/
+network_fit_log.txt
+network_fit_log.txt.old
 data/connectome/*.csv
 data/connectome/labels.txt
 docs/build/

@@ -1,0 +1,69 @@
+# Fit the 78-region network to the MEG burst statistics with CMA-ES.
+#
+#   julia -t auto network_fit.jl [--section.key=value ...]
+#
+# e.g. starting from the GA's generation 70:
+#   julia -t auto network_fit.jl --model.phenotype=GA_data/Gen70
+#
+# Settings are in [fit] of network.toml (what is fitted, ranges, generations,
+# population); the connectome, simulation length and starting coupling come
+# from the other sections, the HMM and fitness settings from config.toml.
+# The random pattern of the regional spread uses [heterogeneity] seed (and a
+# regional map there is applied too); [heterogeneity] spread is not used,
+# because the fit sets it.
+#
+# Each candidate is one network run (or [fit] num_trials runs): the burst
+# statistics of its 78 regions are pooled and scored like the trials of one
+# GA phenotype. Rerunning the same command carries on from the last finished
+# generation (Network_fit/fit_state.json); use a new --fit.out_dir for a
+# fresh run.
+#
+# Writes Network_fit/:
+#   Gen<g>/Phenotype<i>/       burst statistics per region (pop_current_burst_*.txt),
+#                              phenotype<i>.json (the shared model parameters) and
+#                              network<i>.json (every fitted value);
+#                              Phenotype1 is the CMA-ES mean
+#   Gen<g>/summary.txt         best and mean fitness, the new mean
+#   progress.csv               one row per generation
+#   fit_state.json             CMA-ES state, for carrying on
+#   network.toml               the settings used
+#
+# Violins of a generation, as for the GA:
+#   python scripts/plot_violins.py 5 --ga-data Network_fit
+
+const LOG_NAME = "network_fit_log.txt"
+include(joinpath(@__DIR__, "init_network.jl"))
+
+const PENALTY_FITNESS = 1e9
+const ga_config = load_config(joinpath(project_root, "config.toml"))
+const fitness_options = fitness_options_from_config(ga_config)
+set_log_scaled!(ga_config["genotype"]["log_scale"])   # local parameters coded as in the GA
+
+config = network_config
+fit_settings = network_fit_settings_from_config(config; project_root)
+start_params, phenotype_file = load_phenotype_parameters(project_path(config["model"]["phenotype"]))
+connectome, weights = load_network_connectome(config)
+genes = fit_genes(fit_settings)
+
+setup = (
+    settings         = fit_settings,
+    genes            = genes,
+    start_params     = start_params,
+    connectome       = connectome,
+    weights          = weights,
+    network_settings = network_settings_from_config(config),
+    meg_data_dir     = meg_data_dir,
+)
+
+mkpath(fit_settings.out_dir)
+open(io -> TOML.print(io, config; sorted = true), joinpath(fit_settings.out_dir, "network.toml"), "w")
+
+println("Network fit: $(number_of_regions(connectome)) regions, starting from $phenotype_file")
+println("  fitting $(length(genes)) genes: ", join((g.name for g in genes), ", "))
+println("  $(fit_settings.num_trials) × $(setup.network_settings.duration_ms / 1000) s network run(s) per candidate, ",
+        "region order $(config["connectome"]["region_order"]), fitness $(fmt_fitness_options())")
+println("  output in $(fit_settings.out_dir), details in $LOG_NAME")
+
+final_state = run_network_fit!(setup)
+best_guess = decode_candidate(reflect_into_unit.(final_state.mean), genes, start_params, fit_settings)
+println("Final CMA-ES mean: ", fmt_candidate(best_guess))

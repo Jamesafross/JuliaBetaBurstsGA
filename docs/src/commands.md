@@ -130,6 +130,12 @@ julia -t auto network.jl
 julia -t auto network.jl --coupling.global_coupling=2.5
 julia -t auto scripts/network_sweep.jl
 julia -t auto scripts/meg_functional_connectivity.jl data
+
+# fit the network to the MEG burst statistics (CMA-ES), starting from GA generation 70
+julia -t auto network_fit.jl --model.phenotype=GA_data/Gen70
+julia -t auto network_fit.jl --model.phenotype=GA_data/Gen70 --fit.out_dir=Network_fit_G2 --coupling.global_coupling=2
+julia -t auto network_fit.jl --fit.local_parameters=[] --fit.spread_parameters=[]   # only G and v
+python scripts/plot_violins.py 5 --ga-data Network_fit                              # violins of generation 5
 ```
 
 ## Tests and docs

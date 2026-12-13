@@ -68,6 +68,51 @@ analyse (the HMM per region). A 60 s sweep point without bursts takes about
   (`p = p0 * (1 + scaling * map)`, map rescaled to [0, 1]), to let the spread
   of burst statistics across regions match the MEG.
 
+## Fitting the network to the burst statistics
+
+    julia -t auto network_fit.jl --model.phenotype=GA_data/Gen70
+
+The single-region GA scores a parameter set by trials that are all copies of
+the same region, so its burst statistics can't spread as widely as the
+MEG's, which pool 78 different regions × 3 recordings. `network_fit.jl`
+instead treats the 78 regions of one network run as the "trials": each gets
+its own long-range input from the connectome (and, optionally, its own
+randomly shifted parameters). Their burst statistics are pooled and scored
+with the GA's fitness (`[fitness]` in config.toml), so the numbers are
+directly comparable with the GA's.
+
+The optimiser is CMA-ES (the same code as `cmaes.jl`). What it fits is set
+in `[fit]` of network.toml:
+
+- the global coupling G (`global_coupling_range`, default 0-4) and the
+  conduction velocity v (`conduction_velocity_range`, 2-20 m/s);
+- `local_parameters`: model parameters refitted within the GA ranges
+  (default η_0E, η_0I, σE, σI, so the drives can make up for the extra
+  input the coupling adds); the others stay at the starting phenotype's
+  values;
+- `spread_parameters`: for each, how much it varies across regions
+  (standard deviation as a fraction of its GA range, 0 to `max_spread`).
+  The random pattern is fixed by `[heterogeneity] seed`, so only its size
+  is fitted.
+
+It starts from `[model] phenotype`, `[coupling] global_coupling` and
+`conduction_velocity`, and the spreads at `start_spread`. Each generation
+scores the CMA-ES mean (Phenotype1) plus `population_size` candidates
+(default 4 + 3 ln(genes), 10 for the default 8 genes), all on the same noise.
+The networks of a generation are simulated in parallel (one thread each),
+then each goes through the HMM. Rerunning the same command carries on from
+the last finished generation; give a new `--fit.out_dir` for a fresh run.
+
+Output in `Network_fit/`: `Gen<g>/Phenotype<i>/` (per-region burst
+statistics, `phenotype<i>.json`, `network<i>.json` with every fitted value),
+`Gen<g>/summary.txt`, `progress.csv`, and the CMA-ES state. The GA's violin
+script reads it: `python scripts/plot_violins.py 5 --ga-data Network_fit`.
+
+The region order (`connectome.region_order`) does not matter for the pooled
+burst statistics; it only matters for comparing connectivity with the MEG.
+
+Code: `src/network/network_model_fit.jl`.
+
 Code: `src/network/` (`connectome.jl`, `network_model.jl`,
 `regional_heterogeneity.jl`, `functional_connectivity.jl`,
 `network_analysis.jl`, `network_config.jl`, `network_plots.jl`), loaded by
