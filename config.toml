@@ -26,7 +26,7 @@ strength_max = 0.08
 stagnation_soft = 8
 stagnation_hard = 50
 improvement_tol = 0.0           # the best must improve by more than this to count (fitness units; ~noise, e.g. 0.03, stops lucky re-scores resetting stagnation)
-min_genes_mutated = 0           # every child gets at least this many mutated genes (1: no child is just a blend of its parents)
+min_genes_mutated = 1           # every child gets at least this many mutated genes (1: no child is just a blend of its parents; was 0)
 crossover_probability = 0.9     # chance two parents are blended rather than copied
 tournament_size = 3             # phenotypes per tournament when picking parents (2: gentler selection, more diversity)
 elite_offspring_rate = 0.1      # mutation of the n_elite_offspring children of the long-run elites
@@ -37,9 +37,11 @@ elite_offspring_strength = 0.1
 # root mean square gene difference: 0.1 ≈ 10% of each range, and uniformly
 # random phenotypes are about 0.41 apart. Each generation's summary and
 # GA_data/progress.csv log the gene spread of the population and of the top 10.
-# The values below change nothing.
-elite_min_distance = 0.0        # elites must be at least this far from every better elite (0: off); near copies of the best are skipped
-n_local_random = 0              # of the random phenotypes, this many are scattered around the elites instead of uniform
+# On by default since 2026-12-13 (a run had collapsed to gene spread 0.02 with
+# elites 0.006 apart); set elite_min_distance = 0 and n_local_random = 0 for
+# the old behaviour.
+elite_min_distance = 0.03       # elites must be at least this far from every better elite (0: off); near copies of the best are skipped
+n_local_random = 10             # of the random phenotypes (15 with the [ga] settings above), this many are scattered around the elites instead of uniform
 local_random_spread = 0.1       # gene std of those (every gene moves)
 
 [early_stop]
