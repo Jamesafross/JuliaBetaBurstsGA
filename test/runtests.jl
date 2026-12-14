@@ -169,10 +169,11 @@ end
     # MEG reference files: a clear error when one is missing
     d = mktempdir()
     @test_throws ArgumentError check_meg_reference(d)
-    for suffix in values(BURST_STAT_SUFFIXES)
+    for suffix in ("burst_duration", "burst_power", "num_bursts")
         write(joinpath(d, "real_data_$suffix.txt"), "1 2 3\n")
     end
     @test check_meg_reference(d) === nothing
+    @test_throws ArgumentError check_meg_reference(d; stats = (:duration, :interval))
     rm(joinpath(d, "real_data_burst_power.txt"))
     @test occursin("real_data_burst_power.txt", sprint(showerror, try check_meg_reference(d) catch e; e end))
     # config.local.toml next to config.toml: its keys win, the rest is kept

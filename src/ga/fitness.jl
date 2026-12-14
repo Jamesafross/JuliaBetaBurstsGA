@@ -54,16 +54,16 @@ function stat_scale(meg_values::AbstractVector, scale::Symbol)
 end
 
 """
-    check_meg_reference(meg_data_dir)
+    check_meg_reference(meg_data_dir; stats = (:duration, :power, :num_bursts))
 
-Stop with a clear error if any MEG reference file
-`meg_data_dir/real_data_<suffix>.txt` is missing. The GA and CMA-ES call this
+Stop with a clear error if the MEG reference file
+`meg_data_dir/real_data_<suffix>.txt` of any statistic in `stats` is missing. The GA and CMA-ES call this
 before the first generation, so a missing file is found at once instead of
 failing every phenotype's fitness. `meg_data/` is not in git: the files come
 from `scripts/make_meg_reference.jl`, or are copied from another machine.
 """
-function check_meg_reference(meg_data_dir::AbstractString)
-    names = ["real_data_$(suffix).txt" for suffix in values(BURST_STAT_SUFFIXES)]
+function check_meg_reference(meg_data_dir::AbstractString; stats = (:duration, :power, :num_bursts))
+    names = ["real_data_$(getproperty(BURST_STAT_SUFFIXES, name)).txt" for name in stats]
     missing_files = filter(name -> !isfile(joinpath(meg_data_dir, name)), names)
     isempty(missing_files) && return nothing
     throw(ArgumentError("""MEG reference data missing in $meg_data_dir: $(join(missing_files, ", ")).
