@@ -43,6 +43,7 @@ Then, from anywhere:
     ga run main latest                 # carry on from the last finished generation
     ga run main --ga.mode=nsga2        # overrides work as before
     ga run network [GEN]               # network_fit.jl from the best phenotype of Gen<GEN>
+    ga run fc_fit [GEN]                # fc_fit.jl: fit the network's beta FC to the structural connectome
     ga run network_single [GEN]        # network.jl: one network run of that phenotype
     ga run cmaes [GEN]                 # CMA-ES started at the best phenotype of Gen<GEN>
     ga run plot_violins 40             # scripts/plot_violins.py 40 (python3)

@@ -6,6 +6,11 @@
 
 const ORTHOGONALISATION_METHODS = ("pairwise", "symmetric", "none")
 
+# [fc_fit] choices (see src/network/structure_fc_fit.jl and structure_function.jl)
+const FC_TARGETS = ("structure", "meg")
+const SIMILARITY_MEASURES = ("pearson", "spearman", "eigenmodes")
+const EIGENMODE_BASES = ("laplacian", "adjacency")
+
 const NETWORK_CONFIG_SCHEMA = Dict{String,Vector{ConfigKey}}(
     "model" => [
         # a phenotype<i>.json file, or a GA_data/Gen<g> folder (its best
@@ -81,6 +86,36 @@ const NETWORK_CONFIG_SCHEMA = Dict{String,Vector{ConfigKey}}(
         ConfigKey("save_fc", Bool, true),
         ConfigKey("seed", Int, 1),
     ],
+    "fc_fit" => [
+        # fc_fit.jl: CMA-ES fit of the network's beta FC to the structure or the MEG FC
+        ConfigKey("out_dir", String, "FC_fit"),
+        ConfigKey("target", String, "structure"; check = in(FC_TARGETS),
+                  rule = join(repr.(FC_TARGETS), " or ")),
+        ConfigKey("measure", String, "pearson"; check = in(SIMILARITY_MEASURES),
+                  rule = join(repr.(SIMILARITY_MEASURES), ", ")),
+        ConfigKey("eigenmode_basis", String, "laplacian"; check = in(EIGENMODE_BASES),
+                  rule = join(repr.(EIGENMODE_BASES), " or ")),
+        ConfigKey("n_eigenmodes", Int, 0; check = >=(0), rule = "≥ 0 (0 = all)"),
+        ConfigKey("duration_ms", Float64, 120_000.0; check = >(0), rule = "> 0"),
+        ConfigKey("local_parameters", Vector{String}, String[];
+                  check = v -> all(in(string.(GA_PARAM_ORDER)), v) && allunique(v),
+                  rule = "distinct model parameter names ($(join(GA_PARAM_ORDER, ", ")))"),
+        ConfigKey("spread_parameters", Vector{String}, String[];
+                  check = v -> all(in(string.(GA_PARAM_ORDER)), v) && allunique(v),
+                  rule = "distinct model parameter names ($(join(GA_PARAM_ORDER, ", ")))"),
+        ConfigKey("global_coupling_range", Vector{Float64}, [0.0, 4.0];
+                  check = r -> length(r) == 2 && 0 <= r[1] < r[2], rule = "[low, high] with 0 ≤ low < high"),
+        ConfigKey("conduction_velocity_range", Vector{Float64}, [2.0, 20.0];
+                  check = r -> length(r) == 2 && 0 < r[1] < r[2] < Inf, rule = "[low, high] with 0 < low < high < inf"),
+        ConfigKey("max_spread", Float64, 0.2; check = >(0), rule = "> 0"),
+        ConfigKey("start_spread", Float64, 0.03; check = >=(0), rule = "≥ 0"),
+        ConfigKey("num_generations", Int, 20; check = >=(1), rule = "≥ 1"),
+        ConfigKey("population_size", Int, 0; check = x -> x == 0 || x >= 2, rule = "0 (default) or ≥ 2"),
+        ConfigKey("start_sigma", Float64, 0.2; check = >(0), rule = "> 0"),
+        ConfigKey("num_trials", Int, 1; check = >=(1), rule = "≥ 1"),
+        ConfigKey("evaluate_mean", Bool, true),
+        ConfigKey("seed", Int, 1),
+    ],
     "sweep" => [
         ConfigKey("global_coupling", Vector{Float64}, [0.0, 0.5, 1.0, 2.0, 4.0, 8.0];
                   check = v -> !isempty(v) && all(>=(0), v), rule = "non-empty, all ≥ 0"),
@@ -138,6 +173,10 @@ function check_network_config(raw::AbstractDict)
             push!(problems, "heterogeneity: map_parameters are set but map_file is empty")
         f = checked["fit"]
         f["start_spread"] <= f["max_spread"] || push!(problems, "fit: start_spread must be ≤ max_spread")
+        c = checked["fc_fit"]
+        c["start_spread"] <= c["max_spread"] || push!(problems, "fc_fit: start_spread must be ≤ max_spread")
+        c["measure"] != "eigenmodes" || c["target"] == "structure" ||
+            push!(problems, "fc_fit: measure = \"eigenmodes\" compares with the structural eigenmodes, so needs target = \"structure\"")
     end
     isempty(problems) || throw(ConfigError(problems))
     return checked

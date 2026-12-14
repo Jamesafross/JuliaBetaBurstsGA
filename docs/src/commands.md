@@ -58,6 +58,25 @@ export GA_EMAIL_USER="you@gmail.com" GA_EMAIL_PASSWORD="app password" GA_EMAIL_T
 ./run main.jl --email.enabled=true --email.every_n_generations=5
 ```
 
+## Fit the network's FC to the structural connectome
+
+```bash
+# CMA-ES on global coupling and conduction velocity: 1 - Pearson r of the model
+# beta AEC with the connectome (settings in [fc_fit] of network.toml)
+julia -t auto fc_fit.jl --model.phenotype=GA_data/Gen70
+ga run fc_fit
+
+# rank correlation, or alignment with the structural eigenmodes (first 10 Laplacian modes)
+julia -t auto fc_fit.jl --fc_fit.measure="spearman"
+julia -t auto fc_fit.jl --fc_fit.measure="eigenmodes" --fc_fit.n_eigenmodes=10 --fc_fit.out_dir=FC_fit_modes
+
+# fit to the MEG beta AEC instead
+julia -t auto fc_fit.jl --fc_fit.target="meg" --fc_fit.out_dir=FC_fit_meg
+
+# plot the best candidate of generation 10 against its target
+python scripts/plot_fc.py 10 --fit-dir FC_fit
+```
+
 ## GA then network fit (pipeline)
 
 ```bash
