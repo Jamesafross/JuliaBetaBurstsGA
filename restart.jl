@@ -16,4 +16,8 @@ population = make_population_from_data(joinpath(ga_data_dir, "Gen$(restart_gen -
 # phenotype twice: swap the extra copies for random phenotypes.
 n_replaced = replace_duplicates_with_random!(population, restart_gen - 1)
 n_replaced > 0 && log_info("Replaced $n_replaced duplicate phenotypes with random ones")
+# Early-stopped phenotypes of the saved generation are scored again now, so
+# their penalty from that generation is not kept in their mean fitness.
+n_cleared = forget_penalty_scores!(population)
+n_cleared > 0 && log_info("Cleared the penalty score of $n_cleared early-stopped or failed phenotypes")
 final_population = run_ga!(population, restart_gen:ga_settings.num_generations, ga_settings)
