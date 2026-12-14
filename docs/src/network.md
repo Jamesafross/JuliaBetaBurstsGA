@@ -120,7 +120,16 @@ for the best-fitness phenotype, `aec_vs_meg_mean` for the CMA-ES mean,
 `aec_vs_meg_highest`). The connectivity is a record only, not part of the
 fitness. Without `meg_data/meg_functional_connectivity.jld2` the matrices
 are still saved and the correlations are NaN. Remember the MEG region order
-is not confirmed (`connectome.region_order`, default `"nottingham"`). The GA's violin
+is not confirmed (`connectome.region_order`, default `"nottingham"`).
+
+To look at one phenotype's network, `python scripts/plot_fc.py GEN [PHENOTYPE]`
+(default: the generation's best) draws the model and MEG AEC matrices, each
+connection's model AEC against its MEG AEC, and the strongest model
+connections on a circle of regions (`--edges`, default 2%). It saves
+`beta_fc.png` in the phenotype's folder. It reads `region_labels.txt` and
+`meg_beta_aec.csv`, which `network_fit.jl` writes in its output folder when
+it starts. It finds `Network_fit/` or `Pipeline_network_fit/` (the
+pipeline's network fit) by itself; other folders with `--fit-dir`. The GA's violin
 script reads it: `python scripts/plot_violins.py 5 --ga-data Network_fit`.
 
 The region order (`connectome.region_order`) does not matter for the pooled

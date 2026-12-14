@@ -199,6 +199,8 @@ end
     @test fc["aec"] ≈ aec && fc["aec_vs_meg"] ≈ connectivity_similarity(aec, setup.fc.meg_aec)
     network = JSON3.read(read(joinpath(out_dir, "Gen1", "Phenotype2", "network2.json"), String))
     @test network.aec_vs_meg ≈ fc["aec_vs_meg"]
+    @test readdlm(joinpath(out_dir, "meg_beta_aec.csv"), ',') ≈ setup.fc.meg_aec
+    @test readlines(joinpath(out_dir, "region_labels.txt")) == three_regions.labels
     @test occursin("aec_vs_meg_best", first(readlines(joinpath(out_dir, "progress.csv"))))
     # running again carries on at generation 2
     state2 = run_network_fit!(merge(setup, (settings = merge(tiny, (num_generations = 2,)),)); io = log)

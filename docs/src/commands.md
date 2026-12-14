@@ -186,6 +186,9 @@ julia -t auto network_fit.jl --model.phenotype=GA_data/Gen70
 julia -t auto network_fit.jl --model.phenotype=GA_data/Gen70 --fit.out_dir=Network_fit_G2 --coupling.global_coupling=2
 julia -t auto network_fit.jl --fit.local_parameters=[] --fit.spread_parameters=[]   # only G and v
 python scripts/plot_violins.py 5 --ga-data Network_fit                              # violins of generation 5
+python scripts/plot_fc.py 5                                                          # beta FC of the best phenotype of generation 5
+python scripts/plot_fc.py 5 --fit-dir Pipeline_network_fit                         # the same for pipeline.jl's network fit
+python scripts/plot_fc.py 5 1 --edges 0.05                                            # phenotype 1 (CMA-ES mean), 5% of connections drawn
 ```
 
 ## Tests and docs
