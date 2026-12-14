@@ -30,10 +30,43 @@ Simplest of all: the `./run` script in this folder does it for you
 (`julia -t auto --project=. ...`), so the commands below are written as
 `./run main.jl`. Plain `julia -t auto main.jl` works just the same.
 
+### The `ga` command
+
+To run things by short name from any folder, install the `ga` command once:
+
+    ./install.sh          # links bin/ga into ~/.local/bin
+
+Then, from anywhere:
+
+    ga run main                        # new GA run (main.jl)
+    ga run main 70                     # carry on the GA from GA_data/Gen70 (restart.jl 71)
+    ga run main latest                 # carry on from the last finished generation
+    ga run main --ga.mode=nsga2        # overrides work as before
+    ga run network [GEN]               # network_fit.jl from the best phenotype of Gen<GEN>
+    ga run network_single [GEN]        # network.jl: one network run of that phenotype
+    ga run cmaes [GEN]                 # CMA-ES started at the best phenotype of Gen<GEN>
+    ga run plot_violins 40             # scripts/plot_violins.py 40 (python3)
+    ga test                            # test/runtests.jl
+    ga test email                      # scripts/send_test_email.jl
+    ga list                            # every name ga run knows
+    ga julia                           # REPL with this project's packages
+    ga setup                           # install / update the packages
+
+For `network`, `network_single` and `cmaes`, GEN defaults to the last
+finished generation (the highest `GA_data/Gen<g>` with a `gen_info.json`).
+Any other name is a script: `ga run restart 71`, `ga run gene_edges 40`.
+
+`ga` always runs inside this repository folder, so output still goes to
+`GA_data/` here and paths like `GA_data/Gen40` work as before; give your own
+files as absolute paths. Julia scripts use this repository's own package
+environment (`Project.toml`, like a Python virtual environment), not your
+global one. The link points at this clone, so `git pull` updates `ga` too.
+
 ## Run
 
     ./run main.jl                                # GA from a random population
     ./run restart.jl GEN                         # restart from GA_data/Gen<GEN-1>
+    ./run pipeline.jl                            # GA, then the network fit once [pipeline] says (see docs: running.md)
     ./run cmaes.jl                               # CMA-ES instead of the GA (rerun to resume)
     ./run scripts/make_meg_reference.jl          # recompute meg_data/real_data_*.txt
     ./run test/runtests.jl                       # tests
@@ -190,6 +223,7 @@ To use a newer HMMMAR after it changes: `julia --project=. -e 'using Pkg; Pkg.up
 ## Layout
 
     main.jl, restart.jl    entry points (GA)
+    pipeline.jl            entry point (GA, then the network fit)
     cmaes.jl               entry point (CMA-ES)
     sweep.jl               entry point (parameter sweep)
     init.jl                loads the code, config.toml and the log

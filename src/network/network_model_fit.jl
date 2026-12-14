@@ -19,6 +19,11 @@
 #                            standard deviation of its regional spread as a
 #                            fraction of its GA range, between 0 and [fit] max_spread
 #
+# Every candidate's beta-band functional connectivity (amplitude envelope
+# correlation, computed as for the MEG) is saved too, with its correlation
+# with the MEG AEC. It is not part of the fitness (yet): it is a record of
+# how the coupling shapes the network's connectivity.
+#
 # CMA-ES itself is the code in src/ga/cmaes.jl, used unchanged. Run with
 # network_fit.jl; settings in [fit] of network.toml.
 
@@ -70,6 +75,7 @@ function network_fit_settings_from_config(config::AbstractDict; project_root::Ab
         start_sigma               = fit["start_sigma"],
         num_trials                = fit["num_trials"],
         evaluate_mean             = fit["evaluate_mean"],
+        save_fc                   = fit["save_fc"],
         seed                      = fit["seed"],
         out_dir                   = out_dir,
         heterogeneity             = heterogeneity_settings_from_config(config),
@@ -209,19 +215,101 @@ function score_candidate(output, candidate_dir::AbstractString, sampling_rate::R
 end
 
 """
-    save_candidate(candidate_dir, index, candidate, x, fitness, gen)
+    fc_settings_from_config(config, n_regions; meg_fc_path) -> NamedTuple
+
+How the network fit computes each candidate's functional connectivity: the
+envelope correlation settings of [analysis] in network.toml (`band`,
+`orthogonalisation`, `window_s`) and the MEG beta AEC to compare with
+(`meg_aec`, `nothing` if scripts/meg_functional_connectivity.jl has not been
+run or its region count differs from the network's).
+"""
+function fc_settings_from_config(config::AbstractDict, n_regions::Integer; meg_fc_path::AbstractString)
+    analysis = config["analysis"]
+    meg_fc = load_meg_connectivity(meg_fc_path)
+    meg_aec = meg_fc === nothing ? nothing : meg_fc[:aec]
+    if meg_aec !== nothing && size(meg_aec, 1) != n_regions
+        log_info("MEG AEC in $meg_fc_path has $(size(meg_aec, 1)) regions, the network $n_regions: not compared")
+        meg_aec = nothing
+    end
+    return (band = Tuple(analysis["band"]), orthogonalisation = analysis["orthogonalisation"],
+            window_s = analysis["envelope_window_s"], meg_aec)
+end
+
+"""
+    candidate_beta_aec(output, n_regions, sampling_rate, fc_settings) -> Matrix
+
+Beta-band amplitude envelope correlation (regions × regions) of a
+candidate's network output, as stacked by `simulate_candidate`
+((regions × trials) × samples). Each trial is resampled to the HMM rate and
+goes through `envelope_correlation`, exactly as each MEG recording does in
+scripts/meg_functional_connectivity.jl; the trials' matrices are averaged
+(as the MEG recordings' are).
+"""
+function candidate_beta_aec(output::AbstractMatrix, n_regions::Integer, sampling_rate::Real, fc_settings)
+    analysis_fs = Float64(get(hmm_options, :new_fs, 100.0))
+    n_trials = size(output, 1) ÷ n_regions
+    trial_aecs = map(1:n_trials) do trial
+        regions = (trial - 1) * n_regions + 1:trial * n_regions
+        resampled = resample_rows(output[regions, :], sampling_rate, analysis_fs)
+        envelope_correlation(resampled, analysis_fs; band = fc_settings.band,
+                             orthogonalisation = fc_settings.orthogonalisation,
+                             window_s = fc_settings.window_s)
+    end
+    return mean(trial_aecs)
+end
+
+"""
+    save_candidate_fc(candidate_dir, aec, aec_vs_meg, fc_settings)
+
+Save a candidate's beta AEC as `beta_aec.csv` (the plain matrix, regions in
+network.toml's region order) and `functional_connectivity.jld2` (the matrix,
+its correlation with the MEG AEC and the settings used).
+"""
+function save_candidate_fc(candidate_dir::AbstractString, aec::AbstractMatrix, aec_vs_meg::Real, fc_settings)
+    writedlm(joinpath(candidate_dir, "beta_aec.csv"), aec, ',')
+    JLD2.jldsave(joinpath(candidate_dir, "functional_connectivity.jld2"); aec, aec_vs_meg,
+                 band = collect(fc_settings.band), orthogonalisation = fc_settings.orthogonalisation,
+                 window_s = fc_settings.window_s)
+    return candidate_dir
+end
+
+"""
+    candidate_fc(output, candidate_dir, n_regions, sampling_rate, fc_settings) -> Float64
+
+Compute and save a candidate's beta AEC; returns its correlation with the
+MEG AEC (upper triangles), or NaN without MEG AEC or when the simulation
+failed. Any error is logged, not thrown: the connectivity is a record and
+must not stop the fit.
+"""
+function candidate_fc(output, candidate_dir::AbstractString, n_regions::Integer, sampling_rate::Real, fc_settings)
+    output === nothing && return NaN
+    try
+        aec = candidate_beta_aec(output, n_regions, sampling_rate, fc_settings)
+        aec_vs_meg = fc_settings.meg_aec === nothing ? NaN : connectivity_similarity(aec, fc_settings.meg_aec)
+        save_candidate_fc(candidate_dir, aec, aec_vs_meg, fc_settings)
+        return aec_vs_meg
+    catch e
+        log_info("$candidate_dir: functional connectivity FAILED: $(sprint(showerror, e))")
+        return NaN
+    end
+end
+
+"""
+    save_candidate(candidate_dir, index, candidate, x, fitness, gen; aec_vs_meg = NaN)
 
 Save a candidate as `phenotype<index>.json` (the shared model parameters,
 in the GA's format, so scripts/plot_violins.py can read the run) and
-`network<index>.json` (every fitted value and gene).
+`network<index>.json` (every fitted value and gene, and the correlation of
+its beta AEC with the MEG's, `null` when not computed).
 """
 function save_candidate(candidate_dir::AbstractString, index::Integer, candidate::NetworkCandidate,
-                        x::AbstractVector, fitness::Real, gen::Integer)
+                        x::AbstractVector, fitness::Real, gen::Integer; aec_vs_meg::Real = NaN)
     phenotype = from_chromosome_phenotype(encode_params(candidate.base_params), gen)
     push!(phenotype.fitness_history, fitness)
     save_phenotype_json(phenotype, joinpath(candidate_dir, "phenotype$(index).json"))
     network = Dict{String,Any}("fitness" => fitness, "genes" => collect(x),
-                               "values" => Dict(candidate.values))
+                               "values" => Dict(candidate.values),
+                               "aec_vs_meg" => isfinite(aec_vs_meg) ? aec_vs_meg : nothing)
     open(io -> JSON3.pretty(io, network), joinpath(candidate_dir, "network$(index).json"), "w")
     return candidate_dir
 end
@@ -231,14 +319,16 @@ fmt_candidate(candidate::NetworkCandidate) =
     join(("$name=$(round(value; sigdigits = 3))" for (name, value) in candidate.values), " ")
 
 """
-    evaluate_network_generation(candidates_x, gen_dir, setup; seed, io) -> Vector{Float64}
+    evaluate_network_generation(candidates_x, gen_dir, setup; seed, io) -> (fitnesses, aec_vs_meg)
 
 Evaluate the candidates (one gene vector each) of one generation. All
 network simulations run first, in parallel on the Julia threads (each one
 is single-threaded); then each candidate's regions go through the HMM (which
-is threaded over regions) and the fitness. Candidate `i` is saved in
+is threaded over regions), the fitness and, if `setup.fc` is given (see
+`fc_settings_from_config`), the beta AEC. Candidate `i` is saved in
 `gen_dir/Phenotype<i>/`. Returns the fitnesses (`PENALTY_FITNESS` for
-failures).
+failures) and each candidate's AEC correlation with the MEG (NaN when not
+computed).
 """
 function evaluate_network_generation(candidates_x::Vector{Vector{Float64}}, gen_dir::AbstractString,
                                      setup; seed, gen::Integer, io::IO = stdout)
@@ -262,6 +352,8 @@ function evaluate_network_generation(candidates_x::Vector{Vector{Float64}}, gen_
     println(io, "  simulated in $(round(simulation_time / 60; digits = 1)) min"); flush(io)
 
     fitnesses = fill(PENALTY_FITNESS, n)
+    aec_vs_meg = fill(NaN, n)
+    fc_settings = get(setup, :fc, nothing)
     stats = fitness_options_stats()
     for i in 1:n
         candidate_dir = joinpath(gen_dir, "Phenotype$(i)")
@@ -273,19 +365,25 @@ function evaluate_network_generation(candidates_x::Vector{Vector{Float64}}, gen_
             (fitness = PENALTY_FITNESS, terms = nothing, n_without_bursts = 0,
              err = "HMM failed: $(first(sprint(showerror, e), 100))")
         end
+        if fc_settings !== nothing
+            aec_vs_meg[i] = candidate_fc(outputs[i], candidate_dir, number_of_regions(setup.connectome),
+                                         setup.network_settings.sampling_rate, fc_settings)
+        end
         outputs[i] = nothing     # free the memory
         fitnesses[i] = result.fitness
-        save_candidate(candidate_dir, i, candidates[i], candidates_x[i], result.fitness, gen)
+        save_candidate(candidate_dir, i, candidates[i], candidates_x[i], result.fitness, gen;
+                       aec_vs_meg = aec_vs_meg[i])
         terms = result.terms === nothing ? "" :
                 join(("$(name) $(fmt(getproperty(result.terms, name)))" for name in stats), ", ")
         problem = result.err !== nothing ? "  [$(result.err)]" :
                   result.n_without_bursts > 0 ? "  [$(result.n_without_bursts) regions without bursts]" : ""
-        line = "  $(lpad(i, 3))  fitness $(rpad(fmt(result.fitness), 8)) $terms  " *
+        fc_text = isfinite(aec_vs_meg[i]) ? "  AEC vs MEG r $(fmt(aec_vs_meg[i]))" : ""
+        line = "  $(lpad(i, 3))  fitness $(rpad(fmt(result.fitness), 8)) $terms$fc_text  " *
                "($(round(time() - start_time; digits = 0)) s)$problem\n       $(fmt_candidate(candidates[i]))"
         println(io, line); flush(io)
         log_info("Gen $gen candidate $i: $line")
     end
-    return fitnesses
+    return (; fitnesses, aec_vs_meg)
 end
 
 """
@@ -344,8 +442,8 @@ function run_network_fit!(setup; io::IO = stdout)
         sampled = sample_candidates(state, params.λ, rng)
         candidates_x = [reflect_into_unit.(column) for column in eachcol(sampled)]
         settings.evaluate_mean && pushfirst!(candidates_x, reflect_into_unit.(state.mean))
-        fitnesses = evaluate_network_generation(candidates_x, gen_dir, setup;
-                                                seed = generation_seed(settings.seed, gen), gen, io)
+        fitnesses, aec_vs_meg = evaluate_network_generation(candidates_x, gen_dir, setup;
+                                                            seed = generation_seed(settings.seed, gen), gen, io)
 
         sampled_fitnesses = fitnesses[(1 + offset):end]
         n_scored = count(<(PENALTY_FITNESS), sampled_fitnesses)
@@ -359,12 +457,15 @@ function run_network_fit!(setup; io::IO = stdout)
         best = argmin(fitnesses)
         mean_fitness = settings.evaluate_mean ? fitnesses[1] : NaN
         mean_candidate = decode_candidate(reflect_into_unit.(state.mean), genes, setup.start_params, settings)
+        best_aec_vs_meg = isempty(filter(isfinite, aec_vs_meg)) ? NaN : maximum(filter(isfinite, aec_vs_meg))
         elapsed = time() - start_time
         summary = """
             Network fit, generation $gen ($(round(elapsed / 60; digits = 1)) min)
             best this generation: Phenotype$best, fitness $(fmt(fitnesses[best]))
             $(settings.evaluate_mean ? "distribution mean (Phenotype1): fitness $(fmt(mean_fitness))\n" : "")\
             $n_scored of $(params.λ) sampled candidates scored
+            beta AEC vs MEG (r): best phenotype $(fmt(aec_vs_meg[best]))\
+            $(settings.evaluate_mean ? ", mean $(fmt(aec_vs_meg[1]))" : ""), highest $(fmt(best_aec_vs_meg))
             new mean: $(fmt_candidate(mean_candidate))
             CMA-ES: $(fmt_cmaes_state(state))
             """
@@ -380,6 +481,9 @@ function run_network_fit!(setup; io::IO = stdout)
             median_this_gen = isempty(scored) ? NaN : median(scored),
             best_phenotype = best,
             n_failed = length(fitnesses) - length(scored),
+            aec_vs_meg_best = aec_vs_meg[best],
+            aec_vs_meg_mean = settings.evaluate_mean ? aec_vs_meg[1] : NaN,
+            aec_vs_meg_highest = best_aec_vs_meg,
             sigma = state.sigma,
             minutes = round(elapsed / 60; digits = 2),
         ))

@@ -39,7 +39,7 @@ Twins are scored on the same trials, so the shorter history adds nothing.
 """
 function duplicate_indices(population::Vector{Phenotype}; tol::Real = DUPLICATE_GENE_TOLERANCE)
     # visit the longest histories first, so they are the copies that are kept
-    order = sortperm([length(ph.fitness_history) for ph in population]; rev = true, alg = MergeSort)
+    order = sortperm([length(phenotype.fitness_history) for phenotype in population]; rev = true, alg = MergeSort)
     kept = Phenotype[]
     duplicates = Int[]
     for i in order

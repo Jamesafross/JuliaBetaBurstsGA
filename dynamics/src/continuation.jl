@@ -54,7 +54,7 @@ end
 
 The bifurcation points of `kind` (:hopf, :fold or :bp) found on a branch.
 """
-special_points(branch, kind::Symbol) = [sp for sp in branch.specialpoint if sp.type === kind]
+special_points(branch, kind::Symbol) = [point for point in branch.specialpoint if point.type === kind]
 
 """
     two_parameter_curves(params, branch, range_E, range_I; max_steps = 2000)
@@ -69,8 +69,8 @@ function two_parameter_curves(params, branch, range_E, range_I; max_steps::Integ
     other = BifurcationKit.getlens(branch) == DRIVE_LENS.E ? DRIVE_LENS.I : DRIVE_LENS.E
     range_other = other == DRIVE_LENS.I ? range_I : range_E
     width = range_other[2] - range_other[1]
-    for (index, sp) in enumerate(branch.specialpoint)
-        sp.type in (:hopf, :bp, :fold) || continue
+    for (index, point) in enumerate(branch.specialpoint)
+        point.type in (:hopf, :bp, :fold) || continue
         options = ContinuationPar(branch.contparams; p_min = range_other[1], p_max = range_other[2],
                                   ds = width / 1000, dsmax = width / 100, max_steps = max_steps,
                                   detect_bifurcation = 0)
@@ -80,12 +80,12 @@ function two_parameter_curves(params, branch, range_E, range_I; max_steps::Integ
                          detect_codim2_bifurcation = 0,
                          start_with_eigen = true, update_minaug_every_step = 1)
         catch e
-            @warn "could not follow the $(sp.type) point at drive $(sp.param)" exception = e
+            @warn "could not follow the $(point.type) point at drive $(point.param)" exception = e
             continue
         end
         drive_E = [getproperty(r, :η_0E) for r in curve.branch]
         drive_I = [getproperty(r, :η_0I) for r in curve.branch]
-        push!(curves, (kind = sp.type === :hopf ? :hopf : :fold, drive_E, drive_I))
+        push!(curves, (kind = point.type === :hopf ? :hopf : :fold, drive_E, drive_I))
     end
     return curves
 end

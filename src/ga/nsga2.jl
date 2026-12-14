@@ -140,7 +140,7 @@ Rank the evaluated `population` on its `mean_objectives`:
 fronts themselves (see `pareto_fronts`).
 """
 function pareto_ranking(population::Vector{Phenotype}, n_objectives::Integer; tolerance::Real = 0.0)
-    objectives = [mean_objectives(ph, n_objectives) for ph in population]
+    objectives = [mean_objectives(phenotype, n_objectives) for phenotype in population]
     fronts = pareto_fronts(objectives; tolerance)
     front_number = zeros(Int, length(population))
     crowding = zeros(length(population))

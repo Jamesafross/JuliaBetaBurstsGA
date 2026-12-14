@@ -63,3 +63,5 @@ network.local.toml
 .vscode/
 *.swp
 .ipynb_checkpoints/
+# GA then network fit (pipeline.jl)
+Pipeline_network_fit/

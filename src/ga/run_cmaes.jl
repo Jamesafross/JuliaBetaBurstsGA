@@ -40,6 +40,10 @@ function cmaes_settings_from_config(cfg::AbstractDict; project_root::AbstractStr
             ""
         end
     end
+    if !isempty(start_file)
+        full_start = isabspath(start_file) ? start_file : joinpath(project_root, start_file)
+        isdir(full_start) && (start_file = best_phenotype_file_in_generation(full_start))
+    end
     start = isempty(start_file) ? fill(0.5, n_genes) : chromosome_from_json(start_file, project_root)
     output = cfg["output"]
     return (
@@ -95,8 +99,20 @@ function best_ga_phenotype_file(ga_data_dir::AbstractString)
     end
     isempty(generations) && throw(ArgumentError(
         "cmaes.start = \"ga_best\": no finished GA generation in $ga_data_dir"))
-    gen_dir = joinpath(ga_data_dir, "Gen$(maximum(generations))")
-    index = JSON3.read(read(joinpath(gen_dir, "gen_info.json"), String)).top_min.index
+    return best_phenotype_file_in_generation(joinpath(ga_data_dir, "Gen$(maximum(generations))"))
+end
+
+"""
+    best_phenotype_file_in_generation(gen_dir) -> String
+
+The `phenotype<i>.json` of the best phenotype (lowest mean fitness) of one
+finished generation folder, e.g. `GA_data/Gen70`, read from its
+`gen_info.json`. Used for `[cmaes] start = "GA_data/Gen70"`.
+"""
+function best_phenotype_file_in_generation(gen_dir::AbstractString)
+    info_file = joinpath(gen_dir, "gen_info.json")
+    isfile(info_file) || throw(ArgumentError("$gen_dir has no gen_info.json: is that generation finished?"))
+    index = JSON3.read(read(info_file, String)).top_min.index
     return joinpath(gen_dir, "Phenotype$index", "phenotype$index.json")
 end
 

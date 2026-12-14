@@ -124,10 +124,15 @@ Email (`settings.email`, from `[email]`, off by default): every
 `every_n_generations` generations and at the last one, a summary is emailed
 with the fitness and violin plots attached (`send_generation_email`). An
 email that fails is logged and the GA carries on.
+
+Stopping early (`stop_after`, used by pipeline.jl): a function
+`stop_after(gen, population)` called once generation `gen` is evaluated and
+saved. If it returns `true` the GA stops there and returns that evaluated
+population instead of breeding the next one.
 """
 function run_ga!(population::Vector{Phenotype}, generations, settings;
-                 progress_state::ProgressState = ProgressState(Inf, 0), io::IO = stdout)
-    check_meg_reference(settings.meg_data_dir; stats = fitness_options_stats())
+                 progress_state::ProgressState = ProgressState(Inf, 0), io::IO = stdout,
+                 stop_after = (gen, population) -> false)
     println(io, run_header(settings, generations)); flush(io)
     n_top = get(settings, :n_top, 5)
     for gen in generations
@@ -202,6 +207,7 @@ function run_ga!(population::Vector{Phenotype}, generations, settings;
         append_progress_csv(joinpath(settings.ga_data_dir, "progress.csv"), progress_row)
         send_generation_email(get(settings, :email, DEFAULT_EMAIL_SETTINGS), gen, last(generations),
                               population, fitnesses, report, gen_dir, settings.ga_data_dir)
+        stop_after(gen, population) && return population
 
         population = nsga2 ?
             next_generation_nsga2(population, gen, settings; mutation_rate, mutation_strength) :

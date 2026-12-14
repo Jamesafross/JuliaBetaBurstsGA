@@ -171,6 +171,19 @@ const CONFIG_SCHEMA = Dict{String,Vector{ConfigKey}}(
         ConfigKey("stop_spread", Float64, 1e-3; check = >=(0), rule = "≥ 0"),
         ConfigKey("out_dir", String, "CMAES_from_ga"; check = !isempty, rule = "non-empty"),
     ],
+    # GA then network fit (pipeline.jl; src/ga/pipeline.jl): when the GA hands over
+    "pipeline" => [
+        ConfigKey("target_fitness", Float64, DEFAULT_PIPELINE_SETTINGS.target_fitness; check = >=(0), rule = "≥ 0 (0: off)"),
+        ConfigKey("max_generations", Int, DEFAULT_PIPELINE_SETTINGS.max_generations;
+                  check = >=(0), rule = "≥ 0 (0: ga.num_generations)"),
+        ConfigKey("plateau_generations", Int, DEFAULT_PIPELINE_SETTINGS.plateau_generations;
+                  check = >=(0), rule = "≥ 0 (0: off)"),
+        ConfigKey("plateau_tolerance", Float64, DEFAULT_PIPELINE_SETTINGS.plateau_tolerance;
+                  check = x -> 0 <= x < 1, rule = "at least 0 and below 1"),
+        ConfigKey("min_evaluations", Int, DEFAULT_PIPELINE_SETTINGS.min_evaluations; check = >=(1), rule = "≥ 1"),
+        ConfigKey("network_out_dir", String, DEFAULT_PIPELINE_SETTINGS.network_out_dir; check = !isempty, rule = "non-empty"),
+        ConfigKey("network_threads", Int, DEFAULT_PIPELINE_SETTINGS.network_threads; check = >=(0), rule = "≥ 0 (0: as the GA)"),
+    ],
     # parameter sweep (sweep.jl): no selection, for parameter/statistic associations
     "sweep" => [
         ConfigKey("n_samples", Int, 2000; check = >=(2), rule = "≥ 2"),

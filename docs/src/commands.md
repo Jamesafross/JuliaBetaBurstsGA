@@ -8,6 +8,14 @@ Any setting in `config.toml` can be changed for one run by adding
 `--section.key=value` (for the network scripts, settings in
 `network.toml`). The run saves the config it used next to its output.
 
+After `./install.sh`, the `ga` command runs any of these by short name from
+any folder: `ga run main`, `ga run main 70` (carry on from `GA_data/Gen70`),
+`ga run main latest`, `ga run network [GEN]` (network fit from the best
+phenotype of a generation, default the last finished one), `ga run cmaes [GEN]`,
+`ga run main --ga.mode=nsga2`, `ga run plot_violins 40`, `ga test`,
+`ga test email`; `ga list` shows every name. It always runs inside the repository folder, so `GA_data/...` paths
+work as written here.
+
 ## GA
 
 ```bash
@@ -48,6 +56,31 @@ julia scripts/gene_edges.jl 70
 export GA_EMAIL_USER="you@gmail.com" GA_EMAIL_PASSWORD="app password" GA_EMAIL_TO="you@gmail.com"
 ./run scripts/send_test_email.jl
 ./run main.jl --email.enabled=true --email.every_n_generations=5
+```
+
+## GA then network fit (pipeline)
+
+```bash
+# run the GA, then switch by itself to the network fit when [pipeline] says so
+# (target fitness, plateau or max generations); rerun the same command to carry on after a stop
+julia -t auto pipeline.jl
+
+# switch once the best elite mean fitness reaches 0.8, or after 60 generations at most
+julia -t auto pipeline.jl --pipeline.target_fitness=0.8 --pipeline.max_generations=60
+
+# switch on a plateau of 10 generations without a 2% improvement (no target)
+julia -t auto pipeline.jl --pipeline.plateau_generations=10 --pipeline.plateau_tolerance=0.02
+
+# take over an existing GA run: re-score GA_data/Gen70 as generation 71 and carry on, switching as above
+julia -t auto pipeline.jl 71
+
+# switch now, by hand: stop the GA (Ctrl-C), then start the network fit from the best elite
+# of the latest finished generation (or of GA_data/Gen70)
+julia -t auto pipeline.jl network
+julia -t auto pipeline.jl network 70
+
+# where it is: stage, best elite mean per generation, and why/when it switched
+cat GA_data/pipeline_state.json
 ```
 
 ## CMA-ES

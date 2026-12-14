@@ -48,6 +48,7 @@ hmm_settings = (seed = 1,)   # HMMMAR defaults, as in config.toml [hmm]
 params = load_phenotype_params(phenotype_path)
 spread = drive_noise_std(params)
 summary = IOBuffer()
+"""Print a line and also keep it for summary.txt."""
 say(lines...) = (println(lines...); println(summary, lines...))
 
 say("Phenotype: ", phenotype_path)
@@ -146,16 +147,18 @@ lagged_E = reduce(vcat, [trailing_mean(t.drive_E, 10) for t in trials])
 lagged_I = reduce(vcat, [trailing_mean(t.drive_I, 10) for t in trials])
 edges_E = range(window[1]...; length = 21)
 edges_I = range(window[2]...; length = 21)
+"""Bin centres from bin edges."""
 centres(edges) = (edges[1:end-1] .+ edges[2:end]) ./ 2
 burst_map = (centres_E = centres(edges_E), centres_I = centres(edges_I),
              probability = burst_probability_map(lagged_E, lagged_I, all_mask, edges_E, edges_I))
 
 # Fraction of time the effective drive is past the Hopf (on the
 # oscillating side of the zero-damping line of the local map).
-damping_at(drive_E, drive_I) = begin
+"""Damping of the least-damped oscillatory mode at the local-map grid point nearest the drives."""
+function damping_at(drive_E, drive_I)
     i = clamp(searchsortedlast(local_E, drive_E), 1, n_grid)
     j = clamp(searchsortedlast(local_I, drive_I), 1, n_grid)
-    mode_damping(local_grid[i, j])
+    return mode_damping(local_grid[i, j])
 end
 past_hopf = [damping_at(e, i) < 0 for (e, i) in zip(lagged_E, lagged_I)]
 say("   Effective drive past the Hopf (oscillating side) ", round(100 * mean(past_hopf), digits = 1), "% of the time; ",

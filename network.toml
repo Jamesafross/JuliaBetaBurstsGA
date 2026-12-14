@@ -67,6 +67,7 @@ population_size = 0        # candidates per generation; 0 = 4 + 3 ln(number of g
 start_sigma = 0.15         # initial CMA-ES step size, in genes (each runs 0-1)
 num_trials = 1             # network runs per candidate (regions of all runs pooled)
 evaluate_mean = true       # also score the distribution mean each generation (Phenotype1)
+save_fc = true             # save each candidate's beta AEC ([analysis] settings) and its correlation with the MEG AEC
 seed = 1
 
 [sweep]

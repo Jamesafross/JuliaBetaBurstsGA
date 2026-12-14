@@ -10,6 +10,8 @@
 # Phenotypes that keep up run more batches, up to max_trials. Elites are
 # never dropped and always run max_trials, so their fitness histories stay
 # comparable. Used by the GA instead of [early_stop] when [racing] enabled.
+# Each round's trials, of all phenotypes still racing, are run as one pool
+# shared by the threads, so short batches still keep every thread busy.
 
 """
     racing_from_config(cfg) -> NamedTuple
@@ -149,15 +151,15 @@ function race_generation!(
     mkpath(gen_dir)
     n = length(population)
     stat_names = fitness_options_stats()
-    sp = SolverParameters(solver_parameters.dt, solver_parameters.time_span,
+    solver = SolverParameters(solver_parameters.dt, solver_parameters.time_span,
                           solver_parameters.time_range, racing.max_trials)
     batches = racing_batches(racing.first_trials, racing.batch_trials, racing.max_trials)
-    println(io, progress_header(gen, n, sp, stat_names; ngens, note = fmt_racing(racing))); flush(io)
+    println(io, progress_header(gen, n, solver, stat_names; ngens, note = fmt_racing(racing))); flush(io)
     meg = meg_reference(meg_data_dir; fitness_options...)
     rng = Xoshiro(hash((seed, gen, :racing)))
 
-    is_elite = [ph.elite for ph in population]
-    ph_dirs = [joinpath(gen_dir, "Phenotype$(i)") for i in 1:n]
+    is_elite = [phenotype.elite for phenotype in population]
+    phenotype_dirs = [joinpath(gen_dir, "Phenotype$(i)") for i in 1:n]
     burst_stats = Vector{Any}(nothing, n)        # per-trial statistics of the trials run so far
     errors = Vector{Union{Nothing,String}}(nothing, n)
     still_racing = trues(n)
@@ -172,30 +174,37 @@ function race_generation!(
     function finish!(i, fitness, terms)
         n_done += 1
         fitnesses[i] = fitness
-        ph = population[i]
-        push!(ph.fitness_history, fitness)
-        push!(ph.objective_history, terms === nothing ? fill(PENALTY_FITNESS, length(stat_names)) :
+        phenotype = population[i]
+        push!(phenotype.fitness_history, fitness)
+        push!(phenotype.objective_history, terms === nothing ? fill(PENALTY_FITNESS, length(stat_names)) :
                                                         collect(Float64, terms))
         try
-            save_phenotype_json(ph, joinpath(ph_dirs[i], "phenotype$(i).json"))
+            save_phenotype_json(phenotype, joinpath(phenotype_dirs[i], "phenotype$(i).json"))
         catch e
             log_info("Phenotype$(i): JSON save FAILED: $(e)")
         end
         best = minimum(fitnesses)
         elapsed = time() - start_time
-        println(io, progress_row(i, n, ph, fitness, terms, errors[i], best, seconds_spent[i], elapsed,
+        println(io, progress_row(i, n, phenotype, fitness, terms, errors[i], best, seconds_spent[i], elapsed,
                                  stat_names; done = n_done, stopped = stopped[i]))
         flush(io)
-        log_info(progress_line(gen, i, n, ph, fitness, terms, errors[i], best, seconds_spent[i], elapsed;
+        log_info(progress_line(gen, i, n, phenotype, fitness, terms, errors[i], best, seconds_spent[i], elapsed;
                                done = n_done, stopped = stopped[i], partial = partials[i]))
     end
 
     for (round, trials) in enumerate(batches)
-        for i in findall(still_racing)
-            phenotype_start = time()
-            errors[i] = run_racing_batch!(burst_stats, i, population[i], ph_dirs[i], sp, sampling_rate, trials; seed)
-            seconds_spent[i] += time() - phenotype_start
-            if errors[i] !== nothing
+        racers = findall(still_racing)
+        round_start = time()
+        new_stats, round_errors = run_racing_round(population[racers], solver, sampling_rate, trials; seed)
+        round_seconds = time() - round_start
+        for (k, i) in enumerate(racers)
+            seconds_spent[i] += round_seconds / length(racers)   # its share of the round
+            errors[i] = round_errors[k]
+            if errors[i] === nothing
+                burst_stats[i] = burst_stats[i] === nothing ? new_stats[k] : map(vcat, burst_stats[i], new_stats[k])
+                write_burst_stats(phenotype_dirs[i], burst_stats[i])
+            else
+                log_info("$(phenotype_dirs[i]): $(errors[i])")
                 still_racing[i] = false
                 finish!(i, PENALTY_FITNESS, nothing)
             end
@@ -213,25 +222,16 @@ function race_generation!(
         end
         racers = findall(still_racing)
         best_score = isempty(racers) ? NaN : minimum(scores[racers])
-        message = "Round $round (trials $(first(trials))-$(last(trials))): $(length(racers)) still racing, " *
-                  "$(count(stopped)) dropped, $(n_done - count(stopped)) failed, best $(fmt(best_score)) " *
-                  "on $n_trials trials  ·  $(fmt_duration(time() - start_time))"
+        message = racing_round_message(round, trials, length(racers), count(stopped),
+                                       n_done - count(stopped), best_score, time() - start_time)
         println(io, "   " * message); flush(io)
         log_info("[Gen $gen] $message")
     end
 
     # the phenotypes that ran every trial: score them from the saved files, as evaluate_phenotype does
     for i in findall(still_racing)
-        log_hmm_problems(ph_dirs[i], burst_stats[i])
-        terms = try
-            fitness_terms(meg_data_dir, ph_dirs[i]; fitness_options...)
-        catch e
-            log_info("$(ph_dirs[i]): fitness FAILED: $(sprint(showerror, e))")
-            no_bursts = e isa ArgumentError && occursin("no finite values", e.msg)
-            errors[i] = no_bursts ? "no bursts found in any trial" :
-                                    "fitness failed: $(first(sprint(showerror, e), 120))"
-            nothing
-        end
+        log_hmm_problems(phenotype_dirs[i], burst_stats[i])
+        terms, errors[i] = saved_fitness_terms(meg_data_dir, phenotype_dirs[i])
         finish!(i, terms === nothing ? PENALTY_FITNESS : sum(terms), terms)
     end
     log_info("Generation $gen: $(count(stopped)) of $n phenotypes dropped by racing")
@@ -239,31 +239,91 @@ function race_generation!(
 end
 
 """
-    run_racing_batch!(burst_stats, i, ph, ph_dir, solver_parameters, sampling_rate, trials; seed)
-        -> error message or nothing
+    racing_round_message(round, trials, n_racing, n_dropped, n_failed, best_score, seconds)
 
-Simulate and HMM the trials numbered `trials` of phenotype `i`, add their
-burst statistics to `burst_stats[i]` and write all its trials so far to
-`ph_dir`. Returns a short message if the simulation blew up or something
-failed (the details go to the log), otherwise `nothing`.
+The line printed after each round, e.g. `Round 2 (trials 11-20): 40 still
+racing, 55 dropped, 5 failed, best 1.02 on 20 trials  ·  3m 10s`.
 """
-function run_racing_batch!(burst_stats, i, ph, ph_dir, sp, sampling_rate, trials; seed)
+racing_round_message(round, trials, n_racing, n_dropped, n_failed, best_score, seconds) =
+    "Round $round (trials $(first(trials))-$(last(trials))): $n_racing still racing, " *
+    "$n_dropped dropped, $n_failed failed, best $(fmt(best_score)) " *
+    "on $(last(trials)) trials  ·  $(fmt_duration(seconds))"
+
+"""
+    saved_fitness_terms(meg_data_dir, phenotype_dir) -> (terms, error)
+
+The fitness terms of a phenotype that ran every trial, computed from the
+burst statistics saved in `phenotype_dir` (as `evaluate_phenotype` does).
+On a failure `terms` is `nothing` and `error` says why; otherwise `error`
+is `nothing`.
+"""
+function saved_fitness_terms(meg_data_dir::AbstractString, phenotype_dir::AbstractString)
+    try
+        return fitness_terms(meg_data_dir, phenotype_dir; fitness_options...), nothing
+    catch e
+        log_info("$(phenotype_dir): fitness FAILED: $(sprint(showerror, e))")
+        no_bursts = e isa ArgumentError && occursin("no finite values", e.msg)
+        message = no_bursts ? "no bursts found in any trial" :
+                              "fitness failed: $(first(sprint(showerror, e), 120))"
+        return nothing, message
+    end
+end
+
+"""
+    run_racing_round(phenotypes, solver_parameters, sampling_rate, trials; seed)
+        -> (burst_stats, errors)
+
+Simulate and HMM the trials numbered `trials` of every phenotype in
+`phenotypes`. All their trials go into one pool shared by the threads, one
+trial (simulation, then its HMM fit) per job, so every thread stays busy
+even when each phenotype runs only a few trials. Trial `j` gets the same
+noise and HMM seed as in a single-batch evaluation, so the results are the
+same. Returns, for each phenotype, its burst statistics of these trials and
+an error message (`nothing` if all went well; then the statistics are
+`nothing`).
+"""
+function run_racing_round(phenotypes, solver, sampling_rate, trials::AbstractUnitRange; seed)
+    jobs = [(k, trial) for k in eachindex(phenotypes) for trial in trials]
+    results = Vector{Any}(undef, length(jobs))
+    Threads.@threads :dynamic for job in eachindex(jobs)
+        k, trial = jobs[job]
+        results[job] = run_one_trial(phenotypes[k], solver, sampling_rate, trial; seed)
+    end
+    burst_stats = Vector{Any}(nothing, length(phenotypes))
+    errors = Vector{Union{Nothing,String}}(nothing, length(phenotypes))
+    for k in eachindex(phenotypes)
+        mine = results[[job for job in eachindex(jobs) if jobs[job][1] == k]]   # in trial order
+        n_blown_up = count(==(:blew_up), mine)
+        failure = findfirst(r -> r isa String, mine)
+        if n_blown_up > 0
+            errors[k] = "simulation blew up ($n_blown_up/$(length(trials)) trials of $(first(trials))-$(last(trials)))"
+        elseif failure !== nothing
+            errors[k] = mine[failure]
+        else
+            burst_stats[k] = reduce((a, b) -> map(vcat, a, b), mine)
+        end
+    end
+    return burst_stats, errors
+end
+
+"""
+    run_one_trial(phenotype, solver_parameters, sampling_rate, trial; seed)
+
+Simulate trial number `trial` of one phenotype and run the HMM burst
+pipeline on it (not threaded: `run_racing_round` runs many trials at once).
+Returns its burst statistics, `:blew_up` if the simulation blew up, or a
+short error message if something failed.
+"""
+function run_one_trial(phenotype::Phenotype, solver::SolverParameters, sampling_rate, trial::Integer; seed)
     stage = "simulation"
     try
-        signals = simulate_trials(ph, sp, trials; seed)
-        if !all(isfinite, signals)
-            n_blown_up = count(trial -> !all(isfinite, trial), eachrow(signals))
-            return "simulation blew up ($n_blown_up/$(length(trials)) trials of $(first(trials))-$(last(trials)))"
-        end
+        signal = simulate_trials(phenotype, solver, trial:trial; seed)
+        all(isfinite, signal) || return :blew_up
         stage = "HMM"
-        new_stats = burst_stats_of_trials(signals, sampling_rate, trials)
-        burst_stats[i] = burst_stats[i] === nothing ? new_stats : map(vcat, burst_stats[i], new_stats)
-        write_burst_stats(ph_dir, burst_stats[i])
-        return nothing
+        return burst_stats_of_trials(signal, sampling_rate, trial:trial; threaded = false)
     catch e
-        log_info("$(ph_dir): $stage FAILED: $(sprint(showerror, e))")
-        log_info("stacktrace: $(sprint(Base.show_backtrace, catch_backtrace()))")
-        return "$stage failed: $(first(sprint(showerror, e), 120))"
+        e isa InterruptException && rethrow()
+        return "$stage failed on trial $trial: $(first(sprint(showerror, e), 120))"
     end
 end
 

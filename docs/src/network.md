@@ -105,7 +105,22 @@ the last finished generation; give a new `--fit.out_dir` for a fresh run.
 
 Output in `Network_fit/`: `Gen<g>/Phenotype<i>/` (per-region burst
 statistics, `phenotype<i>.json`, `network<i>.json` with every fitted value),
-`Gen<g>/summary.txt`, `progress.csv`, and the CMA-ES state. The GA's violin
+`Gen<g>/summary.txt`, `progress.csv`, and the CMA-ES state.
+
+With `save_fc = true` (the default) every candidate's beta-band functional
+connectivity is saved as well: the amplitude envelope correlation, with the
+`[analysis]` band, orthogonalisation and window, computed per network run
+after resampling to the HMM rate, exactly as `scripts/meg_functional_connectivity.jl`
+does for each MEG recording, and averaged over runs. It goes in
+`Phenotype<i>/beta_aec.csv` (the plain matrix, regions in `region_order`)
+and `functional_connectivity.jld2`. Its correlation with the MEG beta AEC
+(upper triangles) is `aec_vs_meg` in `network<i>.json`, on each candidate's
+line of the log, and in `summary.txt` and `progress.csv` (`aec_vs_meg_best`
+for the best-fitness phenotype, `aec_vs_meg_mean` for the CMA-ES mean,
+`aec_vs_meg_highest`). The connectivity is a record only, not part of the
+fitness. Without `meg_data/meg_functional_connectivity.jld2` the matrices
+are still saved and the correlations are NaN. Remember the MEG region order
+is not confirmed (`connectome.region_order`, default `"nottingham"`). The GA's violin
 script reads it: `python scripts/plot_violins.py 5 --ga-data Network_fit`.
 
 The region order (`connectome.region_order`) does not matter for the pooled

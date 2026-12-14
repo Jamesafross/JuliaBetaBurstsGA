@@ -21,7 +21,7 @@ n_top = parse(Int, get(args, 2, "20"))
 edge = 0.05
 
 population = make_population_from_data(joinpath(ga_data_dir, "Gen$gen"), ga_settings.pop_size)
-scored = [ph for ph in population if !isempty(ph.fitness_history) && mean_fitness(ph) < PENALTY_FITNESS]
+scored = [phenotype for phenotype in population if !isempty(phenotype.fitness_history) && mean_fitness(phenotype) < PENALTY_FITNESS]
 best_first = sort(scored; by = mean_fitness)
 top = best_first[1:min(n_top, length(best_first))]
 
@@ -34,8 +34,8 @@ println("Genes run 0-1 between the bounds; flagged when over half the best are w
 println(rpad("parameter", 10), rpad("bounds", 18), rpad("lowest", 11), rpad("median", 11), rpad("highest", 11),
         rpad("genes (low median high)", 26), rpad("spread", 8), "flag")
 for (i, name) in enumerate(GA_PARAM_ORDER)
-    values = [ph.param_vec[i] for ph in top]
-    genes = [encode_param(name, ph.param_vec[i]) for ph in top]
+    values = [phenotype.param_vec[i] for phenotype in top]
+    genes = [encode_param(name, phenotype.param_vec[i]) for phenotype in top]
     low, high = PARAM_BOUNDS[name]
     near_low = count(<=(edge), genes) / length(genes)
     near_high = count(>=(1 - edge), genes) / length(genes)

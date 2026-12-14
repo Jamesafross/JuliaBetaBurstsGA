@@ -181,6 +181,8 @@ end
                             global_coupling_range = (0.0, 2.0), start_global_coupling = 0.5))
     setup = (settings = tiny, genes = fit_genes(tiny), start_params = params, connectome = three_regions,
              weights = three_regions.weights, meg_data_dir = meg,
+             fc = (band = (13, 30), orthogonalisation = "pairwise", window_s = 1.0,
+                   meg_aec = [0 0.3 0.1; 0.3 0 0.2; 0.1 0.2 0]),
              network_settings = NetworkSettings(duration_ms = 20_000.0, buffer_ms = 500.0, sampling_rate = 500.0))
     log = IOBuffer()
     state1 = run_network_fit!(setup; io = log)
@@ -190,6 +192,14 @@ end
     saved = JSON3.read(read(joinpath(out_dir, "Gen1", "Phenotype1", "phenotype1.json"), String))
     @test length(saved.fitness_history) == 1
     @test isfile(joinpath(out_dir, "progress.csv")) && isfile(joinpath(out_dir, "fit_state.json"))
+    # every candidate's beta AEC is saved, with its correlation with the MEG AEC
+    aec = readdlm(joinpath(out_dir, "Gen1", "Phenotype2", "beta_aec.csv"), ',')
+    @test size(aec) == (3, 3) && aec ≈ aec' && all(iszero, diag(aec))
+    fc = JLD2.load(joinpath(out_dir, "Gen1", "Phenotype2", "functional_connectivity.jld2"))
+    @test fc["aec"] ≈ aec && fc["aec_vs_meg"] ≈ connectivity_similarity(aec, setup.fc.meg_aec)
+    network = JSON3.read(read(joinpath(out_dir, "Gen1", "Phenotype2", "network2.json"), String))
+    @test network.aec_vs_meg ≈ fc["aec_vs_meg"]
+    @test occursin("aec_vs_meg_best", first(readlines(joinpath(out_dir, "progress.csv"))))
     # running again carries on at generation 2
     state2 = run_network_fit!(merge(setup, (settings = merge(tiny, (num_generations = 2,)),)); io = log)
     @test isdir(joinpath(out_dir, "Gen2")) && length(readlines(joinpath(out_dir, "progress.csv"))) == 3
