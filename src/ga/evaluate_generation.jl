@@ -25,13 +25,15 @@ simulate_trials(ph::Phenotype, sp::SolverParameters, trials::AbstractUnitRange; 
     burst_stats_of_trials(signals, sampling_rate, trials) -> NamedTuple
 
 Run the HMM burst pipeline on the simulated `signals` of the trials numbered
-`trials` (one row each). Trial `j` always gets the same HMM seed, whichever
-batch it is run in.
+`trials` (one row each), fitting the rows in parallel if `threaded`. Trial
+`j` always gets the same HMM seed, whichever batch it is run in.
 """
-function burst_stats_of_trials(signals::AbstractMatrix, sampling_rate, trials::AbstractUnitRange)
+function burst_stats_of_trials(signals::AbstractMatrix, sampling_rate, trials::AbstractUnitRange;
+                               threaded::Bool = true)
     hmm_seed = get(hmm_options, :seed, 1)
     # HMMMAR seeds row r with seed + r: offset it so trial j keeps its seed
-    return hmm_burst_stats(signals, sampling_rate; hmm_options..., seed = hmm_seed + first(trials) - 1)
+    return hmm_burst_stats(signals, sampling_rate; hmm_options..., seed = hmm_seed + first(trials) - 1,
+                           threaded)
 end
 
 """

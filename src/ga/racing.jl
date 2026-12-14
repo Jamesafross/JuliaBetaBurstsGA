@@ -10,6 +10,8 @@
 # Phenotypes that keep up run more batches, up to max_trials. Elites are
 # never dropped and always run max_trials, so their fitness histories stay
 # comparable. Used by the GA instead of [early_stop] when [racing] enabled.
+# Each round's trials, of all phenotypes still racing, are run as one pool
+# shared by the threads, so short batches still keep every thread busy.
 
 """
     racing_from_config(cfg) -> NamedTuple
@@ -191,11 +193,18 @@ function race_generation!(
     end
 
     for (round, trials) in enumerate(batches)
-        for i in findall(still_racing)
-            phenotype_start = time()
-            errors[i] = run_racing_batch!(burst_stats, i, population[i], ph_dirs[i], sp, sampling_rate, trials; seed)
-            seconds_spent[i] += time() - phenotype_start
-            if errors[i] !== nothing
+        racers = findall(still_racing)
+        round_start = time()
+        new_stats, round_errors = run_racing_round(population[racers], sp, sampling_rate, trials; seed)
+        round_seconds = time() - round_start
+        for (k, i) in enumerate(racers)
+            seconds_spent[i] += round_seconds / length(racers)   # its share of the round
+            errors[i] = round_errors[k]
+            if errors[i] === nothing
+                burst_stats[i] = burst_stats[i] === nothing ? new_stats[k] : map(vcat, burst_stats[i], new_stats[k])
+                write_burst_stats(ph_dirs[i], burst_stats[i])
+            else
+                log_info("$(ph_dirs[i]): $(errors[i])")
                 still_racing[i] = false
                 finish!(i, PENALTY_FITNESS, nothing)
             end
@@ -239,31 +248,60 @@ function race_generation!(
 end
 
 """
-    run_racing_batch!(burst_stats, i, ph, ph_dir, solver_parameters, sampling_rate, trials; seed)
-        -> error message or nothing
+    run_racing_round(phenotypes, solver_parameters, sampling_rate, trials; seed)
+        -> (burst_stats, errors)
 
-Simulate and HMM the trials numbered `trials` of phenotype `i`, add their
-burst statistics to `burst_stats[i]` and write all its trials so far to
-`ph_dir`. Returns a short message if the simulation blew up or something
-failed (the details go to the log), otherwise `nothing`.
+Simulate and HMM the trials numbered `trials` of every phenotype in
+`phenotypes`. All their trials go into one pool shared by the threads, one
+trial (simulation, then its HMM fit) per job, so every thread stays busy
+even when each phenotype runs only a few trials. Trial `j` gets the same
+noise and HMM seed as in a single-batch evaluation, so the results are the
+same. Returns, for each phenotype, its burst statistics of these trials and
+an error message (`nothing` if all went well; then the statistics are
+`nothing`).
 """
-function run_racing_batch!(burst_stats, i, ph, ph_dir, sp, sampling_rate, trials; seed)
+function run_racing_round(phenotypes, sp, sampling_rate, trials::AbstractUnitRange; seed)
+    jobs = [(k, trial) for k in eachindex(phenotypes) for trial in trials]
+    results = Vector{Any}(undef, length(jobs))
+    Threads.@threads :dynamic for job in eachindex(jobs)
+        k, trial = jobs[job]
+        results[job] = run_one_trial(phenotypes[k], sp, sampling_rate, trial; seed)
+    end
+    burst_stats = Vector{Any}(nothing, length(phenotypes))
+    errors = Vector{Union{Nothing,String}}(nothing, length(phenotypes))
+    for k in eachindex(phenotypes)
+        mine = results[[job for job in eachindex(jobs) if jobs[job][1] == k]]   # in trial order
+        n_blown_up = count(==(:blew_up), mine)
+        failure = findfirst(r -> r isa String, mine)
+        if n_blown_up > 0
+            errors[k] = "simulation blew up ($n_blown_up/$(length(trials)) trials of $(first(trials))-$(last(trials)))"
+        elseif failure !== nothing
+            errors[k] = mine[failure]
+        else
+            burst_stats[k] = reduce((a, b) -> map(vcat, a, b), mine)
+        end
+    end
+    return burst_stats, errors
+end
+
+"""
+    run_one_trial(ph, solver_parameters, sampling_rate, trial; seed)
+
+Simulate trial number `trial` of one phenotype and run the HMM burst
+pipeline on it (not threaded: `run_racing_round` runs many trials at once).
+Returns its burst statistics, `:blew_up` if the simulation blew up, or a
+short error message if something failed.
+"""
+function run_one_trial(ph::Phenotype, sp::SolverParameters, sampling_rate, trial::Integer; seed)
     stage = "simulation"
     try
-        signals = simulate_trials(ph, sp, trials; seed)
-        if !all(isfinite, signals)
-            n_blown_up = count(trial -> !all(isfinite, trial), eachrow(signals))
-            return "simulation blew up ($n_blown_up/$(length(trials)) trials of $(first(trials))-$(last(trials)))"
-        end
+        signal = simulate_trials(ph, sp, trial:trial; seed)
+        all(isfinite, signal) || return :blew_up
         stage = "HMM"
-        new_stats = burst_stats_of_trials(signals, sampling_rate, trials)
-        burst_stats[i] = burst_stats[i] === nothing ? new_stats : map(vcat, burst_stats[i], new_stats)
-        write_burst_stats(ph_dir, burst_stats[i])
-        return nothing
+        return burst_stats_of_trials(signal, sampling_rate, trial:trial; threaded = false)
     catch e
-        log_info("$(ph_dir): $stage FAILED: $(sprint(showerror, e))")
-        log_info("stacktrace: $(sprint(Base.show_backtrace, catch_backtrace()))")
-        return "$stage failed: $(first(sprint(showerror, e), 120))"
+        e isa InterruptException && rethrow()
+        return "$stage failed on trial $trial: $(first(sprint(showerror, e), 120))"
     end
 end
 
