@@ -1,9 +1,15 @@
 #!/usr/bin/env bash
 # `ga`: run this project's scripts by short name, from any folder.
 #
-#   ga run main                       main.jl (GA from a random population)
-#   ga run restart 71                 restart.jl 71
-#   ga run network_fit                network_fit.jl
+#   ga run main                       main.jl: a new GA run from a random population
+#   ga run main 70                    carry on the GA from GA_data/Gen70 (restart.jl 71)
+#   ga run main latest                carry on from the last finished generation
+#   ga run network [GEN]              network_fit.jl from the best phenotype of GA_data/Gen<GEN>
+#   ga run network_single [GEN]       network.jl: one network run of that phenotype
+#   ga run cmaes [GEN]                cmaes.jl started at the best phenotype of GA_data/Gen<GEN>
+#                                     (network, network_single, cmaes: GEN defaults to the
+#                                     last finished generation)
+#   ga run restart 71                 restart.jl 71 (as before: re-scores Gen70 as Gen71)
 #   ga run make_meg_reference data    scripts/make_meg_reference.jl data
 #   ga run plot_violins 40            scripts/plot_violins.py 40 (with python3)
 #   ga run main --ga.mode=nsga2       --section.key=value overrides pass straight on
@@ -31,13 +37,51 @@ script_path="$(readlink -f "${BASH_SOURCE[0]}")"
 repo_dir="$(cd "$(dirname "$script_path")/.." && pwd)"
 
 usage() {
-    sed -n '2,23p' "$script_path" | sed 's/^# \{0,1\}//'
+    sed -n '2,31p' "$script_path" | sed 's/^# \{0,1\}//'
 }
 
 # Run a Julia file with this project's environment on every core.
 run_julia() {
     cd "$repo_dir"
     exec julia -t auto --project="$repo_dir" "$@"
+}
+
+# The last finished GA generation: the highest GA_data/Gen<g> with a gen_info.json.
+latest_generation() {
+    local dir latest=""
+    for dir in "$repo_dir"/GA_data/Gen*/; do
+        [[ -f "$dir/gen_info.json" ]] || continue
+        local number="${dir%/}"
+        number="${number##*/Gen}"
+        [[ "$number" =~ ^[0-9]+$ ]] || continue
+        if [[ -z "$latest" || "$number" -gt "$latest" ]]; then
+            latest="$number"
+        fi
+    done
+    if [[ -z "$latest" ]]; then
+        echo "ga: no finished generation in $repo_dir/GA_data" >&2
+        return 1
+    fi
+    echo "$latest"
+}
+
+# Turn a GEN argument ("70", "latest" or nothing) into a finished generation number.
+resolve_generation() {
+    local requested="${1:-latest}"
+    if [[ "$requested" == "latest" ]]; then
+        latest_generation
+        return
+    fi
+    if [[ ! -f "$repo_dir/GA_data/Gen$requested/gen_info.json" ]]; then
+        echo "ga: GA_data/Gen$requested is not a finished generation (no gen_info.json)" >&2
+        return 1
+    fi
+    echo "$requested"
+}
+
+# True if the argument is a generation number or "latest" (not an override).
+is_generation() {
+    [[ "${1:-}" =~ ^[0-9]+$ || "${1:-}" == "latest" ]]
 }
 
 # Find the file for a short name: main -> main.jl, plot_violins -> scripts/plot_violins.py.
@@ -60,6 +104,8 @@ list_scripts() {
     for file in "$repo_dir"/*.jl; do
         case "$(basename "$file")" in
             init.jl | init_network.jl | activate_project.jl) ;;   # helpers, not commands
+            network.jl)      echo "  network_single" ;;            # ga run network = network_fit
+            network_fit.jl)  echo "  network (= network_fit)" ;;
             *) echo "  $(basename "$file" .jl)" ;;
         esac
     done
@@ -80,6 +126,43 @@ case "$command" in
         fi
         name="$1"
         shift
+
+        # Names that take a generation to start from.
+        generation_arg=""
+        if is_generation "${1:-}"; then
+            generation_arg="$1"
+            shift
+        fi
+        case "$name" in
+            main)
+                if [[ -z "$generation_arg" ]]; then
+                    run_julia main.jl "$@"
+                fi
+                gen="$(resolve_generation "$generation_arg")"
+                echo "ga: carrying on the GA from GA_data/Gen$gen (restart.jl $((gen + 1)))"
+                run_julia restart.jl "$((gen + 1))" "$@"
+                ;;
+            cmaes)
+                # With no GEN, config.toml's [cmaes] start = "ga_best" already means the
+                # last finished generation (or the centre of the gene box with no GA run).
+                [[ -z "$generation_arg" ]] && run_julia cmaes.jl "$@"
+                ;;&
+            network | network_fit | network_single | cmaes)
+                gen="$(resolve_generation "$generation_arg")"
+                case "$name" in
+                    network | network_fit) script=network_fit.jl; option="--model.phenotype" ;;
+                    network_single)        script=network.jl;     option="--model.phenotype" ;;
+                    cmaes)                 script=cmaes.jl;       option="--cmaes.start" ;;
+                esac
+                echo "ga: $script from the best phenotype of GA_data/Gen$gen"
+                run_julia "$script" "$option=GA_data/Gen$gen" "$@"
+                ;;
+        esac
+        # Any other name: a generation number was an ordinary argument after all.
+        if [[ -n "$generation_arg" ]]; then
+            set -- "$generation_arg" "$@"
+        fi
+
         if ! script="$(find_script "$name")"; then
             echo "ga: no script called '$name'. These exist:" >&2
             list_scripts >&2

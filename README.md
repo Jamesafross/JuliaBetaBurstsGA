@@ -38,16 +38,23 @@ To run things by short name from any folder, install the `ga` command once:
 
 Then, from anywhere:
 
-    ga run main                        # main.jl
-    ga run restart 71                  # restart.jl 71
+    ga run main                        # new GA run (main.jl)
+    ga run main 70                     # carry on the GA from GA_data/Gen70 (restart.jl 71)
+    ga run main latest                 # carry on from the last finished generation
     ga run main --ga.mode=nsga2        # overrides work as before
-    ga run network_fit                 # network_fit.jl
+    ga run network [GEN]               # network_fit.jl from the best phenotype of Gen<GEN>
+    ga run network_single [GEN]        # network.jl: one network run of that phenotype
+    ga run cmaes [GEN]                 # CMA-ES started at the best phenotype of Gen<GEN>
     ga run plot_violins 40             # scripts/plot_violins.py 40 (python3)
     ga test                            # test/runtests.jl
     ga test email                      # scripts/send_test_email.jl
     ga list                            # every name ga run knows
     ga julia                           # REPL with this project's packages
     ga setup                           # install / update the packages
+
+For `network`, `network_single` and `cmaes`, GEN defaults to the last
+finished generation (the highest `GA_data/Gen<g>` with a `gen_info.json`).
+Any other name is a script: `ga run restart 71`, `ga run gene_edges 40`.
 
 `ga` always runs inside this repository folder, so output still goes to
 `GA_data/` here and paths like `GA_data/Gen40` work as before; give your own

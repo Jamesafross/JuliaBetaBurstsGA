@@ -9,9 +9,11 @@ Any setting in `config.toml` can be changed for one run by adding
 `network.toml`). The run saves the config it used next to its output.
 
 After `./install.sh`, the `ga` command runs any of these by short name from
-any folder: `ga run main`, `ga run restart 25`, `ga run main --ga.mode=nsga2`,
-`ga run plot_violins 40`, `ga test`, `ga test email`; `ga list` shows every
-name. It always runs inside the repository folder, so `GA_data/...` paths
+any folder: `ga run main`, `ga run main 70` (carry on from `GA_data/Gen70`),
+`ga run main latest`, `ga run network [GEN]` (network fit from the best
+phenotype of a generation, default the last finished one), `ga run cmaes [GEN]`,
+`ga run main --ga.mode=nsga2`, `ga run plot_violins 40`, `ga test`,
+`ga test email`; `ga list` shows every name. It always runs inside the repository folder, so `GA_data/...` paths
 work as written here.
 
 ## GA
