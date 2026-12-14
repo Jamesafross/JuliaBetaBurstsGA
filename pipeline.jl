@@ -4,6 +4,8 @@
 #
 #   julia -t auto pipeline.jl [--section.key=value ...]          new run, or carry on a stopped one
 #   julia -t auto pipeline.jl GEN [--section.key=value ...]      take over an existing GA run at GEN
+#   julia -t auto pipeline.jl network [GEN]                       switch now: network fit from the best
+#                                                                 elite of GA_data/Gen<GEN> (default: latest)
 #
 # The GA hands over when the first [pipeline] condition in config.toml is
 # met: a target fitness, a plateau, or a maximum number of generations
@@ -129,6 +131,19 @@ function network_stage!(state)
     send_pipeline_email(ga_settings.email, "Network fit finished", message)
 end
 
+"""
+    latest_finished_generation(ga_data_dir) -> Int
+
+The highest `g` with a `GA_data/Gen<g>/gen_info.json`, i.e. the last
+generation the GA finished and saved.
+"""
+function latest_finished_generation(ga_data_dir::AbstractString)
+    finished = [parse(Int, name[4:end]) for name in readdir(ga_data_dir)
+                if occursin(r"^Gen\d+$", name) && isfile(joinpath(ga_data_dir, name, "gen_info.json"))]
+    isempty(finished) && error("no finished GA generation (Gen<g>/gen_info.json) in $ga_data_dir")
+    return maximum(finished)
+end
+
 # ---------------------------------------------------------------------------
 
 mkpath(ga_data_dir)
@@ -136,7 +151,13 @@ log_info("Config saved to " * save_config_used(cfg, ga_data_dir))
 args = script_args()
 state = load_pipeline_state(STATE_PATH)
 
-if !isempty(args)
+if !isempty(args) && args[1] == "network"
+    # switch now, by hand, from a finished GA generation (the latest by default)
+    gen = length(args) >= 2 ? parse(Int, args[2]) : latest_finished_generation(ga_data_dir)
+    population = make_population_from_data(joinpath(ga_data_dir, "Gen$(gen)"), ga_settings.pop_size)
+    state = Dict{String,Any}("stage" => "ga", "generations" => Int[], "best_means" => Float64[])
+    switch_to_network!(state, gen, population, "switched by hand (pipeline.jl network $gen)")
+elseif !isempty(args)
     # take over an existing GA run at generation GEN
     first_gen = parse(Int, args[1])
     state = Dict{String,Any}("stage" => "ga", "generations" => Int[], "best_means" => Float64[])

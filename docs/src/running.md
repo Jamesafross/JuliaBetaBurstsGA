@@ -61,6 +61,10 @@ the reason is printed, logged and emailed (if `[email]` is on), and
 network fit if the switch has happened. Give `GEN` to take over an existing
 GA run, as `restart.jl GEN` does. Delete the state file for a fresh run.
 
+To switch by hand, stop the GA and run `pipeline.jl network [GEN]`: the
+network fit starts from the best elite of `GA_data/Gen<GEN>` (default: the
+latest finished generation), exactly as an automatic switch would.
+
 ## Early stopping
 
 Most of the time goes on the HMM fits, so clearly bad phenotypes are dropped

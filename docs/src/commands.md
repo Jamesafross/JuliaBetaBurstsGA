@@ -66,6 +66,11 @@ julia -t auto pipeline.jl --pipeline.plateau_generations=10 --pipeline.plateau_t
 # take over an existing GA run: re-score GA_data/Gen70 as generation 71 and carry on, switching as above
 julia -t auto pipeline.jl 71
 
+# switch now, by hand: stop the GA (Ctrl-C), then start the network fit from the best elite
+# of the latest finished generation (or of GA_data/Gen70)
+julia -t auto pipeline.jl network
+julia -t auto pipeline.jl network 70
+
 # where it is: stage, best elite mean per generation, and why/when it switched
 cat GA_data/pipeline_state.json
 ```
