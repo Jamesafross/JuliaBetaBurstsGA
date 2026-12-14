@@ -134,6 +134,21 @@ const CONFIG_SCHEMA = Dict{String,Vector{ConfigKey}}(
         ConfigKey("n_top", Int, 5; check = >=(1), rule = "≥ 1"),
         ConfigKey("plots", Bool, true),
     ],
+    # summary emails during a GA run (email_summary.jl); the SMTP login comes from environment variables
+    "email" => [
+        ConfigKey("enabled", Bool, DEFAULT_EMAIL_SETTINGS.enabled),
+        ConfigKey("every_n_generations", Int, DEFAULT_EMAIL_SETTINGS.every_n_generations; check = >=(1), rule = "≥ 1"),
+        ConfigKey("smtp_url", String, DEFAULT_EMAIL_SETTINGS.smtp_url;
+                  check = url -> startswith(url, "smtp://") || startswith(url, "smtps://"),
+                  rule = "starts with smtp:// or smtps://"),
+        ConfigKey("from", String, DEFAULT_EMAIL_SETTINGS.from),
+        ConfigKey("to", String, DEFAULT_EMAIL_SETTINGS.to),
+        ConfigKey("username_env", String, DEFAULT_EMAIL_SETTINGS.username_env),
+        ConfigKey("password_env", String, DEFAULT_EMAIL_SETTINGS.password_env),
+        ConfigKey("to_env", String, DEFAULT_EMAIL_SETTINGS.to_env),
+        ConfigKey("attach_plots", Bool, DEFAULT_EMAIL_SETTINGS.attach_plots),
+        ConfigKey("subject_prefix", String, DEFAULT_EMAIL_SETTINGS.subject_prefix),
+    ],
     # CMA-ES, the second optimiser (cmaes.jl; src/ga/cmaes.jl, src/ga/run_cmaes.jl)
     "cmaes" => [
         ConfigKey("num_generations", Int, 300; check = >=(1), rule = "≥ 1"),
@@ -401,7 +416,7 @@ end
 
 Everything `run_ga!` needs: GA sizes and `mode` from `[ga]`, the solver
 parameters, the model sampling rate, the data folders, and the `[mutation]`,
-`[diversity]` and `[nsga2]` settings.
+`[diversity]`, `[nsga2]` and `[email]` settings.
 """
 function ga_settings_from_config(cfg::AbstractDict; project_root::AbstractString)
     ga = cfg["ga"]
@@ -427,6 +442,7 @@ function ga_settings_from_config(cfg::AbstractDict; project_root::AbstractString
         diversity         = diversity_settings_from_config(cfg),
         mode              = Symbol(get(ga, "mode", "single")),
         nsga2             = nsga2_settings_from_config(cfg),
+        email             = email_settings_from_config(cfg),
     )
     @assert settings.n_elites_min + settings.n_elites_mean + settings.n_children <= settings.pop_size "elites + children must fit in the population"
     return settings
