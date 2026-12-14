@@ -30,6 +30,41 @@ julia -t auto restart.jl GEN
 re-evaluates the phenotypes saved in `GA_data/Gen<GEN-1>` as generation
 `GEN` and carries on from there. Config overrides work here too.
 
+## GA then network fit (pipeline)
+
+```
+julia -t auto pipeline.jl [GEN]
+```
+
+runs the single-node GA, then switches by itself to the whole-brain network
+fit (`network_fit.jl`, CMA-ES) starting from the GA's best phenotype. The GA
+hands over at the first of these `[pipeline]` conditions:
+
+- `target_fitness`: the best elite mean fitness is at or below it (0: off);
+- `plateau_generations`: that mean has not dropped by `plateau_tolerance`
+  (relative, e.g. 0.02 = 2%) for this many generations (0: off);
+- `max_generations`: this many GA generations have run (0: `[ga] num_generations`).
+
+"Best elite mean" is the lowest mean over all of a phenotype's scores,
+among phenotypes scored at least `min_evaluations` times. Elites are
+re-scored every generation, so this is much steadier than the best single
+score, which is often a lucky draw.
+
+At the switch the best elite is saved as `GA_data/pipeline_start_phenotype.json`,
+the reason is printed, logged and emailed (if `[email]` is on), and
+`network_fit.jl` runs with `--model.phenotype` set to that file and
+`--fit.out_dir` set to `network_out_dir`. Its other settings come from
+`network.toml` (and `network.local.toml`).
+
+`GA_data/pipeline_state.json` is saved after every generation, so rerunning
+`pipeline.jl` carries on: the GA from its last finished generation, or the
+network fit if the switch has happened. Give `GEN` to take over an existing
+GA run, as `restart.jl GEN` does. Delete the state file for a fresh run.
+
+To switch by hand, stop the GA and run `pipeline.jl network [GEN]`: the
+network fit starts from the best elite of `GA_data/Gen<GEN>` (default: the
+latest finished generation), exactly as an automatic switch would.
+
 ## Early stopping
 
 Most of the time goes on the HMM fits, so clearly bad phenotypes are dropped

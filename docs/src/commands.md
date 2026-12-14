@@ -50,6 +50,31 @@ export GA_EMAIL_USER="you@gmail.com" GA_EMAIL_PASSWORD="app password" GA_EMAIL_T
 ./run main.jl --email.enabled=true --email.every_n_generations=5
 ```
 
+## GA then network fit (pipeline)
+
+```bash
+# run the GA, then switch by itself to the network fit when [pipeline] says so
+# (target fitness, plateau or max generations); rerun the same command to carry on after a stop
+julia -t auto pipeline.jl
+
+# switch once the best elite mean fitness reaches 0.8, or after 60 generations at most
+julia -t auto pipeline.jl --pipeline.target_fitness=0.8 --pipeline.max_generations=60
+
+# switch on a plateau of 10 generations without a 2% improvement (no target)
+julia -t auto pipeline.jl --pipeline.plateau_generations=10 --pipeline.plateau_tolerance=0.02
+
+# take over an existing GA run: re-score GA_data/Gen70 as generation 71 and carry on, switching as above
+julia -t auto pipeline.jl 71
+
+# switch now, by hand: stop the GA (Ctrl-C), then start the network fit from the best elite
+# of the latest finished generation (or of GA_data/Gen70)
+julia -t auto pipeline.jl network
+julia -t auto pipeline.jl network 70
+
+# where it is: stage, best elite mean per generation, and why/when it switched
+cat GA_data/pipeline_state.json
+```
+
 ## CMA-ES
 
 ```bash

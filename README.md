@@ -34,6 +34,7 @@ Simplest of all: the `./run` script in this folder does it for you
 
     ./run main.jl                                # GA from a random population
     ./run restart.jl GEN                         # restart from GA_data/Gen<GEN-1>
+    ./run pipeline.jl                            # GA, then the network fit once [pipeline] says (see docs: running.md)
     ./run cmaes.jl                               # CMA-ES instead of the GA (rerun to resume)
     ./run scripts/make_meg_reference.jl          # recompute meg_data/real_data_*.txt
     ./run test/runtests.jl                       # tests
@@ -173,6 +174,7 @@ To use a newer HMMMAR after it changes: `julia --project=. -e 'using Pkg; Pkg.up
 ## Layout
 
     main.jl, restart.jl    entry points (GA)
+    pipeline.jl            entry point (GA, then the network fit)
     cmaes.jl               entry point (CMA-ES)
     sweep.jl               entry point (parameter sweep)
     init.jl                loads the code, config.toml and the log

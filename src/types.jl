@@ -181,6 +181,20 @@ const DEFAULT_DIVERSITY_SETTINGS = (
 )
 
 """
+The `[pipeline]` settings used for keys the config leaves out (see
+`pipeline_settings_from_config`). They only matter when pipeline.jl is run.
+"""
+const DEFAULT_PIPELINE_SETTINGS = (
+    target_fitness = 0.0,                       # switch at this best elite mean fitness (0: off)
+    max_generations = 0,                        # switch after this many GA generations (0: [ga] num_generations)
+    plateau_generations = 15,                   # switch after this many generations without improvement (0: off)
+    plateau_tolerance = 0.01,                   # relative drop that counts as an improvement
+    min_evaluations = 3,                        # scores a phenotype needs before its mean counts
+    network_out_dir = "Pipeline_network_fit",   # output folder of the network fit
+    network_threads = 0,                        # Julia threads for the network fit (0: as the GA)
+)
+
+"""
 The best mean fitness seen so far, and for how many generations it has not
 improved (drives the adaptive mutation).
 """
