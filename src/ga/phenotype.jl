@@ -58,3 +58,30 @@ end
 function init_population(pop_size::Int; init_gen::Int = 0)
     return [random_phenotype(birth_gen = init_gen) for _ in 1:pop_size]
 end
+
+"""
+    forget_penalty_scores!(population) -> number of phenotypes changed
+
+Remove penalty scores (`PENALTY_FITNESS`: early-stopped or failed
+evaluations) from the fitness and term histories of every phenotype that is
+not an elite. Used when restarting: `restart.jl N` re-scores the whole saved
+generation N-1, including phenotypes that were early-stopped there. In a
+normal run those would never be scored again, so their penalty is not a real
+score and must not be averaged into their mean fitness (a penalty of 1e9
+averaged with one real score gives a mean of 5e8). Elites keep their
+history unchanged.
+"""
+function forget_penalty_scores!(population::Vector{Phenotype})
+    n_changed = 0
+    for phenotype in population
+        phenotype.elite && continue
+        keep = phenotype.fitness_history .< PENALTY_FITNESS
+        all(keep) && continue
+        if length(phenotype.objective_history) == length(keep)
+            phenotype.objective_history = phenotype.objective_history[keep]
+        end
+        phenotype.fitness_history = phenotype.fitness_history[keep]
+        n_changed += 1
+    end
+    return n_changed
+end

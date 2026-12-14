@@ -644,6 +644,20 @@ end
     delete!(saved, "objective_history")
     open(io -> JSON3.write(io, saved), json_path, "w")
     @test isempty(make_population_from_data(gen_dir, 3)[1].objective_history)
+
+    # a restart forgets the penalty of early-stopped non-elites, not of elites
+    stopped = random_phenotype(birth_gen = 2)
+    stopped.fitness_history = [PENALTY_FITNESS]
+    stopped.objective_history = [fill(PENALTY_FITNESS, 3)]
+    elite = random_phenotype(birth_gen = 1)
+    elite.elite = true
+    elite.fitness_history = [1.0, PENALTY_FITNESS]
+    scored = random_phenotype(birth_gen = 2)
+    scored.fitness_history = [1.5]
+    @test forget_penalty_scores!([stopped, elite, scored]) == 1
+    @test isempty(stopped.fitness_history) && isempty(stopped.objective_history)
+    @test elite.fitness_history == [1.0, PENALTY_FITNESS]
+    @test scored.fitness_history == [1.5]
 end
 
 @testset "mass model" begin
