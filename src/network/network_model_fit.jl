@@ -295,6 +295,21 @@ function candidate_fc(output, candidate_dir::AbstractString, n_regions::Integer,
 end
 
 """
+    save_fc_reference(out_dir, connectome, fc_settings)
+
+Write what the plots of the candidates' connectivity need next to them
+(scripts/plot_fc.py): `region_labels.txt` (one region name per line, in the
+order of the matrices) and `meg_beta_aec.csv` (the MEG beta AEC, if there is
+one).
+"""
+function save_fc_reference(out_dir::AbstractString, connectome::Connectome, fc_settings)
+    mkpath(out_dir)
+    writedlm(joinpath(out_dir, "region_labels.txt"), connectome.labels)
+    fc_settings.meg_aec === nothing || writedlm(joinpath(out_dir, "meg_beta_aec.csv"), fc_settings.meg_aec, ',')
+    return out_dir
+end
+
+"""
     save_candidate(candidate_dir, index, candidate, x, fitness, gen; aec_vs_meg = NaN)
 
 Save a candidate as `phenotype<index>.json` (the shared model parameters,
@@ -430,6 +445,8 @@ function run_network_fit!(setup; io::IO = stdout)
     population_size = settings.population_size > 0 ? settings.population_size : default_cmaes_population(n_genes)
     params = cmaes_parameters(n_genes, population_size)
     state, first_gen = start_network_fit_state(setup)
+    fc_settings = get(setup, :fc, nothing)
+    fc_settings === nothing || save_fc_reference(settings.out_dir, setup.connectome, fc_settings)
     offset = settings.evaluate_mean ? 1 : 0
 
     for gen in first_gen:settings.num_generations

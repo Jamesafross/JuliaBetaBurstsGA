@@ -1,0 +1,226 @@
+#!/usr/bin/env python3
+"""Plot the beta-band functional connectivity of a network-fit phenotype.
+
+Run by hand on the output of network_fit.jl (it is not part of the run).
+Needs numpy and matplotlib.
+
+Each phenotype of the network fit saves its beta amplitude envelope
+correlation (AEC) as Network_fit/Gen<g>/Phenotype<i>/beta_aec.csv. This script
+draws, for one phenotype:
+
+  1. the model AEC matrix,
+  2. the MEG AEC matrix (if network_fit.jl found one),
+  3. every connection's model AEC against its MEG AEC, with their correlation,
+  4. the strongest model connections drawn on a circle of regions
+     (left hemisphere on the left, right on the right).
+
+Examples (from the repository root):
+
+    # best phenotype (lowest fitness) of generation 5
+    python scripts/plot_fc.py 5
+
+    # phenotype 1 (the CMA-ES mean) of generation 5
+    python scripts/plot_fc.py 5 1
+
+    # the strongest 5% of connections on the circle, saved as PDF
+    python scripts/plot_fc.py 5 --edges 0.05 --out gen5_fc.pdf
+
+    # another output folder
+    python scripts/plot_fc.py 5 --fit-dir Network_fit_run2
+
+The figure is saved in the phenotype's folder as beta_fc.png unless --out
+is given. Region names come from Network_fit/region_labels.txt and the MEG
+AEC from Network_fit/meg_beta_aec.csv, both written when network_fit.jl
+starts. Remember the MEG region order is not confirmed (network.toml
+connectome.region_order).
+"""
+
+import argparse
+import json
+import os
+import sys
+
+import numpy as np
+import matplotlib.pyplot as plt
+
+
+def read_matrix(path):
+    """A matrix saved by Julia's writedlm with ',' (or None if missing)."""
+    if not os.path.isfile(path):
+        return None
+    return np.loadtxt(path, delimiter=",", ndmin=2)
+
+
+def read_labels(fit_dir, n_regions):
+    """Region names in matrix order, or numbers if region_labels.txt is missing."""
+    path = os.path.join(fit_dir, "region_labels.txt")
+    if os.path.isfile(path):
+        with open(path) as f:
+            labels = [line.strip() for line in f if line.strip()]
+        if len(labels) == n_regions:
+            return labels
+    return [str(i + 1) for i in range(n_regions)]
+
+
+def best_phenotype(gen_dir):
+    """Number of the phenotype with the lowest fitness in a generation folder."""
+    best, best_fitness = None, np.inf
+    for name in os.listdir(gen_dir):
+        if not name.startswith("Phenotype"):
+            continue
+        number = int(name[len("Phenotype"):])
+        path = os.path.join(gen_dir, name, f"network{number}.json")
+        if not os.path.isfile(path) or not os.path.isfile(os.path.join(gen_dir, name, "beta_aec.csv")):
+            continue
+        with open(path) as f:
+            fitness = json.load(f)["fitness"]
+        if fitness < best_fitness:
+            best, best_fitness = number, fitness
+    return best
+
+
+def upper_triangle(matrix):
+    """Values above the diagonal, as a vector."""
+    rows, columns = np.triu_indices(matrix.shape[0], k=1)
+    return matrix[rows, columns]
+
+
+def colour_limits(matrix):
+    """2nd and 98th percentiles of the off-diagonal values (as the Julia plots)."""
+    values = upper_triangle(matrix)
+    values = values[np.isfinite(values)]
+    if values.size == 0:
+        return 0.0, 1.0
+    low, high = np.percentile(values, [2, 98])
+    return (low, high) if high > low else (low - 1e-9, low + 1e-9)
+
+
+def hemisphere_split(labels):
+    """Index where the right hemisphere starts if all left regions come first, else None."""
+    sides = [label[-2:] for label in labels]
+    if "_R" in sides and "_L" in sides:
+        first_right = sides.index("_R")
+        if all(side == "_L" for side in sides[:first_right]) and all(side == "_R" for side in sides[first_right:]):
+            return first_right
+    return None
+
+
+def draw_matrix(axis, figure, matrix, title, labels):
+    """Heatmap of a connectivity matrix, diagonal blank, hemispheres marked."""
+    shown = matrix.astype(float).copy()
+    np.fill_diagonal(shown, np.nan)
+    low, high = colour_limits(matrix)
+    image = axis.imshow(shown, cmap="viridis", vmin=low, vmax=high, interpolation="nearest")
+    figure.colorbar(image, ax=axis, fraction=0.046, pad=0.04)
+    split = hemisphere_split(labels)
+    if split is not None:
+        for position in (axis.axhline, axis.axvline):
+            position(split - 0.5, color="white", linewidth=0.8)
+    axis.set_title(title)
+    axis.set_xlabel("region")
+    axis.set_ylabel("region")
+
+
+def draw_edge_scatter(axis, model_aec, meg_aec):
+    """Each connection's model AEC against its MEG AEC, with their correlation."""
+    model, meg = upper_triangle(model_aec), upper_triangle(meg_aec)
+    usable = np.isfinite(model) & np.isfinite(meg)
+    r = np.corrcoef(model[usable], meg[usable])[0, 1] if usable.sum() > 2 else np.nan
+    axis.scatter(meg[usable], model[usable], s=4, alpha=0.4, color="C0", edgecolors="none")
+    axis.set_xlabel("MEG AEC")
+    axis.set_ylabel("model AEC")
+    axis.set_title(f"connections: r = {r:.3f}")
+    return r
+
+
+def circle_positions(labels):
+    """Angle of each region on the circle: left hemisphere down the left side,
+    right hemisphere down the right side, front at the top."""
+    n = len(labels)
+    left = [i for i, label in enumerate(labels) if label.endswith("_L")]
+    right = [i for i, label in enumerate(labels) if label.endswith("_R")]
+    if len(left) + len(right) != n:            # no hemisphere names: evenly round the circle
+        return np.pi / 2 - 2 * np.pi * np.arange(n) / n
+    angles = np.zeros(n)
+    gap = 0.1                                  # radians left empty at top and bottom
+    for side, regions, sign in (("L", left, 1), ("R", right, -1)):
+        steps = np.linspace(gap, np.pi - gap, len(regions))
+        angles[regions] = np.pi / 2 + sign * steps
+    return angles
+
+
+def draw_circle(axis, aec, labels, edge_fraction):
+    """The strongest `edge_fraction` of connections as lines between regions on a circle."""
+    angles = circle_positions(labels)
+    x, y = np.cos(angles), np.sin(angles)
+    rows, columns = np.triu_indices(aec.shape[0], k=1)
+    strengths = aec[rows, columns]
+    n_edges = max(1, int(round(edge_fraction * strengths.size)))
+    strongest = np.argsort(np.nan_to_num(strengths, nan=-np.inf))[::-1][:n_edges]
+    low, high = strengths[strongest].min(), strengths[strongest].max()
+    colour_map = plt.get_cmap("viridis")
+    for k in strongest[::-1]:                  # strongest drawn last, on top
+        a, b = rows[k], columns[k]
+        shade = (strengths[k] - low) / (high - low) if high > low else 1.0
+        axis.plot([x[a], x[b]], [y[a], y[b]], color=colour_map(shade), linewidth=0.5 + 1.5 * shade, alpha=0.7)
+    axis.scatter(x, y, s=12, color="black", zorder=3)
+    for i, label in enumerate(labels):
+        angle = np.degrees(angles[i])
+        on_left = np.cos(angles[i]) < 0
+        axis.text(1.06 * x[i], 1.06 * y[i], label, fontsize=5,
+                  rotation=angle + 180 if on_left else angle, rotation_mode="anchor",
+                  ha="right" if on_left else "left", va="center")
+    axis.set_title(f"strongest {n_edges} model connections ({100 * edge_fraction:g}%)")
+    axis.set_xlim(-1.5, 1.5)
+    axis.set_ylim(-1.5, 1.5)
+    axis.set_aspect("equal")
+    axis.axis("off")
+
+
+def main():
+    p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    p.add_argument("gen", type=int, help="generation number")
+    p.add_argument("phenotype", type=int, nargs="?", help="phenotype number (default: the best of the generation)")
+    p.add_argument("--fit-dir", default="Network_fit", help="network fit output folder (default Network_fit)")
+    p.add_argument("--edges", type=float, default=0.02,
+                   help="fraction of connections drawn on the circle (default 0.02)")
+    p.add_argument("--out", help="output file (default: beta_fc.png in the phenotype's folder)")
+    args = p.parse_args()
+
+    gen_dir = os.path.join(args.fit_dir, f"Gen{args.gen}")
+    if not os.path.isdir(gen_dir):
+        sys.exit(f"no folder {gen_dir}")
+    number = args.phenotype if args.phenotype is not None else best_phenotype(gen_dir)
+    if number is None:
+        sys.exit(f"no phenotype in {gen_dir} has a beta_aec.csv (run with [fit] save_fc = true)")
+    phenotype_dir = os.path.join(gen_dir, f"Phenotype{number}")
+    model_aec = read_matrix(os.path.join(phenotype_dir, "beta_aec.csv"))
+    if model_aec is None:
+        sys.exit(f"no beta_aec.csv in {phenotype_dir}")
+    meg_aec = read_matrix(os.path.join(args.fit_dir, "meg_beta_aec.csv"))
+    if meg_aec is not None and meg_aec.shape != model_aec.shape:
+        print(f"MEG AEC is {meg_aec.shape[0]} regions, the model {model_aec.shape[0]}: not shown")
+        meg_aec = None
+    labels = read_labels(args.fit_dir, model_aec.shape[0])
+
+    with open(os.path.join(phenotype_dir, f"network{number}.json")) as f:
+        fitness = json.load(f)["fitness"]
+
+    n_panels = 4 if meg_aec is not None else 2
+    figure, axes = plt.subplots(1, n_panels, figsize=(5 * n_panels, 5.2))
+    draw_matrix(axes[0], figure, model_aec, "model beta AEC", labels)
+    if meg_aec is not None:
+        draw_matrix(axes[1], figure, meg_aec, "MEG beta AEC", labels)
+        r = draw_edge_scatter(axes[2], model_aec, meg_aec)
+        print(f"model vs MEG AEC: r = {r:.3f}")
+    draw_circle(axes[-1], model_aec, labels, args.edges)
+    figure.suptitle(f"Gen {args.gen}, Phenotype {number}: fitness {fitness:.3g}")
+    figure.tight_layout()
+
+    out = args.out or os.path.join(phenotype_dir, "beta_fc.png")
+    figure.savefig(out, dpi=200)
+    print(f"Saved {out}")
+
+
+if __name__ == "__main__":
+    main()
