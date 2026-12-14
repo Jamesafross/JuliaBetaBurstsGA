@@ -983,6 +983,46 @@ if get(ENV, "GA_TEST_FAST", "0") != "1"
     @test length(vec(readdlm(joinpath(root, "Gen3", "Phenotype2", "pop_current_burst_duration.txt")))) == 2
 end
 
+@testset "summary emails" begin
+    # off unless [email] enabled = true
+    default_email = email_settings_from_config(
+        check_config(TOML.parsefile(joinpath(@__DIR__, "..", "config.toml"))))
+    @test !default_email.enabled && !email_due(default_email, 1, 3)
+    email = merge(default_email, (enabled = true, every_n_generations = 5, to = "a@x.org, b@y.org",
+                                  username_env = "GA_TEST_NO_SUCH_USER", password_env = "GA_TEST_NO_SUCH_PASSWORD"))
+    @test [email_due(email, g, 12) for g in 1:12] == [g in (5, 10, 12) for g in 1:12]
+    @test email_recipients(email) == ["a@x.org", "b@y.org"]
+    @test !isempty(email_setup_problems(email))
+
+    # the MIME message carries the body and the attachment
+    dir = mktempdir()
+    png = joinpath(dir, "plot.png")
+    write(png, rand(UInt8, 1000))
+    message = email_message(; from = "ga@x.org", to = ["a@x.org"], subject = "Gen 5",
+                            body = "best 0.9 σ", attachments = [png])
+    @test occursin("Subject: Gen 5\r\n", message) && occursin("filename=\"plot.png\"", message)
+    @test occursin(base64encode("best 0.9 σ"), message)
+    @test all(length(line) <= 998 for line in split(message, "\r\n"))
+
+    # fitness plot from progress.csv, including a row missing a later column
+    csv = joinpath(dir, "progress.csv")
+    for g in 1:4
+        append_progress_csv(csv, (generation = g, best_mean_fitness = 2.0 / g,
+                                  best_this_gen = 1.5 / g, median_this_gen = 3.0 / g))
+    end
+    @test isfile(plot_fitness_progress(csv, joinpath(dir, "fitness.png")))
+
+    # a failed email never throws
+    population = [random_phenotype(; birth_gen = 0) for _ in 1:3]
+    for (i, ph) in enumerate(population)
+        push!(ph.fitness_history, Float64(i))
+    end
+    @test send_generation_email(email, 5, 12, population, [1.0, 2.0, 3.0], "report",
+                                dir, dir) === nothing
+    body = generation_email_body(5, population, [1.0, 2.0, PENALTY_FITNESS], "report text")
+    @test occursin("Median fitness this generation: 1.5", body) && occursin("report text", body)
+end
+
 @testset "end-to-end generation" begin
     Random.seed!(5)
     saveat = 10.0                       # 100 Hz

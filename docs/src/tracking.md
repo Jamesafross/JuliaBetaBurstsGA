@@ -40,6 +40,34 @@
   `python scripts/plot_pareto_front.py [RUN] [GEN]` plots it (see
   [Running the GA](running.md#Multi-objective-selection-(NSGA-II))).
 
+## Summary emails
+
+With `[email] enabled = true` the GA emails a short summary every
+`every_n_generations` generations, and after the last one: the best and
+median fitness of the generation, the best mean fitness, the elites' mean
+fitness and the generation report, with the fitness plot
+(`GA_data/fitness.png`, drawn from `progress.csv`) and `Gen<g>/violins.png`
+attached. It is sent with the `curl` command over SMTP, using your own email
+account. The login is read from environment variables, so no password is
+stored in `config.toml`:
+
+```bash
+export GA_EMAIL_USER="you@gmail.com"
+export GA_EMAIL_PASSWORD="app password"   # Gmail: an app password, not the account password
+export GA_EMAIL_TO="you@gmail.com"        # or [email] to = "..."
+./run scripts/send_test_email.jl          # check the login first
+./run main.jl --email.enabled=true --email.every_n_generations=5
+```
+
+`smtp_url` defaults to Gmail (`smtps://smtp.gmail.com:465`), which needs
+2-step verification and an app password. Outlook.com and Hotmail accounts no
+longer accept a password over SMTP (Microsoft requires OAuth), so send from
+a Gmail account or another provider that gives SMTP app passwords; the
+summaries can still go *to* any address. Use `smtp://host:587` for servers
+that use STARTTLS. A failed email is
+logged in `ga_log.txt` and never stops the GA. Put the `export` lines in
+`~/.bashrc` on the machine running the GA so a run started later finds them.
+
 Each generation writes `GA_data/Gen<g>/Phenotype<i>/` with
 `pop_current_burst_{duration,power,num_bursts,interval}.txt` (one value per
 simulated trial) and `phenotype<i>.json`.

@@ -147,6 +147,27 @@ save_timeseries = false   # keep each phenotype's simulations as pop_current.jld
 n_top = 5                 # phenotypes compared with the MEG data in each generation's summary
 plots = true              # save Gen<g>/violins.png (top phenotypes vs MEG)
 
+[email]
+# Summary emails during a GA run (main.jl, restart.jl): best and median
+# fitness, the elites' mean fitness, the generation report, and the fitness
+# plot and violins attached. Sent with curl over SMTP. The login is read from
+# environment variables, never from this file:
+#   export GA_EMAIL_USER="you@example.com"
+#   export GA_EMAIL_PASSWORD="app password"     # e.g. a Gmail app password
+#   export GA_EMAIL_TO="you@example.com"        # or set to below
+# Check the settings first with: ./run scripts/send_test_email.jl
+# A failed email is logged in ga_log.txt and never stops the GA.
+enabled = false
+every_n_generations = 1         # email after every N-th generation (and always after the last)
+smtp_url = "smtps://smtp.gmail.com:465"   # smtps:// for SSL (port 465), smtp:// for STARTTLS (port 587)
+from = ""                       # "" : the SMTP user name
+to = ""                         # comma separated; "" : environment variable to_env
+username_env = "GA_EMAIL_USER"
+password_env = "GA_EMAIL_PASSWORD"
+to_env = "GA_EMAIL_TO"
+attach_plots = true             # attach GA_data/fitness.png and Gen<g>/violins.png
+subject_prefix = "[GA]"
+
 [cmaes]
 # CMA-ES, a second optimiser next to the GA (cmaes.jl). Each generation draws
 # population_size candidate chromosomes from a multivariate normal search

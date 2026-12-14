@@ -31,6 +31,7 @@ the same `--section.key=value` overrides. Examples you can copy are in
 | `scripts/fitness_of_phenotype.jl GEN PHENOTYPE` | print the fitness of one evaluated phenotype |
 | `scripts/population_diversity.jl GEN [N_TOP]` | how spread out a saved generation and its best phenotypes are (gene distances), to choose `[diversity] elite_min_distance` |
 | `scripts/gene_edges.jl GEN [N_TOP]` | where the best phenotypes sit within each parameter's bounds (values, genes, spread), flagging parameters pressed against a bound: candidates for a wider range |
+| `scripts/send_test_email.jl` | send one test email with the `[email]` settings, to check the SMTP login before a long run |
 | `scripts/rescore_phenotypes.jl FILE.json ...` | score saved phenotypes again on the same fresh trials, to compare runs fairly |
 | `python scripts/compare_optimisers.py` | GA vs CMA-ES progress against computing time (numpy, matplotlib) |
 | `python scripts/plot_violins.py GEN` | violin plots by hand (numpy, matplotlib); see `--help` |
