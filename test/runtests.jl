@@ -1023,6 +1023,43 @@ end
     @test occursin("Median fitness this generation: 1.5", body) && occursin("report text", body)
 end
 
+@testset "GA to network pipeline" begin
+    settings = merge(pipeline_settings_from_config(
+        check_config(TOML.parsefile(joinpath(@__DIR__, "..", "config.toml")))),
+        (target_fitness = 0.0, max_generations = 50, plateau_generations = 3, plateau_tolerance = 0.02))
+
+    # only phenotypes scored min_evaluations times count, so one lucky score can't win
+    lucky = random_phenotype(); lucky.fitness_history = [0.5]
+    steady = random_phenotype(); steady.fitness_history = [1.0, 1.1, 0.9]
+    @test best_elite([lucky, steady]; min_evaluations = 3)[2] == 2
+    @test best_elite([lucky]; min_evaluations = 3) == (nothing, nothing)
+
+    # plateau: drops under 2% (or a mean that rises) don't count as improvement
+    @test generations_without_improvement([2.0, 1.5, 1.49, 1.48]; tolerance = 0.02) == 2
+    @test generations_without_improvement([NaN, NaN, 2.0]; tolerance = 0.02) == 0
+    @test switch_reason([2.0, 1.5, 1.49, 1.48], settings; n_generations_done = 4) === nothing
+    @test startswith(switch_reason([2.0, 1.5, 1.49, 1.48, 1.6], settings; n_generations_done = 5), "plateau")
+    @test switch_reason([NaN, NaN, NaN, NaN], settings; n_generations_done = 4) === nothing
+
+    # target, then maximum number of generations
+    @test startswith(switch_reason([2.0, 0.85], merge(settings, (target_fitness = 0.9,));
+                                   n_generations_done = 2), "target reached")
+    @test startswith(switch_reason([2.0, 1.0], settings; n_generations_done = 50), "maximum")
+    @test switch_reason([2.0, 1.0], merge(settings, (plateau_generations = 0,)); n_generations_done = 49) === nothing
+
+    # the state file round-trips, NaN included
+    path = joinpath(mktempdir(), "pipeline_state.json")
+    state = load_pipeline_state(path)
+    @test state["stage"] == "ga" && isempty(state["generations"])
+    append!(state["generations"], [1, 2]); append!(state["best_means"], [NaN, 1.25])
+    save_pipeline_state(path, state)
+    loaded = load_pipeline_state(path)
+    @test loaded["generations"] == [1, 2] && isnan(loaded["best_means"][1]) && loaded["best_means"][2] == 1.25
+
+    # emails are skipped when [email] is off
+    @test send_pipeline_email(DEFAULT_EMAIL_SETTINGS, "subject", "body") === nothing
+end
+
 @testset "end-to-end generation" begin
     Random.seed!(5)
     saveat = 10.0                       # 100 Hz
@@ -1078,6 +1115,14 @@ end
     csv = readlines(joinpath(root, "GA_nsga2", "progress.csv"))
     @test length(csv) == 2 && endswith(csv[1], "pareto_front_size,picked_phenotype,picked_mean_fitness")
     @test length(nxt) == 4 && nxt[1].elite
+
+    # stop_after (pipeline.jl) ends the GA once a generation is saved, returning it as evaluated
+    s_stop = merge(s, (ga_data_dir = joinpath(root, "GA_stop"), plots = false))
+    stopped_at = Int[]
+    evaluated = run_ga!([random_phenotype() for _ in 1:4], 1:3, s_stop; io = IOBuffer(),
+                        stop_after = (gen, population) -> (push!(stopped_at, gen); true))
+    @test stopped_at == [1] && all(ph -> length(ph.fitness_history) == 1, evaluated)
+    @test isdir(joinpath(root, "GA_stop", "Gen1")) && !isdir(joinpath(root, "GA_stop", "Gen2"))
 
     # parameter sweep: same pipeline, no selection, resumable
     sw = (n_samples = 3, design = "lhs", seed = 1, common_noise = true, concurrent = 2,

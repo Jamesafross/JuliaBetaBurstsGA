@@ -49,3 +49,6 @@ docs/src/api/ga.md
 docs/src/api/bursts.md
 docs/src/api/io.md
 docs/src/api/network.md
+
+# GA then network fit (pipeline.jl)
+Pipeline_network_fit/
