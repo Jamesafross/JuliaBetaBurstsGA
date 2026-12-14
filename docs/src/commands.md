@@ -40,6 +40,11 @@ julia scripts/population_diversity.jl 24
 
 # where the best 20 of generation 70 sit within each parameter's bounds (flags genes pressed against a bound)
 julia scripts/gene_edges.jl 70
+
+# summary emails (see tracking.md): set the login once, test it, then run with emails every 5 generations
+export GA_EMAIL_USER="you@gmail.com" GA_EMAIL_PASSWORD="app password" GA_EMAIL_TO="you@gmail.com"
+./run scripts/send_test_email.jl
+./run main.jl --email.enabled=true --email.every_n_generations=5
 ```
 
 ## CMA-ES

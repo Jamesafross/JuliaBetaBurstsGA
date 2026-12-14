@@ -115,6 +115,10 @@ generation is chosen by Pareto front instead of summed fitness
 the summary, and `progress.csv` gets `pareto_front_size`,
 `picked_phenotype` and `picked_mean_fitness` columns. Everything else is
 unchanged.
+Email (`settings.email`, from `[email]`, off by default): every
+`every_n_generations` generations and at the last one, a summary is emailed
+with the fitness and violin plots attached (`send_generation_email`). An
+email that fails is logged and the GA carries on.
 """
 function run_ga!(population::Vector{Phenotype}, generations, settings;
                  progress_state::ProgressState = ProgressState(Inf, 0), io::IO = stdout)
@@ -182,6 +186,8 @@ function run_ga!(population::Vector{Phenotype}, generations, settings;
                                                 picked_mean_fitness = round(pareto.picked_sum; digits = 5)))
         end
         append_progress_csv(joinpath(settings.ga_data_dir, "progress.csv"), progress_row)
+        send_generation_email(get(settings, :email, DEFAULT_EMAIL_SETTINGS), gen, last(generations),
+                              population, fitnesses, report, gen_dir, settings.ga_data_dir)
 
         population = nsga2 ?
             next_generation_nsga2(population, gen, settings; mutation_rate, mutation_strength) :
