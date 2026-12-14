@@ -108,6 +108,11 @@ Early stopping (`settings.early_stop`, from `[early_stop]`): non-elites are
 first scored on a few trials and dropped (fitness `PENALTY_FITNESS`) if that
 is clearly worse than the elites on the same trials; see `evaluate_generation!`.
 
+Racing (`settings.racing`, from `[racing]`, off by default): replaces early
+stopping. Every phenotype runs a short batch of trials, then more batches
+while it is not clearly worse than the leaders, up to `racing.max_trials`;
+elites run every trial. See `race_generation!`.
+
 Multi-objective mode (`settings.mode == :nsga2`, from `[ga] mode`): the next
 generation is chosen by Pareto front instead of summed fitness
 (`next_generation_nsga2`), each generation's ranking is saved as
@@ -126,11 +131,19 @@ function run_ga!(population::Vector{Phenotype}, generations, settings;
         mkpath(gen_dir)
         start_time = time()
 
-        fitnesses, stopped = evaluate_generation!(population, gen_dir, settings.solver_parameters,
-                                                  settings.meg_data_dir, settings.sampling_rate;
-                                                  seed = generation_seed(settings.seed, gen), gen,
-                                                  ngens = last(generations),
-                                                  early_stop = get(settings, :early_stop, nothing), io)
+        racing = get(settings, :racing, nothing)
+        fitnesses, stopped = if racing !== nothing && racing.enabled
+            race_generation!(population, gen_dir, settings.solver_parameters,
+                             settings.meg_data_dir, settings.sampling_rate;
+                             seed = generation_seed(settings.seed, gen), gen,
+                             ngens = last(generations), racing, io)
+        else
+            evaluate_generation!(population, gen_dir, settings.solver_parameters,
+                                 settings.meg_data_dir, settings.sampling_rate;
+                                 seed = generation_seed(settings.seed, gen), gen,
+                                 ngens = last(generations),
+                                 early_stop = get(settings, :early_stop, nothing), io)
+        end
         elapsed = time() - start_time
 
         top_min,  idx_min  = select_top_best(population)

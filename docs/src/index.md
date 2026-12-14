@@ -36,7 +36,7 @@ Copyable examples of every command are in [Command examples](@ref); the other to
 
 ## Where to go next
 
-- [Running the GA](@ref): the config file, early stopping, the genotype
+- [Running the GA](@ref): the config file, early stopping, racing, the genotype
   coding and restarting a run.
 - [CMA-ES: a second optimiser](@ref): fitting with CMA-ES, and comparing
   it with the GA on the same budget.

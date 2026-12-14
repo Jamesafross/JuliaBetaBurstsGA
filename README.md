@@ -76,6 +76,12 @@ the reference is every phenotype scored so far, once there are
 The first batch runs `first_trials` trials in parallel, so a multiple of the
 thread count uses the machine best.
 
+Racing (`[racing]`, off by default, `--racing.enabled=true`) replaces early
+stopping: every phenotype runs 10 trials, then rounds of 10 more while it is
+not clearly worse (paired bootstrap of the trials) than the 25th best, up to
+`max_trials` (60). Elites run every trial. Hopeless phenotypes cost little and
+close contenders get more trials. See docs/src/running.md.
+
 ## Mutation and diversity
 
 How children are made and how spread out the population stays are set in

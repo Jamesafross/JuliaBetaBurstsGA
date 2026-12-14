@@ -19,6 +19,9 @@ julia -t auto main.jl --ga.population_size=60 --ga.n_children=40 --ga.num_trials
 
 # without early stopping
 julia -t auto main.jl --early_stop.enabled=false
+# with racing: 10 trials first, then 10 more per round up to 60 for the close contenders
+julia -t auto main.jl --racing.enabled=true
+julia -t auto main.jl --racing.enabled=true --racing.max_trials=80 --racing.confidence=0.99
 
 # restart from the phenotypes saved in GA_data/Gen24 (runs generation 25 on)
 julia -t auto restart.jl 25

@@ -197,6 +197,49 @@ end
     @test readlines(path) == ["a,b,c", "1,2", "3,4,5"]
 end
 
+@testset "racing settings and test" begin
+    @test racing_batches(10, 10, 35) == [1:10, 11:20, 21:30, 31:35]
+    @test racing_batches(10, 5, 10) == [1:10]
+    cfg = load_config(joinpath(@__DIR__, "..", "config.toml"))
+    r = racing_from_config(cfg)
+    @test !r.enabled && r.first_trials <= r.max_trials       # off by default
+    @test ga_settings_from_config(cfg; project_root = "/p").racing == r
+    @test !racing_from_config(Dict{String,Any}()).enabled
+    @test load_config(joinpath(@__DIR__, "..", "config.toml");
+                      args = ["--racing.enabled=true", "--racing.max_trials=80"])["racing"]["max_trials"] == 80
+    @test_throws ConfigError load_config(joinpath(@__DIR__, "..", "config.toml");
+                                         args = ["--racing.first_trials=20", "--racing.max_trials=10"])
+    @test_throws ConfigError load_config(joinpath(@__DIR__, "..", "config.toml");
+                                         args = ["--racing.confidence=1.0"])
+    # fitness from statistics in memory = fitness from the files
+    d = mktempdir()
+    rng = MersenneTwister(3)
+    for suffix in ("burst_duration", "burst_power", "num_bursts")
+        writedlm(joinpath(d, "real_data_$suffix.txt"), rand(rng, 2, 6), ' ')
+    end
+    trial_stats(offset) = (duration = rand(rng, 8) .+ offset, power = rand(rng, 8) .+ offset,
+                           num_bursts = rand(rng, 8) .+ offset)
+    near, far = trial_stats(0.0), trial_stats(3.0)
+    near.duration[2] = NaN                                     # a trial with no bursts
+    write_burst_stats(d, merge(near, (interval = fill(1.0, 8),)))
+    meg = meg_reference(d)
+    @test fitness_of_trials(meg, near, 1:8) ≈ calculate_fitness(d, d)
+    @test fitness_of_trials(meg, near, [2, 2]) == Inf
+    # the paired bootstrap: far from the MEG values never beats near
+    @test chance_better(meg, far, near, 8, 200, Xoshiro(1)) == 0.0
+    @test chance_better(meg, near, far, 8, 200, Xoshiro(1)) == 1.0
+    @test chance_better(meg, near, near, 8, 50, Xoshiro(1)) == 0.5
+    # who is dropped: far is clearly worse than the best (n_leaders = 1), unless elite
+    settings = (n_leaders = 1, confidence = 0.95, n_bootstrap = 200)
+    stats3 = [near, far, trial_stats(0.0)]
+    scores = [fitness_of_trials(meg, st, 1:8) for st in stats3]
+    @test 2 in phenotypes_to_drop(scores, trues(3), falses(3), stats3, meg, 8, settings, Xoshiro(1))
+    @test 2 ∉ phenotypes_to_drop(scores, trues(3), [false, true, false], stats3, meg, 8, settings, Xoshiro(1))
+    @test isempty(phenotypes_to_drop(scores, trues(3), falses(3), stats3, meg, 8,
+                                     merge(settings, (n_leaders = 3,)), Xoshiro(1)))
+    @test occursin("racing: 10 trials", fmt_racing(r))
+end
+
 @testset "genetic operators" begin
     Random.seed!(3)
     a, b = rand(25), rand(25)
@@ -904,6 +947,40 @@ if get(ENV, "GA_TEST_FAST", "0") != "1"
     fit2, stopped2 = evaluate_generation!(pop2, joinpath(root, "Gen1b"), sp, meg, 100; seed = 7,
                                           early_stop = merge(es0, (enabled = false,)), io = out)
     @test !any(stopped2) && fit2[2] ≈ full.fitness
+
+    # racing: trials 1-2, then 3, then 4. The elite runs all 4 and gets the
+    # fitness of a single-batch evaluation; the far-off phenotypes are dropped.
+    pop3 = [from_chromosome_phenotype(copy(ph.chromosome), 0), from_chromosome_phenotype(copy(ph.chromosome), 0)]
+    pop3[1].elite = true
+    racing = (enabled = true, first_trials = 2, batch_trials = 1, max_trials = 4,
+              n_leaders = 1, confidence = 0.5, n_bootstrap = 50)
+    sp_one = SolverParameters(sp.dt, sp.time_span, sp.time_range, 1)   # num_trials is replaced by max_trials
+    out = IOBuffer()
+    fit3, stopped3, partials3 = race_generation!(pop3, joinpath(root, "Gen2"), sp_one, meg, 100;
+                                                 seed = 7, gen = 2, racing, io = out)
+    printed = String(take!(out)); print(printed)
+    @test fit3[1] ≈ full.fitness && !stopped3[1] && isnan(partials3[1])
+    @test fit3[2] ≈ full.fitness && !stopped3[2]          # tied with the elite: never clearly worse
+    @test occursin("racing: 2 trials", printed) && occursin("Round 3 (trials 4-4)", printed)
+    @test length(vec(readdlm(joinpath(root, "Gen2", "Phenotype2", "pop_current_burst_duration.txt")))) == 4
+    @test all(p -> length(p.fitness_history) == 1, pop3)
+    # a different phenotype against the better of the two as elite: the worse one is dropped
+    other, other_full = nothing, nothing
+    for _ in 1:20
+        other = random_phenotype()
+        other_full = evaluate_phenotype(other, joinpath(root, "other"), sp, meg, 100; seed = 7)
+        other_full.err === nothing && abs(other_full.fitness - full.fitness) > 0.2 && break
+    end
+    better, worse = other_full.fitness < full.fitness ? (other, ph) : (ph, other)
+    pop4 = [from_chromosome_phenotype(copy(p.chromosome), 0) for p in (better, worse)]
+    pop4[1].elite = true
+    fit4, stopped4, partials4 = race_generation!(pop4, joinpath(root, "Gen3"), sp_one, meg, 100;
+                                                 seed = 7, gen = 3, racing, io = out)
+    printed = String(take!(out)); print(printed)
+    @test fit4[1] ≈ min(full.fitness, other_full.fitness)
+    @test stopped4 == [false, true] && fit4[2] == PENALTY_FITNESS && isfinite(partials4[2])
+    @test occursin("dropped after 2 trials", printed)
+    @test length(vec(readdlm(joinpath(root, "Gen3", "Phenotype2", "pop_current_burst_duration.txt")))) == 2
 end
 
 @testset "end-to-end generation" begin

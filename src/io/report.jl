@@ -52,11 +52,13 @@ end
 """Width of each fitness-term column in the progress rows."""
 const ROW_STATS_W = 7
 
-"""Column header printed at the start of each generation."""
-function progress_header(gen, n, sp::SolverParameters, stats; ngens = nothing, first_trials = 0)
+"""Column header printed at the start of each generation; `note` (e.g. the racing settings) is added to the title."""
+function progress_header(gen, n, sp::SolverParameters, stats; ngens = nothing, first_trials = 0,
+                         note::AbstractString = "")
     gen_label = ngens === nothing ? "$gen" : "$gen/$ngens"
     title = "Generation $gen_label  ·  $n phenotypes × $(sp.num_trials) trials × $(fmt(trial_seconds(sp))) s"
     first_trials > 0 && (title *= "  ·  early stop after $first_trials trials")
+    isempty(note) || (title *= "  ·  " * note)
     columns = lpad("#", 5) * lpad("fitness", 10) * join(lpad.(short_stat.(stats), ROW_STATS_W)) *
               "   " * rpad("mean (n)", 12) * lpad("best", 8) * lpad("time", 8) * lpad("ETA", 9)
     return "\n" * title * "\n" * columns
@@ -92,8 +94,15 @@ function run_header(settings, generations)
     return """
     JuliaBetaBurstsGA  ·  generations $(first(generations))-$(last(generations))  ·  population $(settings.pop_size)  ·  $(Threads.nthreads()) threads
     trials $(sp.num_trials) × $(fmt(trial_seconds(sp))) s at $(settings.sampling_rate) Hz  ·  seed $(settings.seed)  ·  fitness $(fmt_fitness_options())
-    $(fmt_early_stop(get(settings, :early_stop, nothing), sp.num_trials))  ·  log10-coded: $(fmt_log_scaled())  ·  $(fmt_selection_mode(settings))
+    $(fmt_trial_saving(settings))  ·  log10-coded: $(fmt_log_scaled())  ·  $(fmt_selection_mode(settings))
     output $(settings.ga_data_dir)  ·  details in ga_log.txt"""
+end
+
+"""How the run saves trials: racing (`[racing]`, which replaces early stopping) or early stopping."""
+function fmt_trial_saving(settings)
+    racing = get(settings, :racing, nothing)
+    racing !== nothing && racing.enabled && return fmt_racing(racing)
+    return fmt_early_stop(get(settings, :early_stop, nothing), settings.solver_parameters.num_trials)
 end
 
 """One-line description of the early-stopping settings `es`."""

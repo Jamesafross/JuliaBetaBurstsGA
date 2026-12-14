@@ -41,6 +41,16 @@ const CONFIG_SCHEMA = Dict{String,Vector{ConfigKey}}(
         ConfigKey("reference_quantile", Float64, 0.75; check = x -> 0 <= x <= 1, rule = "between 0 and 1"),
         ConfigKey("min_reference", Int, 5; check = >=(1), rule = "≥ 1"),
     ],
+    # race the phenotypes: more trials for close contenders, clearly worse ones dropped (racing.jl)
+    "racing" => [
+        ConfigKey("enabled", Bool, false),
+        ConfigKey("first_trials", Int, 10; check = >=(2), rule = "≥ 2"),
+        ConfigKey("batch_trials", Int, 10; check = >=(1), rule = "≥ 1"),
+        ConfigKey("max_trials", Int, 60; check = >=(2), rule = "≥ 2"),
+        ConfigKey("n_leaders", Int, 25; check = >=(1), rule = "≥ 1"),
+        ConfigKey("confidence", Float64, 0.95; check = x -> 0.5 <= x < 1, rule = "at least 0.5 and below 1"),
+        ConfigKey("n_bootstrap", Int, 500; check = >=(10), rule = "≥ 10"),
+    ],
     # how parameters are coded as genes in [0, 1] (genotype_coding.jl)
     "genotype" => [
         ConfigKey("log_scale", Vector{String}, String.(collect(DEFAULT_LOG_SCALED));
@@ -252,6 +262,10 @@ function cross_checks(cfg)
         "early_stop.first_trials ($(early_stop["first_trials"])) must be below ga.num_trials " *
         "($(ga["num_trials"])), or set early_stop.enabled = false")
 
+    racing = cfg["racing"]
+    racing["first_trials"] <= racing["max_trials"] || push!(problems,
+        "racing.first_trials ($(racing["first_trials"])) must not exceed racing.max_trials ($(racing["max_trials"]))")
+
     n_elites = ga["n_elites_min"] + ga["n_elites_mean"]
     n_elites + ga["n_children"] <= ga["population_size"] || push!(problems,
         "ga: n_elites_min + n_elites_mean + n_children = $(n_elites + ga["n_children"]) " *
@@ -400,8 +414,8 @@ end
     ga_settings_from_config(cfg; project_root) -> NamedTuple
 
 Everything `run_ga!` needs: GA sizes and `mode` from `[ga]`, the solver
-parameters, the model sampling rate, the data folders, and the `[mutation]`,
-`[diversity]` and `[nsga2]` settings.
+parameters, the model sampling rate, the data folders, and the `[early_stop]`,
+`[racing]`, `[mutation]`, `[diversity]` and `[nsga2]` settings.
 """
 function ga_settings_from_config(cfg::AbstractDict; project_root::AbstractString)
     ga = cfg["ga"]
@@ -423,6 +437,7 @@ function ga_settings_from_config(cfg::AbstractDict; project_root::AbstractString
         ga_data_dir       = joinpath(project_root, "GA_data"),
         meg_data_dir      = joinpath(project_root, "meg_data"),
         early_stop        = early_stop_from_config(cfg),
+        racing            = racing_from_config(cfg),
         mutation          = mutation_settings_from_config(cfg),
         diversity         = diversity_settings_from_config(cfg),
         mode              = Symbol(get(ga, "mode", "single")),

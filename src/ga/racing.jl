@@ -1,0 +1,274 @@
+# Racing: spend trials only where they change the ranking.
+#
+# Every phenotype of a generation first runs a short batch of trials. After
+# each batch, every phenotype still racing is scored on the trials run so far,
+# and a non-elite that is clearly worse than the leaders is dropped. "Clearly
+# worse" is a paired bootstrap test: the trials are resampled (the same picks
+# for both phenotypes, which share their noise) and the phenotype is dropped
+# if it beats the reference phenotype in fewer than 1 - confidence of the
+# resamples. The reference is the n_leaders-th best phenotype still racing.
+# Phenotypes that keep up run more batches, up to max_trials. Elites are
+# never dropped and always run max_trials, so their fitness histories stay
+# comparable. Used by the GA instead of [early_stop] when [racing] enabled.
+
+"""
+    racing_from_config(cfg) -> NamedTuple
+
+Racing settings from `[racing]` (see config.toml). `enabled` is false when
+the section is missing.
+"""
+function racing_from_config(cfg::AbstractDict)
+    section = get(cfg, "racing", Dict{String,Any}())
+    return (enabled      = get(section, "enabled", false),
+            first_trials = get(section, "first_trials", 10),
+            batch_trials = get(section, "batch_trials", 10),
+            max_trials   = get(section, "max_trials", 60),
+            n_leaders    = get(section, "n_leaders", 25),
+            confidence   = Float64(get(section, "confidence", 0.95)),
+            n_bootstrap  = get(section, "n_bootstrap", 500))
+end
+
+"""
+    racing_batches(first_trials, batch_trials, max_trials) -> Vector{UnitRange{Int}}
+
+The trial numbers run in each round: `1:first_trials`, then `batch_trials`
+more at a time, the last batch cut at `max_trials`.
+"""
+function racing_batches(first_trials::Integer, batch_trials::Integer, max_trials::Integer)
+    batches = [1:min(first_trials, max_trials)]
+    while last(batches[end]) < max_trials
+        start = last(batches[end]) + 1
+        push!(batches, start:min(start + batch_trials - 1, max_trials))
+    end
+    return batches
+end
+
+"""
+    meg_reference(meg_data_dir; stats, scale, weights) -> NamedTuple
+
+The MEG values of each fitness statistic with their divisor and weight, read
+once so fitnesses can be computed from burst statistics held in memory
+(`fitness_of_trials`). Keyword arguments as in `fitness_options_from_config`.
+"""
+function meg_reference(meg_data_dir::AbstractString; stats = (:duration, :power, :num_bursts),
+                       scale::Symbol = :meg_std, weights = ntuple(_ -> 1.0, length(stats)))
+    values = [read_burst_stat(joinpath(meg_data_dir, "real_data_$(getproperty(BURST_STAT_SUFFIXES, name)).txt"))
+              for name in stats]
+    divisors = [stat_scale(v, scale) for v in values]
+    return (; stats = Tuple(stats), values, divisors, weights = collect(Float64, weights))
+end
+
+"""
+    fitness_of_trials(meg, burst_stats, trials) -> Float64
+
+The summed fitness (as `calculate_fitness`) of a phenotype's burst
+statistics (one value per trial, as `hmm_burst_stats` returns them) using
+only the trials at positions `trials`, which may repeat (bootstrap
+resamples). `Inf` if a statistic has no finite value in those trials.
+"""
+function fitness_of_trials(meg, burst_stats, trials::AbstractVector{<:Integer})
+    total = 0.0
+    for (k, name) in enumerate(meg.stats)
+        model_values = filter(isfinite, getproperty(burst_stats, name)[trials])
+        isempty(model_values) && return Inf
+        total += meg.weights[k] * EMD(meg.values[k], model_values) / meg.divisors[k]
+    end
+    return total
+end
+
+"""
+    chance_better(meg, stats_a, stats_b, n_trials, n_bootstrap, rng) -> Float64
+
+How often phenotype A has the lower (better) fitness than phenotype B when
+their first `n_trials` trials are resampled with replacement, the same picks
+for both (they share the noise of each trial). Ties count half. Near 0: A is
+clearly worse than B.
+"""
+function chance_better(meg, stats_a, stats_b, n_trials::Integer, n_bootstrap::Integer, rng)
+    wins = 0.0
+    for _ in 1:n_bootstrap
+        picks = rand(rng, 1:n_trials, n_trials)
+        fitness_a = fitness_of_trials(meg, stats_a, picks)
+        fitness_b = fitness_of_trials(meg, stats_b, picks)
+        wins += fitness_a < fitness_b ? 1.0 : fitness_a == fitness_b ? 0.5 : 0.0
+    end
+    return wins / n_bootstrap
+end
+
+"""
+    phenotypes_to_drop(scores, still_racing, is_elite, burst_stats, meg, n_trials, racing, rng)
+        -> Vector{Int}
+
+The non-elite phenotypes, among those `still_racing`, that are clearly worse
+than the reference: the `racing.n_leaders`-th best by `scores` (fitness on
+the `n_trials` trials run so far). A phenotype is clearly worse if it beats
+the reference in fewer than `1 - racing.confidence` of `racing.n_bootstrap`
+paired resamples of the trials (`chance_better`). Nobody is dropped while
+`racing.n_leaders` or fewer are racing.
+"""
+function phenotypes_to_drop(scores, still_racing, is_elite, burst_stats, meg, n_trials, racing, rng)
+    racers = findall(still_racing)
+    length(racers) > racing.n_leaders || return Int[]
+    reference = racers[sortperm(scores[racers])[racing.n_leaders]]
+    dropped = Int[]
+    for i in racers
+        (is_elite[i] || scores[i] <= scores[reference]) && continue
+        chance = chance_better(meg, burst_stats[i], burst_stats[reference], n_trials, racing.n_bootstrap, rng)
+        chance < 1 - racing.confidence && push!(dropped, i)
+    end
+    return dropped
+end
+
+"""
+    race_generation!(population, gen_dir, solver_parameters, meg_data_dir,
+                     sampling_rate; seed, gen, ngens, racing, io) -> (fitnesses, stopped, partials)
+
+Evaluate a generation by racing (see the top of this file and
+`racing_from_config`), as a drop-in for `evaluate_generation!`: same outputs,
+fitness histories, `phenotype<i>.json` files and progress rows. Every
+phenotype runs the trials of `racing_batches` in turn until it fails, is
+dropped (fitness `PENALTY_FITNESS`, `stopped[i] = true`, `partials[i]` its
+fitness on the trials it ran) or reaches `racing.max_trials`, which replaces
+`solver_parameters.num_trials`. Elites always run every trial. A phenotype
+that runs every trial gets exactly the fitness of a single-batch evaluation
+on `racing.max_trials` trials. A line per round says how many are still
+racing; each phenotype's row is printed when it is done.
+"""
+function race_generation!(
+    population::Vector{Phenotype},
+    gen_dir::AbstractString,
+    solver_parameters::SolverParameters,
+    meg_data_dir::AbstractString,
+    sampling_rate;
+    seed = nothing,
+    gen::Integer = 0,
+    ngens = nothing,
+    racing,
+    io::IO = stdout,
+)
+    mkpath(gen_dir)
+    n = length(population)
+    stat_names = fitness_options_stats()
+    sp = SolverParameters(solver_parameters.dt, solver_parameters.time_span,
+                          solver_parameters.time_range, racing.max_trials)
+    batches = racing_batches(racing.first_trials, racing.batch_trials, racing.max_trials)
+    println(io, progress_header(gen, n, sp, stat_names; ngens, note = fmt_racing(racing))); flush(io)
+    meg = meg_reference(meg_data_dir; fitness_options...)
+    rng = Xoshiro(hash((seed, gen, :racing)))
+
+    is_elite = [ph.elite for ph in population]
+    ph_dirs = [joinpath(gen_dir, "Phenotype$(i)") for i in 1:n]
+    burst_stats = Vector{Any}(nothing, n)        # per-trial statistics of the trials run so far
+    errors = Vector{Union{Nothing,String}}(nothing, n)
+    still_racing = trues(n)
+    stopped = falses(n)
+    partials = fill(NaN, n)
+    fitnesses = fill(PENALTY_FITNESS, n)
+    seconds_spent = zeros(n)
+    start_time = time()
+    n_done = 0
+
+    # save phenotype i's result and print its row, once it is done
+    function finish!(i, fitness, terms)
+        n_done += 1
+        fitnesses[i] = fitness
+        ph = population[i]
+        push!(ph.fitness_history, fitness)
+        push!(ph.objective_history, terms === nothing ? fill(PENALTY_FITNESS, length(stat_names)) :
+                                                        collect(Float64, terms))
+        try
+            save_phenotype_json(ph, joinpath(ph_dirs[i], "phenotype$(i).json"))
+        catch e
+            log_info("Phenotype$(i): JSON save FAILED: $(e)")
+        end
+        best = minimum(fitnesses)
+        elapsed = time() - start_time
+        println(io, progress_row(i, n, ph, fitness, terms, errors[i], best, seconds_spent[i], elapsed,
+                                 stat_names; done = n_done, stopped = stopped[i]))
+        flush(io)
+        log_info(progress_line(gen, i, n, ph, fitness, terms, errors[i], best, seconds_spent[i], elapsed;
+                               done = n_done, stopped = stopped[i], partial = partials[i]))
+    end
+
+    for (round, trials) in enumerate(batches)
+        for i in findall(still_racing)
+            phenotype_start = time()
+            errors[i] = run_racing_batch!(burst_stats, i, population[i], ph_dirs[i], sp, sampling_rate, trials; seed)
+            seconds_spent[i] += time() - phenotype_start
+            if errors[i] !== nothing
+                still_racing[i] = false
+                finish!(i, PENALTY_FITNESS, nothing)
+            end
+        end
+        n_trials = last(trials)
+        scores = [still_racing[i] ? fitness_of_trials(meg, burst_stats[i], 1:n_trials) : Inf for i in 1:n]
+        if round < length(batches)
+            for i in phenotypes_to_drop(scores, still_racing, is_elite, burst_stats, meg, n_trials, racing, rng)
+                still_racing[i] = false
+                stopped[i] = true
+                partials[i] = scores[i]
+                errors[i] = "dropped after $n_trials trials: $(fmt(scores[i]))"
+                finish!(i, PENALTY_FITNESS, nothing)
+            end
+        end
+        racers = findall(still_racing)
+        best_score = isempty(racers) ? NaN : minimum(scores[racers])
+        message = "Round $round (trials $(first(trials))-$(last(trials))): $(length(racers)) still racing, " *
+                  "$(count(stopped)) dropped, $(n_done - count(stopped)) failed, best $(fmt(best_score)) " *
+                  "on $n_trials trials  ·  $(fmt_duration(time() - start_time))"
+        println(io, "   " * message); flush(io)
+        log_info("[Gen $gen] $message")
+    end
+
+    # the phenotypes that ran every trial: score them from the saved files, as evaluate_phenotype does
+    for i in findall(still_racing)
+        log_hmm_problems(ph_dirs[i], burst_stats[i])
+        terms = try
+            fitness_terms(meg_data_dir, ph_dirs[i]; fitness_options...)
+        catch e
+            log_info("$(ph_dirs[i]): fitness FAILED: $(sprint(showerror, e))")
+            no_bursts = e isa ArgumentError && occursin("no finite values", e.msg)
+            errors[i] = no_bursts ? "no bursts found in any trial" :
+                                    "fitness failed: $(first(sprint(showerror, e), 120))"
+            nothing
+        end
+        finish!(i, terms === nothing ? PENALTY_FITNESS : sum(terms), terms)
+    end
+    log_info("Generation $gen: $(count(stopped)) of $n phenotypes dropped by racing")
+    return fitnesses, stopped, partials
+end
+
+"""
+    run_racing_batch!(burst_stats, i, ph, ph_dir, solver_parameters, sampling_rate, trials; seed)
+        -> error message or nothing
+
+Simulate and HMM the trials numbered `trials` of phenotype `i`, add their
+burst statistics to `burst_stats[i]` and write all its trials so far to
+`ph_dir`. Returns a short message if the simulation blew up or something
+failed (the details go to the log), otherwise `nothing`.
+"""
+function run_racing_batch!(burst_stats, i, ph, ph_dir, sp, sampling_rate, trials; seed)
+    stage = "simulation"
+    try
+        signals = simulate_trials(ph, sp, trials; seed)
+        if !all(isfinite, signals)
+            n_blown_up = count(trial -> !all(isfinite, trial), eachrow(signals))
+            return "simulation blew up ($n_blown_up/$(length(trials)) trials of $(first(trials))-$(last(trials)))"
+        end
+        stage = "HMM"
+        new_stats = burst_stats_of_trials(signals, sampling_rate, trials)
+        burst_stats[i] = burst_stats[i] === nothing ? new_stats : map(vcat, burst_stats[i], new_stats)
+        write_burst_stats(ph_dir, burst_stats[i])
+        return nothing
+    catch e
+        log_info("$(ph_dir): $stage FAILED: $(sprint(showerror, e))")
+        log_info("stacktrace: $(sprint(Base.show_backtrace, catch_backtrace()))")
+        return "$stage failed: $(first(sprint(showerror, e), 120))"
+    end
+end
+
+"""One-line description of the racing settings, for the run and generation headers."""
+fmt_racing(racing) =
+    "racing: $(racing.first_trials) trials, then +$(racing.batch_trials) per round up to " *
+    "$(racing.max_trials) while not clearly worse than number $(racing.n_leaders) in the ranking " *
+    "($(round(Int, 100 * racing.confidence))% bootstrap)"

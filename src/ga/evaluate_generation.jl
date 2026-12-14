@@ -11,6 +11,30 @@ function save_pop_current_jld2(ph_dir::AbstractString, pop_current)
 end
 
 """
+    simulate_trials(ph, solver_parameters, trials; seed) -> Matrix
+
+Simulate the trials numbered `trials` (a range such as `11:20`) of one
+phenotype: one row per trial. Trial `j` always gets the same noise, whichever
+batch it is run in.
+"""
+simulate_trials(ph::Phenotype, sp::SolverParameters, trials::AbstractUnitRange; seed = nothing) =
+    monte_carlo_loop(ph, sp.dt, sp.time_range, sp.time_span, length(trials);
+                     seed, first_trial = first(trials))
+
+"""
+    burst_stats_of_trials(signals, sampling_rate, trials) -> NamedTuple
+
+Run the HMM burst pipeline on the simulated `signals` of the trials numbered
+`trials` (one row each). Trial `j` always gets the same HMM seed, whichever
+batch it is run in.
+"""
+function burst_stats_of_trials(signals::AbstractMatrix, sampling_rate, trials::AbstractUnitRange)
+    hmm_seed = get(hmm_options, :seed, 1)
+    # HMMMAR seeds row r with seed + r: offset it so trial j keeps its seed
+    return hmm_burst_stats(signals, sampling_rate; hmm_options..., seed = hmm_seed + first(trials) - 1)
+end
+
+"""
     evaluate_phenotype(ph, ph_dir, solver_parameters, meg_data_dir, sampling_rate;
                        seed, first_trials = 0, cutoff = Inf) -> NamedTuple
 
@@ -37,7 +61,6 @@ function evaluate_phenotype(ph::Phenotype, ph_dir::AbstractString, sp::SolverPar
     mkpath(ph_dir)
     n_trials = sp.num_trials
     batches = 0 < first_trials < n_trials ? [1:first_trials, (first_trials + 1):n_trials] : [1:n_trials]
-    hmm_seed = get(hmm_options, :seed, 1)
     stage = "simulation"   # for the error message if something fails
     partial = NaN
     result(fitness, terms, err; stopped = false) = (; fitness, terms, err, partial, stopped)
@@ -46,8 +69,7 @@ function evaluate_phenotype(ph::Phenotype, ph_dir::AbstractString, sp::SolverPar
         stats = nothing
         for (batch, trials) in enumerate(batches)
             stage = "simulation"
-            signals = monte_carlo_loop(ph, sp.dt, sp.time_range, sp.time_span, length(trials);
-                                       seed, first_trial = first(trials))
+            signals = simulate_trials(ph, sp, trials; seed)
             if !all(isfinite, signals)
                 n_blown_up = count(trial -> !all(isfinite, trial), eachrow(signals))
                 return result(PENALTY_FITNESS, nothing,
@@ -56,9 +78,7 @@ function evaluate_phenotype(ph::Phenotype, ph_dir::AbstractString, sp::SolverPar
             end
             push!(simulations, signals)
             stage = "HMM"
-            # HMMMAR seeds row r with seed + r: offset it so trial j keeps its seed
-            batch_stats = hmm_burst_stats(signals, sampling_rate; hmm_options...,
-                                          seed = hmm_seed + first(trials) - 1)
+            batch_stats = burst_stats_of_trials(signals, sampling_rate, trials)
             stats = stats === nothing ? batch_stats : map(vcat, stats, batch_stats)
             write_burst_stats(ph_dir, stats)
             if batch == 1 && length(batches) > 1

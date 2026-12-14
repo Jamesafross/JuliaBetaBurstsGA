@@ -50,6 +50,41 @@ the reference is every phenotype scored so far, once there are
 The first batch runs `first_trials` trials in parallel, so a multiple of the
 thread count uses the machine best.
 
+## Racing
+
+Racing (`[racing]`, off by default) is a finer version of early stopping
+that also gives close contenders more trials. Turn it on with
+
+    julia -t auto main.jl --racing.enabled=true
+
+or `enabled = true` in `[racing]`. It then replaces `[early_stop]`, and
+`max_trials` replaces `[ga] num_trials`. A generation is run in rounds:
+
+1. Every phenotype runs its first `first_trials` trials (10).
+2. Every phenotype still racing is scored on the trials run so far. Take the
+   `n_leaders`-th best of them (25, the number of elites) as the reference.
+   For every non-elite that scores worse, resample the trials with
+   replacement `n_bootstrap` times, the same picks for both phenotypes
+   (trial `j` has the same noise for everyone), and count how often it
+   beats the reference. If that is under `1 - confidence` (5%), it is
+   clearly worse: it is dropped (fitness = penalty, `stopped` in the rows).
+3. The rest run `batch_trials` more trials (10) and step 2 repeats, up to
+   `max_trials` (60).
+
+Elites are never dropped and always run all `max_trials` trials, so the mean
+over their fitness history stays comparable from one generation to the
+next (fitnesses from before racing was turned on were on `num_trials`
+trials). A phenotype that runs every trial gets exactly the fitness it would
+have with `max_trials` trials in one batch. Each round prints one line:
+
+    Round 2 (trials 11-20): 61 still racing, 74 dropped, 5 failed, best 0.912 on 20 trials  ·  41m
+
+and each phenotype's row is printed when it is done. Dropped phenotypes are
+counted in `n_early_stopped` in `progress.csv`. A higher `confidence` drops
+fewer; a smaller `n_leaders` drops more. Racing is used by the GA only
+(`main.jl`, `restart.jl`): CMA-ES and the sweep keep `[early_stop]`. Time
+series are not saved while racing (`[output] save_timeseries`).
+
 ## Multi-objective selection (NSGA-II)
 
 By default (`[ga] mode = "single"`) the fitness terms (duration, amplitude,
