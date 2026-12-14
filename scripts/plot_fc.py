@@ -25,13 +25,17 @@ Examples (from the repository root):
     # the strongest 5% of connections on the circle, saved as PDF
     python scripts/plot_fc.py 5 --edges 0.05 --out gen5_fc.pdf
 
-    # another output folder
+    # the network fit of pipeline.jl, or any other output folder
+    python scripts/plot_fc.py 5 --fit-dir Pipeline_network_fit
     python scripts/plot_fc.py 5 --fit-dir Network_fit_run2
 
+Without --fit-dir, the script looks in Network_fit and Pipeline_network_fit
+(pipeline.jl's network fit) and uses whichever has the generation; if both
+do, the one written to most recently.
+
 The figure is saved in the phenotype's folder as beta_fc.png unless --out
-is given. Region names come from Network_fit/region_labels.txt and the MEG
-AEC from Network_fit/meg_beta_aec.csv, both written when network_fit.jl
-starts. Remember the MEG region order is not confirmed (network.toml
+is given. Region names come from region_labels.txt and the MEG AEC from
+meg_beta_aec.csv in the fit folder, both written when network_fit.jl starts. Remember the MEG region order is not confirmed (network.toml
 connectome.region_order).
 """
 
@@ -77,6 +81,18 @@ def best_phenotype(gen_dir):
         if fitness < best_fitness:
             best, best_fitness = number, fitness
     return best
+
+
+DEFAULT_FIT_DIRS = ["Network_fit", "Pipeline_network_fit"]
+
+
+def find_fit_dir(gen):
+    """The default fit folder that has generation `gen` (the most recently
+    written one if several do), or None."""
+    candidates = [d for d in DEFAULT_FIT_DIRS if os.path.isdir(os.path.join(d, f"Gen{gen}"))]
+    if not candidates:
+        return None
+    return max(candidates, key=lambda d: os.path.getmtime(os.path.join(d, f"Gen{gen}")))
 
 
 def upper_triangle(matrix):
@@ -181,12 +197,18 @@ def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("gen", type=int, help="generation number")
     p.add_argument("phenotype", type=int, nargs="?", help="phenotype number (default: the best of the generation)")
-    p.add_argument("--fit-dir", default="Network_fit", help="network fit output folder (default Network_fit)")
+    p.add_argument("--fit-dir", help="network fit output folder (default: Network_fit or Pipeline_network_fit, "
+                                     "whichever has the generation)")
     p.add_argument("--edges", type=float, default=0.02,
                    help="fraction of connections drawn on the circle (default 0.02)")
     p.add_argument("--out", help="output file (default: beta_fc.png in the phenotype's folder)")
     args = p.parse_args()
 
+    if args.fit_dir is None:
+        args.fit_dir = find_fit_dir(args.gen)
+        if args.fit_dir is None:
+            sys.exit(f"no Gen{args.gen} in {' or '.join(DEFAULT_FIT_DIRS)}; give the folder with --fit-dir")
+        print(f"Using {args.fit_dir}")
     gen_dir = os.path.join(args.fit_dir, f"Gen{args.gen}")
     if not os.path.isdir(gen_dir):
         sys.exit(f"no folder {gen_dir}")

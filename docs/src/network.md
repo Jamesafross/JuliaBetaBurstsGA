@@ -128,7 +128,8 @@ connection's model AEC against its MEG AEC, and the strongest model
 connections on a circle of regions (`--edges`, default 2%). It saves
 `beta_fc.png` in the phenotype's folder. It reads `region_labels.txt` and
 `meg_beta_aec.csv`, which `network_fit.jl` writes in its output folder when
-it starts. The GA's violin
+it starts. It finds `Network_fit/` or `Pipeline_network_fit/` (the
+pipeline's network fit) by itself; other folders with `--fit-dir`. The GA's violin
 script reads it: `python scripts/plot_violins.py 5 --ga-data Network_fit`.
 
 The region order (`connectome.region_order`) does not matter for the pooled
