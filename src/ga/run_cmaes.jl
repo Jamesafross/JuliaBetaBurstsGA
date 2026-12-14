@@ -211,6 +211,7 @@ gene. Returns the final state; its `mean` (reflected into the box) is the
 answer.
 """
 function run_cmaes!(settings; restart_gen = nothing, io::IO = stdout)
+    check_meg_reference(settings.meg_data_dir; stats = fitness_options_stats())
     n_genes = length(GA_PARAM_ORDER)
     params = cmaes_parameters(n_genes, settings.population_size)
     state, first_gen = start_cmaes_state(settings; restart_gen)

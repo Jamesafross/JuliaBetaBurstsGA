@@ -54,6 +54,25 @@ function stat_scale(meg_values::AbstractVector, scale::Symbol)
 end
 
 """
+    check_meg_reference(meg_data_dir; stats = (:duration, :power, :num_bursts))
+
+Stop with a clear error if the MEG reference file
+`meg_data_dir/real_data_<suffix>.txt` of any statistic in `stats` is missing. The GA and CMA-ES call this
+before the first generation, so a missing file is found at once instead of
+failing every phenotype's fitness. `meg_data/` is not in git: the files come
+from `scripts/make_meg_reference.jl`, or are copied from another machine.
+"""
+function check_meg_reference(meg_data_dir::AbstractString; stats = (:duration, :power, :num_bursts))
+    names = ["real_data_$(getproperty(BURST_STAT_SUFFIXES, name)).txt" for name in stats]
+    missing_files = filter(name -> !isfile(joinpath(meg_data_dir, name)), names)
+    isempty(missing_files) && return nothing
+    throw(ArgumentError("""MEG reference data missing in $meg_data_dir: $(join(missing_files, ", ")).
+        meg_data/ is not tracked by git. Make the files with
+            ./run scripts/make_meg_reference.jl [folder of MEG recordings, default meg_data/raw_data]
+        or copy them from another machine."""))
+end
+
+"""
     fitness_terms(meg_data_dir, model_data_dir; stats, scale, weights) -> NamedTuple
 
 The weighted, scaled Wasserstein-1 distance between the MEG and model

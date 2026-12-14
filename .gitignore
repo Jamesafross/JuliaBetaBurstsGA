@@ -50,5 +50,18 @@ docs/src/api/bursts.md
 docs/src/api/io.md
 docs/src/api/network.md
 
+# per-machine settings, merged over config.toml / network.toml (see README, Config)
+config.local.toml
+network.local.toml
+
+# figures saved at the top level by scripts (e.g. compare_optimisers.png)
+/*.png
+/*.pdf
+
+# editor and OS clutter
+.DS_Store
+.vscode/
+*.swp
+.ipynb_checkpoints/
 # GA then network fit (pipeline.jl)
 Pipeline_network_fit/

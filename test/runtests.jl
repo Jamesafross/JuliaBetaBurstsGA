@@ -160,12 +160,36 @@ end
     @test back.param_vec ≈ ph.param_vec
     @test back.chromosome ≈ ph.chromosome
     # config
-    cfg = load_config(joinpath(@__DIR__, "..", "config.toml"))
+    cfg = load_config(joinpath(@__DIR__, "..", "config.toml"); use_local = false)
     @test Set(Symbol.(cfg["genotype"]["log_scale"])) == Set(DEFAULT_LOG_SCALED)
-    @test_throws ConfigError load_config(joinpath(@__DIR__, "..", "config.toml");
+    @test_throws ConfigError load_config(joinpath(@__DIR__, "..", "config.toml"); use_local = false,
                                          args = ["--genotype.log_scale=[\"κSEE\"]"])
-    @test load_config(joinpath(@__DIR__, "..", "config.toml");
+    @test load_config(joinpath(@__DIR__, "..", "config.toml"); use_local = false,
                       args = ["--genotype.log_scale=[]"])["genotype"]["log_scale"] == String[]
+    # MEG reference files: a clear error when one is missing
+    d = mktempdir()
+    @test_throws ArgumentError check_meg_reference(d)
+    for suffix in ("burst_duration", "burst_power", "num_bursts")
+        write(joinpath(d, "real_data_$suffix.txt"), "1 2 3\n")
+    end
+    @test check_meg_reference(d) === nothing
+    @test_throws ArgumentError check_meg_reference(d; stats = (:duration, :interval))
+    rm(joinpath(d, "real_data_burst_power.txt"))
+    @test occursin("real_data_burst_power.txt", sprint(showerror, try check_meg_reference(d) catch e; e end))
+    # config.local.toml next to config.toml: its keys win, the rest is kept
+    d = mktempdir()
+    cp(joinpath(@__DIR__, "..", "config.toml"), joinpath(d, "config.toml"))
+    @test local_config_path(joinpath(d, "config.toml")) == joinpath(d, "config.local.toml")
+    @test local_config_path(joinpath(d, "network.toml")) == joinpath(d, "network.local.toml")
+    write(joinpath(d, "config.local.toml"), "[email]\nto = \"me@example.com\"\n[ga]\nnum_generations = 7\n")
+    tracked = load_config(joinpath(d, "config.toml"); use_local = false)
+    merged = load_config(joinpath(d, "config.toml"))
+    @test merged["email"]["to"] == "me@example.com" && merged["ga"]["num_generations"] == 7
+    @test merged["ga"]["population_size"] == tracked["ga"]["population_size"]
+    @test merged["email"]["smtp_url"] == tracked["email"]["smtp_url"]
+    @test load_config(joinpath(d, "config.toml"); args = ["--ga.num_generations=9"])["ga"]["num_generations"] == 9
+    write(joinpath(d, "config.local.toml"), "[ga]\nnum_generationz = 7\n")
+    @test_throws ConfigError load_config(joinpath(d, "config.toml"))   # typos still caught
 end
 
 @testset "early stopping settings" begin
@@ -173,13 +197,13 @@ end
     @test early_stop_cutoff([1.0, 2.0], Float64[], es) == Inf
     @test early_stop_cutoff([1.0, 2.0], [10.0], es) ≈ 1.5 * 2.0       # too few elites: all scored
     @test early_stop_cutoff([1.0, 2.0, 3.0], [100.0, 200.0], es) ≈ 1.5 * 2.0  # elites only
-    cfg = load_config(joinpath(@__DIR__, "..", "config.toml"))
+    cfg = load_config(joinpath(@__DIR__, "..", "config.toml"); use_local = false)
     e = early_stop_from_config(cfg)
     @test e.enabled && e.first_trials == cfg["early_stop"]["first_trials"] && e.margin >= 1
     @test ga_settings_from_config(cfg; project_root = "/p").early_stop == e
-    @test_throws ConfigError load_config(joinpath(@__DIR__, "..", "config.toml");
+    @test_throws ConfigError load_config(joinpath(@__DIR__, "..", "config.toml"); use_local = false,
                                          args = ["--ga.num_trials=4", "--early_stop.first_trials=4"])
-    @test load_config(joinpath(@__DIR__, "..", "config.toml");
+    @test load_config(joinpath(@__DIR__, "..", "config.toml"); use_local = false,
                       args = ["--ga.num_trials=4", "--early_stop.first_trials=4",
                               "--early_stop.enabled=false"])["early_stop"]["enabled"] == false
     ph = random_phenotype()
@@ -200,16 +224,16 @@ end
 @testset "racing settings and test" begin
     @test racing_batches(10, 10, 35) == [1:10, 11:20, 21:30, 31:35]
     @test racing_batches(10, 5, 10) == [1:10]
-    cfg = load_config(joinpath(@__DIR__, "..", "config.toml"))
+    cfg = load_config(joinpath(@__DIR__, "..", "config.toml"); use_local = false)
     r = racing_from_config(cfg)
     @test !r.enabled && r.first_trials <= r.max_trials       # off by default
     @test ga_settings_from_config(cfg; project_root = "/p").racing == r
     @test !racing_from_config(Dict{String,Any}()).enabled
-    @test load_config(joinpath(@__DIR__, "..", "config.toml");
+    @test load_config(joinpath(@__DIR__, "..", "config.toml"); use_local = false,
                       args = ["--racing.enabled=true", "--racing.max_trials=80"])["racing"]["max_trials"] == 80
-    @test_throws ConfigError load_config(joinpath(@__DIR__, "..", "config.toml");
+    @test_throws ConfigError load_config(joinpath(@__DIR__, "..", "config.toml"); use_local = false,
                                          args = ["--racing.first_trials=20", "--racing.max_trials=10"])
-    @test_throws ConfigError load_config(joinpath(@__DIR__, "..", "config.toml");
+    @test_throws ConfigError load_config(joinpath(@__DIR__, "..", "config.toml"); use_local = false,
                                          args = ["--racing.confidence=1.0"])
     # fitness from statistics in memory = fitness from the files
     d = mktempdir()
@@ -359,7 +383,7 @@ end
 end
 
 @testset "config" begin
-    cfg = load_config(joinpath(@__DIR__, "..", "config.toml"))
+    cfg = load_config(joinpath(@__DIR__, "..", "config.toml"); use_local = false)
     s = ga_settings_from_config(cfg; project_root = "/x")
     sp = s.solver_parameters
     @test s.pop_size == cfg["ga"]["population_size"]
@@ -422,7 +446,7 @@ end
     Y = sweep_design(40, 3; center = c, width = 0.2, vary = [true, true, false])
     @test all(0.4 .<= Y[:, 1] .<= 0.6) && all(0.8 .<= Y[:, 2] .<= 1.0) && all(Y[:, 3] .== 0.3)
 
-    cfg = load_config(joinpath(@__DIR__, "..", "config.toml"); args = ["--sweep.num_trials=3",
+    cfg = load_config(joinpath(@__DIR__, "..", "config.toml"); use_local = false, args = ["--sweep.num_trials=3",
           "--sweep.trial_duration_ms=10000", "--sweep.n_samples=4", "--sweep.out_dir=/tmp/x"])
     s = sweep_settings_from_config(cfg; project_root = "/p")
     @test s.solver_parameters.num_trials == 3 && s.n_samples == 4 && s.out_dir == "/tmp/x"
@@ -432,7 +456,7 @@ end
     raw = TOML.parsefile(joinpath(@__DIR__, "..", "config.toml"))
     raw["sweep"]["vary"] = ["κSEE", "nope"]
     @test_throws ConfigError check_config(raw)
-    c2 = load_config(joinpath(@__DIR__, "..", "config.toml"); args = ["--sweep.vary=[\"κSEE\"]"])
+    c2 = load_config(joinpath(@__DIR__, "..", "config.toml"); use_local = false, args = ["--sweep.vary=[\"κSEE\"]"])
     @test_throws ArgumentError sweep_settings_from_config(c2; project_root = "/p")  # needs a centre
 
     # [mutation] and [diversity]: missing keys give the GA's original settings
@@ -441,13 +465,13 @@ end
     s = ga_settings_from_config(check_config(raw); project_root = "/x")
     @test s.mutation == DEFAULT_MUTATION_SETTINGS
     @test s.diversity == DEFAULT_DIVERSITY_SETTINGS
-    c3 = load_config(joinpath(@__DIR__, "..", "config.toml");
+    c3 = load_config(joinpath(@__DIR__, "..", "config.toml"); use_local = false,
                      args = ["--mutation.strength=0.12", "--diversity.n_local_random=5"])
     s = ga_settings_from_config(c3; project_root = "/x")
     @test s.mutation.strength == 0.12 && s.diversity.n_local_random == 5
-    @test_throws ConfigError load_config(joinpath(@__DIR__, "..", "config.toml");
+    @test_throws ConfigError load_config(joinpath(@__DIR__, "..", "config.toml"); use_local = false,
                                          args = ["--diversity.n_local_random=500"])
-    @test_throws ConfigError load_config(joinpath(@__DIR__, "..", "config.toml");
+    @test_throws ConfigError load_config(joinpath(@__DIR__, "..", "config.toml"); use_local = false,
                                          args = ["--mutation.stagnation_hard=2"])
 end
 
@@ -727,7 +751,7 @@ end
     o = fitness_options_from_config(Dict("fitness" => Dict("stats" => ["duration", "interval"],
                                                             "scale" => "none", "weights" => [2, 1])))
     @test o == (stats = (:duration, :interval), scale = :none, weights = (2.0, 1.0))
-    cfg = load_config(joinpath(@__DIR__, "..", "config.toml"))
+    cfg = load_config(joinpath(@__DIR__, "..", "config.toml"); use_local = false)
     @test fitness_options_from_config(cfg).scale === :meg_std
 end
 
@@ -871,15 +895,15 @@ end
           loaded.path_sigma == state.path_sigma && loaded.updates == state.updates == 1
 
     # settings from [cmaes]
-    cfg = load_config(joinpath(@__DIR__, "..", "config.toml"))
+    cfg = load_config(joinpath(@__DIR__, "..", "config.toml"); use_local = false)
     s = cmaes_settings_from_config(cfg; project_root = "/p")
     @test s.population_size == 30 && s.out_dir == "/p/CMAES_from_ga" && s.sigma0 == 0.1
     # start = "ga_best" with no GA run falls back to the centre, with a warning
     @test s.start == fill(0.5, 25) && s.start_file == ""
-    c0 = load_config(joinpath(@__DIR__, "..", "config.toml"); args = ["--cmaes.population_size=0"])
+    c0 = load_config(joinpath(@__DIR__, "..", "config.toml"); use_local = false, args = ["--cmaes.population_size=0"])
     @test cmaes_settings_from_config(c0; project_root = "/p").population_size == 13
     @test s.solver_parameters.num_trials == cfg["ga"]["num_trials"]
-    cfg = load_config(joinpath(@__DIR__, "..", "config.toml");
+    cfg = load_config(joinpath(@__DIR__, "..", "config.toml"); use_local = false,
                       args = ["--cmaes.population_size=20", "--cmaes.num_trials=6"])
     s = cmaes_settings_from_config(cfg; project_root = "/p")
     @test s.population_size == 20 && s.solver_parameters.num_trials == 6
