@@ -21,7 +21,9 @@
 # Writes Network_fit/:
 #   Gen<g>/Phenotype<i>/       burst statistics per region (pop_current_burst_*.txt),
 #                              phenotype<i>.json (the shared model parameters) and
-#                              network<i>.json (every fitted value);
+#                              network<i>.json (every fitted value, aec_vs_meg),
+#                              beta_aec.csv + functional_connectivity.jld2 (its beta
+#                              AEC, with [fit] save_fc);
 #                              Phenotype1 is the CMA-ES mean
 #   Gen<g>/summary.txt         best and mean fitness, the new mean
 #   progress.csv               one row per generation
@@ -53,6 +55,9 @@ setup = (
     weights          = weights,
     network_settings = network_settings_from_config(config),
     meg_data_dir     = meg_data_dir,
+    fc               = fit_settings.save_fc ?
+                       fc_settings_from_config(config, number_of_regions(connectome);
+                                               meg_fc_path = project_path(config["analysis"]["meg_fc"])) : nothing,
 )
 
 mkpath(fit_settings.out_dir)
@@ -62,6 +67,11 @@ println("Network fit: $(number_of_regions(connectome)) regions, starting from $p
 println("  fitting $(length(genes)) genes: ", join((g.name for g in genes), ", "))
 println("  $(fit_settings.num_trials) × $(setup.network_settings.duration_ms / 1000) s network run(s) per candidate, ",
         "region order $(config["connectome"]["region_order"]), fitness $(fmt_fitness_options())")
+if setup.fc !== nothing
+    println("  saving each candidate's beta AEC; ", setup.fc.meg_aec === nothing ?
+            "no MEG AEC to compare with (run scripts/meg_functional_connectivity.jl)" :
+            "correlation with the MEG AEC in the log (region order $(config["connectome"]["region_order"]), unconfirmed)")
+end
 println("  output in $(fit_settings.out_dir), details in $LOG_NAME")
 
 final_state = run_network_fit!(setup)

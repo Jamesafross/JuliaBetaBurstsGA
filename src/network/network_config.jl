@@ -78,6 +78,7 @@ const NETWORK_CONFIG_SCHEMA = Dict{String,Vector{ConfigKey}}(
         ConfigKey("start_sigma", Float64, 0.15; check = >(0), rule = "> 0"),
         ConfigKey("num_trials", Int, 1; check = >=(1), rule = "≥ 1"),
         ConfigKey("evaluate_mean", Bool, true),
+        ConfigKey("save_fc", Bool, true),
         ConfigKey("seed", Int, 1),
     ],
     "sweep" => [
