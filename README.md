@@ -30,6 +30,31 @@ Simplest of all: the `./run` script in this folder does it for you
 (`julia -t auto --project=. ...`), so the commands below are written as
 `./run main.jl`. Plain `julia -t auto main.jl` works just the same.
 
+### The `ga` command
+
+To run things by short name from any folder, install the `ga` command once:
+
+    ./install.sh          # links bin/ga into ~/.local/bin
+
+Then, from anywhere:
+
+    ga run main                        # main.jl
+    ga run restart 71                  # restart.jl 71
+    ga run main --ga.mode=nsga2        # overrides work as before
+    ga run network_fit                 # network_fit.jl
+    ga run plot_violins 40             # scripts/plot_violins.py 40 (python3)
+    ga test                            # test/runtests.jl
+    ga test email                      # scripts/send_test_email.jl
+    ga list                            # every name ga run knows
+    ga julia                           # REPL with this project's packages
+    ga setup                           # install / update the packages
+
+`ga` always runs inside this repository folder, so output still goes to
+`GA_data/` here and paths like `GA_data/Gen40` work as before; give your own
+files as absolute paths. Julia scripts use this repository's own package
+environment (`Project.toml`, like a Python virtual environment), not your
+global one. The link points at this clone, so `git pull` updates `ga` too.
+
 ## Run
 
     ./run main.jl                                # GA from a random population

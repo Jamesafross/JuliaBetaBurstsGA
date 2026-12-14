@@ -1,0 +1,121 @@
+#!/usr/bin/env bash
+# `ga`: run this project's scripts by short name, from any folder.
+#
+#   ga run main                       main.jl (GA from a random population)
+#   ga run restart 71                 restart.jl 71
+#   ga run network_fit                network_fit.jl
+#   ga run make_meg_reference data    scripts/make_meg_reference.jl data
+#   ga run plot_violins 40            scripts/plot_violins.py 40 (with python3)
+#   ga run main --ga.mode=nsga2       --section.key=value overrides pass straight on
+#   ga test                           test/runtests.jl
+#   ga test email                     scripts/send_test_email.jl
+#   ga list                           every name `ga run` knows
+#   ga julia                          Julia REPL with this project's packages
+#   ga setup                          install / update the project's packages
+#   ga where                          print the repository folder
+#
+# Every command runs inside the repository folder, whatever folder you type it
+# in, so GA_data/, config.toml and paths like GA_data/Gen40 mean the same as
+# with ./run. Give your own files as absolute paths (or ~/...).
+#
+# Julia scripts run as `julia -t auto --project=<repo>`: the packages come
+# from this repository's Project.toml / Manifest.toml, not your global Julia.
+#
+# Install with ./install.sh (puts a link to this file in ~/.local/bin).
+
+set -euo pipefail
+
+# The repository is the folder above this file's real location (the link
+# in ~/.local/bin is followed).
+script_path="$(readlink -f "${BASH_SOURCE[0]}")"
+repo_dir="$(cd "$(dirname "$script_path")/.." && pwd)"
+
+usage() {
+    sed -n '2,23p' "$script_path" | sed 's/^# \{0,1\}//'
+}
+
+# Run a Julia file with this project's environment on every core.
+run_julia() {
+    cd "$repo_dir"
+    exec julia -t auto --project="$repo_dir" "$@"
+}
+
+# Find the file for a short name: main -> main.jl, plot_violins -> scripts/plot_violins.py.
+find_script() {
+    local name="$1"
+    local candidate
+    for candidate in "$name" "$name.jl" "scripts/$name" "scripts/$name.jl" "scripts/$name.py"; do
+        if [[ -f "$repo_dir/$candidate" ]]; then
+            echo "$candidate"
+            return 0
+        fi
+    done
+    return 1
+}
+
+# Every name `ga run` accepts: top-level .jl scripts and everything in scripts/.
+list_scripts() {
+    local file
+    echo "Top level:"
+    for file in "$repo_dir"/*.jl; do
+        case "$(basename "$file")" in
+            init.jl | init_network.jl | activate_project.jl) ;;   # helpers, not commands
+            *) echo "  $(basename "$file" .jl)" ;;
+        esac
+    done
+    echo "scripts/:"
+    for file in "$repo_dir"/scripts/*.jl "$repo_dir"/scripts/*.py; do
+        [[ -f "$file" ]] && echo "  $(basename "${file%.*}")"
+    done
+}
+
+command="${1:-help}"
+shift || true
+
+case "$command" in
+    run)
+        if [[ $# -eq 0 ]]; then
+            echo "usage: ga run NAME [args...]   (ga list shows the names)" >&2
+            exit 1
+        fi
+        name="$1"
+        shift
+        if ! script="$(find_script "$name")"; then
+            echo "ga: no script called '$name'. These exist:" >&2
+            list_scripts >&2
+            exit 1
+        fi
+        if [[ "$script" == *.py ]]; then
+            cd "$repo_dir"
+            exec python3 "$script" "$@"
+        fi
+        run_julia "$script" "$@"
+        ;;
+    test)
+        case "${1:-}" in
+            "")    run_julia test/runtests.jl ;;
+            email) shift; run_julia scripts/send_test_email.jl "$@" ;;
+            *)     echo "usage: ga test [email]" >&2; exit 1 ;;
+        esac
+        ;;
+    list)
+        list_scripts
+        ;;
+    julia | repl)
+        run_julia "$@"
+        ;;
+    setup)
+        run_julia -e 'import Pkg; Pkg.resolve(); Pkg.instantiate(); Pkg.precompile()'
+        ;;
+    where)
+        echo "$repo_dir"
+        ;;
+    help | -h | --help)
+        usage
+        ;;
+    *)
+        echo "ga: unknown command '$command'" >&2
+        usage >&2
+        exit 1
+        ;;
+esac
