@@ -72,21 +72,21 @@ function hmm_burst_stats(data::AbstractMatrix, fs::Real; threaded::Bool = true,
 end
 
 """
-    log_hmm_problems(ph_dir, stats)
+    log_hmm_problems(phenotype_dir, stats)
 
 Write to the log how many trials collapsed to one HMM state or failed, and
 each distinct failure reason, so problems are visible without stopping the
 phenotype.
 """
-function log_hmm_problems(ph_dir::AbstractString, stats)
+function log_hmm_problems(phenotype_dir::AbstractString, stats)
     n = length(stats.collapsed)
     n_collapsed = count(stats.collapsed)
-    n_collapsed > 0 && log_info("$(ph_dir): $n_collapsed of $n trials collapsed to one HMM state")
+    n_collapsed > 0 && log_info("$(phenotype_dir): $n_collapsed of $n trials collapsed to one HMM state")
     n_failed = count(stats.failed)
     if n_failed > 0
-        log_info("$(ph_dir): HMM failed on $n_failed of $n trials (their statistics are NaN)")
+        log_info("$(phenotype_dir): HMM failed on $n_failed of $n trials (their statistics are NaN)")
         for reason in unique(stats.failure_reason[stats.failed])
-            log_info("$(ph_dir):   reason: $reason")
+            log_info("$(phenotype_dir):   reason: $reason")
         end
     end
     return nothing
@@ -107,16 +107,16 @@ function write_burst_stats(dir::AbstractString, stats; prefix::AbstractString = 
 end
 
 """
-    run_hmm_on_phenotype(ph_dir, pop_current, fs; kwargs...) -> NamedTuple
+    run_hmm_on_phenotype(phenotype_dir, pop_current, fs; kwargs...) -> NamedTuple
 
 Burst statistics for one phenotype's simulations (trials × time), written to
-`ph_dir`.
+`phenotype_dir`.
 """
-function run_hmm_on_phenotype(ph_dir::AbstractString, pop_current::AbstractMatrix, fs::Real;
+function run_hmm_on_phenotype(phenotype_dir::AbstractString, pop_current::AbstractMatrix, fs::Real;
                               kwargs...)
     stats = hmm_burst_stats(pop_current, fs; kwargs...)
-    write_burst_stats(ph_dir, stats)
-    log_hmm_problems(ph_dir, stats)
+    write_burst_stats(phenotype_dir, stats)
+    log_hmm_problems(phenotype_dir, stats)
     return stats
 end
 
@@ -127,15 +127,15 @@ Recompute burst statistics for every `Phenotype*/pop_current.jld2` saved
 under `gen_dir` (when the GA was run with `save_timeseries = true`).
 """
 function run_hmm_on_generation(gen_dir::AbstractString, fs::Real; kwargs...)
-    for ph_dir in sort(readdir(gen_dir; join = true))
-        isdir(ph_dir) && startswith(basename(ph_dir), "Phenotype") || continue
-        path = joinpath(ph_dir, "pop_current.jld2")
+    for phenotype_dir in sort(readdir(gen_dir; join = true))
+        isdir(phenotype_dir) && startswith(basename(phenotype_dir), "Phenotype") || continue
+        path = joinpath(phenotype_dir, "pop_current.jld2")
         isfile(path) || continue
         pop_current = JLD2.load(path, "pop_current")
         try
-            run_hmm_on_phenotype(ph_dir, pop_current, fs; kwargs...)
+            run_hmm_on_phenotype(phenotype_dir, pop_current, fs; kwargs...)
         catch e
-            log_info("HMM failed for $ph_dir: $(sprint(showerror, e))")
+            log_info("HMM failed for $phenotype_dir: $(sprint(showerror, e))")
         end
     end
     return nothing

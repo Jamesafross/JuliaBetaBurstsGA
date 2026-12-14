@@ -2,23 +2,23 @@
 # the HMM, score it against the MEG data, and stop clearly bad phenotypes
 # early (after a first batch of trials) to save time.
 
-"""Save a phenotype's simulated signals (trials × time) as `ph_dir/pop_current.jld2`."""
-function save_pop_current_jld2(ph_dir::AbstractString, pop_current)
-    mkpath(ph_dir)
-    path = joinpath(ph_dir, "pop_current.jld2")
+"""Save a phenotype's simulated signals (trials × time) as `phenotype_dir/pop_current.jld2`."""
+function save_pop_current_jld2(phenotype_dir::AbstractString, pop_current)
+    mkpath(phenotype_dir)
+    path = joinpath(phenotype_dir, "pop_current.jld2")
     @save path pop_current
     return path
 end
 
 """
-    simulate_trials(ph, solver_parameters, trials; seed) -> Matrix
+    simulate_trials(phenotype, solver_parameters, trials; seed) -> Matrix
 
 Simulate the trials numbered `trials` (a range such as `11:20`) of one
 phenotype: one row per trial. Trial `j` always gets the same noise, whichever
 batch it is run in.
 """
-simulate_trials(ph::Phenotype, sp::SolverParameters, trials::AbstractUnitRange; seed = nothing) =
-    monte_carlo_loop(ph, sp.dt, sp.time_range, sp.time_span, length(trials);
+simulate_trials(phenotype::Phenotype, solver::SolverParameters, trials::AbstractUnitRange; seed = nothing) =
+    monte_carlo_loop(phenotype, solver.dt, solver.time_range, solver.time_span, length(trials);
                      seed, first_trial = first(trials))
 
 """
@@ -37,11 +37,11 @@ function burst_stats_of_trials(signals::AbstractMatrix, sampling_rate, trials::A
 end
 
 """
-    evaluate_phenotype(ph, ph_dir, solver_parameters, meg_data_dir, sampling_rate;
+    evaluate_phenotype(phenotype, phenotype_dir, solver_parameters, meg_data_dir, sampling_rate;
                        seed, first_trials = 0, cutoff = Inf) -> NamedTuple
 
 Simulate one phenotype's trials, run the HMM burst pipeline on them (writing
-`pop_current_burst_*.txt` to `ph_dir`) and score them against the MEG
+`pop_current_burst_*.txt` to `phenotype_dir`) and score them against the MEG
 statistics.
 
 With `0 < first_trials < num_trials` the trials are run in two batches.
@@ -57,11 +57,11 @@ Returns `(fitness, terms, err, partial, stopped)`. On a failure or an early
 stop the fitness is `PENALTY_FITNESS`, `terms` is `nothing` and `err` says
 what happened; `stopped` is true only for an early stop.
 """
-function evaluate_phenotype(ph::Phenotype, ph_dir::AbstractString, sp::SolverParameters,
+function evaluate_phenotype(phenotype::Phenotype, phenotype_dir::AbstractString, solver::SolverParameters,
                             meg_data_dir::AbstractString, sampling_rate; seed = nothing,
                             first_trials::Integer = 0, cutoff::Real = Inf)
-    mkpath(ph_dir)
-    n_trials = sp.num_trials
+    mkpath(phenotype_dir)
+    n_trials = solver.num_trials
     batches = 0 < first_trials < n_trials ? [1:first_trials, (first_trials + 1):n_trials] : [1:n_trials]
     stage = "simulation"   # for the error message if something fails
     partial = NaN
@@ -71,7 +71,7 @@ function evaluate_phenotype(ph::Phenotype, ph_dir::AbstractString, sp::SolverPar
         stats = nothing
         for (batch, trials) in enumerate(batches)
             stage = "simulation"
-            signals = simulate_trials(ph, sp, trials; seed)
+            signals = simulate_trials(phenotype, solver, trials; seed)
             if !all(isfinite, signals)
                 n_blown_up = count(trial -> !all(isfinite, trial), eachrow(signals))
                 return result(PENALTY_FITNESS, nothing,
@@ -82,11 +82,11 @@ function evaluate_phenotype(ph::Phenotype, ph_dir::AbstractString, sp::SolverPar
             stage = "HMM"
             batch_stats = burst_stats_of_trials(signals, sampling_rate, trials)
             stats = stats === nothing ? batch_stats : map(vcat, stats, batch_stats)
-            write_burst_stats(ph_dir, stats)
+            write_burst_stats(phenotype_dir, stats)
             if batch == 1 && length(batches) > 1
                 stage = "fitness"
                 partial = try
-                    sum(fitness_terms(meg_data_dir, ph_dir; fitness_options...))
+                    sum(fitness_terms(meg_data_dir, phenotype_dir; fitness_options...))
                 catch e
                     e isa ArgumentError && occursin("no finite values", e.msg) || rethrow()
                     Inf     # no bursts in any trial of the first batch
@@ -98,13 +98,13 @@ function evaluate_phenotype(ph::Phenotype, ph_dir::AbstractString, sp::SolverPar
                 end
             end
         end
-        log_hmm_problems(ph_dir, stats)
-        SAVE_TIMESERIES && save_pop_current_jld2(ph_dir, reduce(vcat, simulations))
+        log_hmm_problems(phenotype_dir, stats)
+        SAVE_TIMESERIES && save_pop_current_jld2(phenotype_dir, reduce(vcat, simulations))
         stage = "fitness"
-        terms = fitness_terms(meg_data_dir, ph_dir; fitness_options...)
+        terms = fitness_terms(meg_data_dir, phenotype_dir; fitness_options...)
         return result(sum(terms), terms, nothing)
     catch e
-        log_info("$(ph_dir): $stage FAILED: $(sprint(showerror, e))")
+        log_info("$(phenotype_dir): $stage FAILED: $(sprint(showerror, e))")
         log_info("stacktrace: $(sprint(Base.show_backtrace, catch_backtrace()))")
         no_bursts = stage == "fitness" && e isa ArgumentError && occursin("no finite values", e.msg)
         message = no_bursts ? "no bursts found in any trial" :
@@ -187,33 +187,33 @@ function evaluate_generation!(
     partials = fill(NaN, n)
     elite_partials, other_partials = Float64[], Float64[]   # partial fitnesses so far
     # elites first, so their partial fitnesses set the cutoff for the rest
-    order = vcat(findall(ph -> ph.elite, population), findall(ph -> !ph.elite, population))
+    order = vcat(findall(phenotype -> phenotype.elite, population), findall(phenotype -> !phenotype.elite, population))
     start_time = time()
     for (n_done, i) in enumerate(order)
-        ph = population[i]
-        ph_dir = joinpath(gen_dir, "Phenotype$(i)")
+        phenotype = population[i]
+        phenotype_dir = joinpath(gen_dir, "Phenotype$(i)")
         phenotype_start = time()
-        cutoff = staged && !ph.elite ? early_stop_cutoff(elite_partials, other_partials, early_stop) : Inf
-        outcome = evaluate_phenotype(ph, ph_dir, solver_parameters, meg_data_dir, sampling_rate;
+        cutoff = staged && !phenotype.elite ? early_stop_cutoff(elite_partials, other_partials, early_stop) : Inf
+        outcome = evaluate_phenotype(phenotype, phenotype_dir, solver_parameters, meg_data_dir, sampling_rate;
                                      seed, first_trials = staged ? early_stop.first_trials : 0, cutoff)
         fitnesses[i] = outcome.fitness
         stopped[i] = outcome.stopped
         partials[i] = outcome.partial
-        isfinite(outcome.partial) && push!(ph.elite ? elite_partials : other_partials, outcome.partial)
-        push!(ph.fitness_history, outcome.fitness)
-        push!(ph.objective_history, outcome.terms === nothing ?
+        isfinite(outcome.partial) && push!(phenotype.elite ? elite_partials : other_partials, outcome.partial)
+        push!(phenotype.fitness_history, outcome.fitness)
+        push!(phenotype.objective_history, outcome.terms === nothing ?
                                     fill(PENALTY_FITNESS, length(stats)) : collect(Float64, outcome.terms))
         try
-            save_phenotype_json(ph, joinpath(ph_dir, "phenotype$(i).json"))
+            save_phenotype_json(phenotype, joinpath(phenotype_dir, "phenotype$(i).json"))
         catch e
             log_info("Phenotype$(i): JSON save FAILED: $(e)")
         end
         best = minimum(fitnesses)
         time_taken, elapsed = time() - phenotype_start, time() - start_time
-        println(io, progress_row(i, n, ph, outcome.fitness, outcome.terms, outcome.err, best,
+        println(io, progress_row(i, n, phenotype, outcome.fitness, outcome.terms, outcome.err, best,
                                  time_taken, elapsed, stats; done = n_done, stopped = outcome.stopped))
         flush(io)
-        log_info(progress_line(gen, i, n, ph, outcome.fitness, outcome.terms, outcome.err, best,
+        log_info(progress_line(gen, i, n, phenotype, outcome.fitness, outcome.terms, outcome.err, best,
                                time_taken, elapsed; done = n_done, stopped = outcome.stopped,
                                partial = outcome.partial))
     end

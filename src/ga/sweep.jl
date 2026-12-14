@@ -127,24 +127,24 @@ sweep_seed(settings, i) = settings.common_noise ? hash((settings.seed, "sweep no
 no_burst_stats() = NamedTuple{keys(BURST_STAT_SUFFIXES)}(ntuple(_ -> NaN, length(BURST_STAT_SUFFIXES)))
 
 """
-    sweep_phenotype(ph, ph_dir, settings; seed) -> NamedTuple
+    sweep_phenotype(phenotype, phenotype_dir, settings; seed) -> NamedTuple
 
 Simulate one phenotype and compute its burst statistics (written to
-`ph_dir` as in the GA). Returns `status` ("ok", "blew_up", "no_bursts" or
+`phenotype_dir` as in the GA). Returns `status` ("ok", "blew_up", "no_bursts" or
 "hmm_failed"), the mean of each statistic over trials, the number of trials
 with bursts, and the fitness against the MEG data when it can be computed.
 """
-function sweep_phenotype(ph::Phenotype, ph_dir::AbstractString, settings; seed)
-    sp = settings.solver_parameters
-    mkpath(ph_dir)
-    signals = monte_carlo_loop(ph, sp.dt, sp.time_range, sp.time_span, sp.num_trials; seed)
+function sweep_phenotype(phenotype::Phenotype, phenotype_dir::AbstractString, settings; seed)
+    solver = settings.solver_parameters
+    mkpath(phenotype_dir)
+    signals = monte_carlo_loop(phenotype, solver.dt, solver.time_range, solver.time_span, solver.num_trials; seed)
     n_blown_up = count(trial -> !all(isfinite, trial), eachrow(signals))
     n_blown_up > 0 && return (status = "blew_up", means = no_burst_stats(), n_valid = 0, fitness = NaN,
-                              msg = "$n_blown_up/$(sp.num_trials) trials blew up")
+                              msg = "$n_blown_up/$(solver.num_trials) trials blew up")
     stats = try
-        run_hmm_on_phenotype(ph_dir, signals, settings.sampling_rate; hmm_options...)
+        run_hmm_on_phenotype(phenotype_dir, signals, settings.sampling_rate; hmm_options...)
     catch e
-        log_info("$(ph_dir): HMM FAILED: $(sprint(showerror, e))")
+        log_info("$(phenotype_dir): HMM FAILED: $(sprint(showerror, e))")
         return (status = "hmm_failed", means = no_burst_stats(), n_valid = 0, fitness = NaN,
                 msg = first(sprint(showerror, e), 120))
     end
@@ -154,7 +154,7 @@ function sweep_phenotype(ph::Phenotype, ph_dir::AbstractString, settings; seed)
     n_valid = count(isfinite, stats.duration)
     n_valid == 0 && return (status = "no_bursts", means, n_valid, fitness = NaN, msg = "")
     fitness = try
-        sum(fitness_terms(settings.meg_data_dir, ph_dir; fitness_options...))
+        sum(fitness_terms(settings.meg_data_dir, phenotype_dir; fitness_options...))
     catch
         NaN
     end
@@ -162,8 +162,8 @@ function sweep_phenotype(ph::Phenotype, ph_dir::AbstractString, settings; seed)
 end
 
 """Save a sweep phenotype as JSON, with its sweep index and outcome."""
-function save_sweep_json(ph::Phenotype, path::AbstractString, result, i)
-    data = phenotype_to_json(ph)
+function save_sweep_json(phenotype::Phenotype, path::AbstractString, result, i)
+    data = phenotype_to_json(phenotype)
     data["sweep_index"] = i
     data["status"] = result.status
     data["n_valid_trials"] = result.n_valid
@@ -183,14 +183,14 @@ and the terminal.
 function run_sweep!(settings; io::IO = stdout)
     design = load_or_make_design(settings)
     n = size(design, 1)
-    sp = settings.solver_parameters
+    solver = settings.solver_parameters
     out_dir = settings.out_dir
     todo = [i for i in 1:n if !isfile(joinpath(out_dir, "Phenotype$i", "phenotype$i.json"))]
     n_concurrent = settings.concurrent > 0 ? settings.concurrent :
-                   max(1, Threads.nthreads() ÷ sp.num_trials)
+                   max(1, Threads.nthreads() ÷ solver.num_trials)
     around = settings.center === nothing ? "" : ", around a centre, width $(settings.width)"
     println(io, "Parameter sweep  ·  $n phenotypes ($(settings.design)$around)  ·  ",
-            "$(sp.num_trials) trials × $(fmt(trial_seconds(sp))) s  ·  ",
+            "$(solver.num_trials) trials × $(fmt(trial_seconds(solver))) s  ·  ",
             "$(n - length(todo)) done, $(length(todo)) to go")
     println(io, "$(Threads.nthreads()) threads, $n_concurrent phenotype$(n_concurrent == 1 ? "" : "s") ",
             "at a time  ·  output $out_dir")
@@ -214,29 +214,29 @@ function run_sweep!(settings; io::IO = stdout)
     workers = map(1:min(n_concurrent, max(length(todo), 1))) do _
         Threads.@spawn for i in queue
             phenotype_start = time()
-            ph = from_chromosome_phenotype(design[i, :], 0)
-            ph_dir = joinpath(out_dir, "Phenotype$i")
+            phenotype = from_chromosome_phenotype(design[i, :], 0)
+            phenotype_dir = joinpath(out_dir, "Phenotype$i")
             result = try
-                sweep_phenotype(ph, ph_dir, settings; seed = sweep_seed(settings, i))
+                sweep_phenotype(phenotype, phenotype_dir, settings; seed = sweep_seed(settings, i))
             catch e
                 log_info("Sweep phenotype $i FAILED: $(sprint(showerror, e))")
                 (status = "error", means = no_burst_stats(), n_valid = 0, fitness = NaN,
                  msg = first(sprint(showerror, e), 120))
             end
-            isfinite(result.fitness) && push!(ph.fitness_history, result.fitness)
+            isfinite(result.fitness) && push!(phenotype.fitness_history, result.fitness)
             done = Threads.atomic_add!(n_done, 1) + 1
             lock(output_lock) do
-                save_sweep_json(ph, joinpath(ph_dir, "phenotype$i.json"), result, i)
+                save_sweep_json(phenotype, joinpath(phenotype_dir, "phenotype$i.json"), result, i)
                 open(csv, "a") do file
                     println(file, join(Any[i, result.status, result.n_valid, result.fitness,
-                                           values(result.means)..., ph.param_vec...], ","))
+                                           values(result.means)..., phenotype.param_vec...], ","))
                 end
                 elapsed = time() - start_time
                 eta = fmt_duration(elapsed / done * (length(todo) - done))
                 means = result.means
                 println(io, lpad(i, 7), "  ", rpad(result.status, 10), lpad(fmt(means.duration), 8),
                         lpad(fmt(means.power), 8), lpad(fmt(means.num_bursts), 8),
-                        lpad("$(result.n_valid)/$(sp.num_trials)", 7), lpad(fmt(result.fitness), 9),
+                        lpad("$(result.n_valid)/$(solver.num_trials)", 7), lpad(fmt(result.fitness), 9),
                         lpad(fmt_duration(time() - phenotype_start), 8), lpad(eta, 9))
                 flush(io)
                 log_info("Sweep $done/$(length(todo)) Phenotype$i: $(result.status) $(result.msg)")
