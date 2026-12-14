@@ -54,7 +54,7 @@ function select_elites_best(population::Vector{Phenotype}, n_elites::Int;
                             max_fitness_ratio::Real = 0.0,
                             already_chosen::Vector{Phenotype} = Phenotype[])::Vector{Phenotype}
     @assert 0 < n_elites ≤ length(population)
-    @assert all(!isempty(ph.fitness_history) for ph in population) "Empty fitness_history found"
+    @assert all(!isempty(phenotype.fitness_history) for phenotype in population) "Empty fitness_history found"
     best_first = sort(population; by = mean_fitness)
     return pick_spread_out(best_first, n_elites; min_distance, already_chosen, max_fitness_ratio)
 end
@@ -76,13 +76,13 @@ function select_elites_mean(population::Vector{Phenotype}, n_elites::Int;
                             max_fitness_ratio::Real = 0.0)::Tuple{Vector{Phenotype}, Vector{Phenotype}}
     @assert n_elites ≥ 0
     n_elites == 0 && return Phenotype[], population
-    candidates = [ph for ph in population if length(ph.fitness_history) ≥ min_history_len]
+    candidates = [phenotype for phenotype in population if length(phenotype.fitness_history) ≥ min_history_len]
     isempty(candidates) && return Phenotype[], population
 
-    sort!(candidates; by = ph -> recent_mean_fitness(ph, last_k))
+    sort!(candidates; by = phenotype -> recent_mean_fitness(phenotype, last_k))
     elites = pick_spread_out(candidates, n_elites; min_distance, max_fitness_ratio,
-                             fitness = ph -> recent_mean_fitness(ph, last_k))
-    remainder = [ph for ph in population if !any(elite -> elite === ph, elites)]
+                             fitness = phenotype -> recent_mean_fitness(phenotype, last_k))
+    remainder = [phenotype for phenotype in population if !any(elite -> elite === phenotype, elites)]
     return elites, remainder
 end
 
@@ -93,7 +93,7 @@ The phenotype with the lowest mean fitness, and its index.
 """
 function select_top_best(population::Vector{Phenotype})::Tuple{Phenotype, Int}
     @assert !isempty(population) "Population is empty"
-    @assert all(!isempty(ph.fitness_history) for ph in population) "Empty fitness_history found"
+    @assert all(!isempty(phenotype.fitness_history) for phenotype in population) "Empty fitness_history found"
     best_index = argmin(mean_fitness.(population))
     return population[best_index], best_index
 end

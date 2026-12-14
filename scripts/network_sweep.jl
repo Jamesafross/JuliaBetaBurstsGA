@@ -34,7 +34,11 @@ open(io -> TOML.print(io, config; sorted = true), joinpath(sweep_dir, "network.t
 println("Sweep of $(length(grid)) points ($(length(couplings)) couplings × $(length(velocities)) velocities), ",
         "$(sweep["duration_ms"] / 1000) s each, parameters from $phenotype_file")
 
-finite_mean(v) = (ok = filter(isfinite, v); isempty(ok) ? NaN : mean(ok))
+"""Mean of the finite values of `values` (`NaN` if there are none)."""
+function finite_mean(values)
+    finite_values = filter(isfinite, values)
+    return isempty(finite_values) ? NaN : mean(finite_values)
+end
 
 """Simulate and analyse one grid point; returns a row of results."""
 function run_grid_point(global_coupling, conduction_velocity)

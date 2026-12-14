@@ -11,7 +11,7 @@ n_top = parse(Int, get(script_args(), 2, string(ga_settings.n_top)))
 gen_dir = joinpath(ga_data_dir, "Gen$gen")
 n = count(d -> startswith(d, "Phenotype"), readdir(gen_dir))
 population = make_population_from_data(gen_dir, n)
-fitnesses = [last(ph.fitness_history) for ph in population]
+fitnesses = [last(phenotype.fitness_history) for phenotype in population]
 print(generation_report(gen, gen_dir, population, fitnesses, meg_data_dir; n_top))
 top = sortperm(mean_fitness.(population))[1:min(n_top, n)]
 println("Saved ", plot_generation_violins(joinpath(gen_dir, "violins.png"), gen_dir, top, meg_data_dir;
