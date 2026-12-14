@@ -334,6 +334,26 @@ fmt_candidate(candidate::NetworkCandidate) =
     join(("$name=$(round(value; sigdigits = 3))" for (name, value) in candidate.values), " ")
 
 """
+    save_network_violins(gen, gen_dir, fitnesses, meg_data_dir; n_top = 5)
+
+Save `gen_dir/violins.png`: the burst statistics of the `n_top` best scored
+candidates (their 78 regions pooled) next to the MEG's, as the GA does for
+its phenotypes. A failed plot is logged and never stops the fit.
+"""
+function save_network_violins(gen, gen_dir, fitnesses, meg_data_dir; n_top::Integer = 5)
+    scored = findall(<(PENALTY_FITNESS), fitnesses)
+    isempty(scored) && return nothing
+    top = scored[sortperm(fitnesses[scored])][1:min(n_top, length(scored))]
+    try
+        plot_generation_violins(joinpath(gen_dir, "violins.png"), gen_dir, top, meg_data_dir;
+                                gen, fitness = fitnesses[top])
+    catch e
+        log_info("Network fit violin plot for generation $gen FAILED: $(sprint(showerror, e))")
+    end
+    return nothing
+end
+
+"""
     evaluate_network_generation(candidates_x, gen_dir, setup; seed, io) -> (fitnesses, aec_vs_meg)
 
 Evaluate the candidates (one gene vector each) of one generation. All
@@ -437,7 +457,8 @@ parameters, connectome and MEG folder (see network_fit.jl). Each generation:
    with `evaluate_mean`, as the least noisy view of progress);
 2. evaluate them all on the same noise (`evaluate_network_generation`);
 3. update the CMA-ES distribution from the ranking (failures last);
-4. write `Gen<g>/summary.txt`, `progress.csv` and the state (for restarts).
+4. write `Gen<g>/summary.txt`, `Gen<g>/violins.png` (best 5 vs MEG),
+   `progress.csv` and the state (for restarts).
 """
 function run_network_fit!(setup; io::IO = stdout)
     settings, genes = setup.settings, setup.genes
@@ -489,6 +510,7 @@ function run_network_fit!(setup; io::IO = stdout)
         print(io, summary); flush(io)
         write(joinpath(gen_dir, "summary.txt"), summary)
         log_info(summary)
+        save_network_violins(gen, gen_dir, fitnesses, setup.meg_data_dir)
 
         scored = fitnesses[fitnesses .< PENALTY_FITNESS]
         append_progress_csv(joinpath(settings.out_dir, "progress.csv"), (

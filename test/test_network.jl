@@ -192,6 +192,7 @@ end
     saved = JSON3.read(read(joinpath(out_dir, "Gen1", "Phenotype1", "phenotype1.json"), String))
     @test length(saved.fitness_history) == 1
     @test isfile(joinpath(out_dir, "progress.csv")) && isfile(joinpath(out_dir, "fit_state.json"))
+    @test filesize(joinpath(out_dir, "Gen1", "violins.png")) > 10_000
     # every candidate's beta AEC is saved, with its correlation with the MEG AEC
     aec = readdlm(joinpath(out_dir, "Gen1", "Phenotype2", "beta_aec.csv"), ',')
     @test size(aec) == (3, 3) && aec ≈ aec' && all(iszero, diag(aec))

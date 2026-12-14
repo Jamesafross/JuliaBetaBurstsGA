@@ -105,7 +105,11 @@ the last finished generation; give a new `--fit.out_dir` for a fresh run.
 
 Output in `Network_fit/`: `Gen<g>/Phenotype<i>/` (per-region burst
 statistics, `phenotype<i>.json`, `network<i>.json` with every fitted value),
-`Gen<g>/summary.txt`, `progress.csv`, and the CMA-ES state.
+`Gen<g>/summary.txt`, `Gen<g>/violins.png` (the best 5 candidates' burst
+statistics, regions pooled, next to the MEG), `progress.csv`, and the CMA-ES
+state. For other candidates or generations use the GA's script, e.g. for
+the pipeline's fit:
+`python scripts/plot_violins.py 5 --ga-data Pipeline_network_fit --top 8`.
 
 With `save_fc = true` (the default) every candidate's beta-band functional
 connectivity is saved as well: the amplitude envelope correlation, with the

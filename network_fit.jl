@@ -26,6 +26,7 @@
 #                              AEC, with [fit] save_fc);
 #                              Phenotype1 is the CMA-ES mean
 #   Gen<g>/summary.txt         best and mean fitness, the new mean
+#   Gen<g>/violins.png         burst statistics of the best 5 candidates vs the MEG
 #   progress.csv               one row per generation
 #   fit_state.json             CMA-ES state, for carrying on
 #   network.toml               the settings used
