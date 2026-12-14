@@ -127,6 +127,7 @@ email that fails is logged and the GA carries on.
 """
 function run_ga!(population::Vector{Phenotype}, generations, settings;
                  progress_state::ProgressState = ProgressState(Inf, 0), io::IO = stdout)
+    check_meg_reference(settings.meg_data_dir)
     println(io, run_header(settings, generations)); flush(io)
     n_top = get(settings, :n_top, 5)
     for gen in generations

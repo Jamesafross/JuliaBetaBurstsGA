@@ -143,13 +143,15 @@ function check_network_config(raw::AbstractDict)
 end
 
 """
-    load_network_config(path; args = String[]) -> Dict
+    load_network_config(path; args = String[], use_local = true) -> Dict
 
-Read network.toml, apply `--section.key=value` overrides from `args` and
-check it.
+Read network.toml, then `network.local.toml` next to it if it exists (its
+keys win; see `merge_local_config!`), apply `--section.key=value` overrides
+from `args` and check it.
 """
-function load_network_config(path::AbstractString; args = String[])
+function load_network_config(path::AbstractString; args = String[], use_local::Bool = true)
     raw = TOML.parsefile(path)
+    use_local && merge_local_config!(raw, path)
     apply_overrides!(raw, args)
     return check_network_config(raw)
 end

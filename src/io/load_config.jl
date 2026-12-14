@@ -356,15 +356,48 @@ function apply_overrides!(raw::AbstractDict, args)
 end
 
 """
-    load_config(path = <project>/config.toml; args = String[]) -> Dict
+    local_config_path(path) -> String
 
-Read config.toml, apply `--section.key=value` overrides from `args`, and
-check it (see `check_config`). The result has every key, with defaults
-filled in.
+The per-machine override file for a config file: `config.toml` ->
+`config.local.toml`, `network.toml` -> `network.local.toml`, in the same
+folder. It is gitignored, so edits there (email addresses, run sizes) never
+block a `git pull`.
+"""
+local_config_path(path::AbstractString) =
+    joinpath(dirname(path), replace(basename(path), r"\.toml$" => "") * ".local.toml")
+
+"""
+    merge_local_config!(raw, path) -> raw
+
+If the local override file of `path` exists (see `local_config_path`), set
+each `[section] key` it holds in `raw`, replacing the tracked value. Keys it
+leaves out keep their values from the tracked file.
+"""
+function merge_local_config!(raw::AbstractDict, path::AbstractString)
+    local_path = local_config_path(path)
+    isfile(local_path) || return raw
+    for (section, value) in TOML.parsefile(local_path)
+        if value isa AbstractDict && get(raw, section, nothing) isa AbstractDict
+            merge!(raw[section], value)
+        else
+            raw[section] = value
+        end
+    end
+    return raw
+end
+
+"""
+    load_config(path = <project>/config.toml; args = String[], use_local = true) -> Dict
+
+Read config.toml, then `config.local.toml` next to it if it exists (its keys
+win; see `merge_local_config!`), apply `--section.key=value` overrides from
+`args`, and check it (see `check_config`). The result has every key, with
+defaults filled in. `use_local = false` reads the tracked file only.
 """
 function load_config(path::AbstractString = normpath(joinpath(@__DIR__, "..", "..", "config.toml"));
-                     args = String[])
+                     args = String[], use_local::Bool = true)
     raw = TOML.parsefile(path)
+    use_local && merge_local_config!(raw, path)
     apply_overrides!(raw, args)
     return check_config(raw)
 end

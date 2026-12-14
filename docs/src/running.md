@@ -21,6 +21,23 @@ Any setting can be overridden on the command line without editing the file:
 Each run saves the config it actually used (overrides and defaults included)
 to `GA_data/config_<timestamp>.toml` and `GA_data/config_latest.toml`.
 
+Settings for one machine (email addresses, run sizes on a server) go in
+`config.local.toml` next to `config.toml`, not in `config.toml` itself. It
+is gitignored, so `git pull` never conflicts with it. It only needs the keys
+that differ; they replace the values in `config.toml`, everything else is
+kept, and the result is checked the same way (command-line overrides still
+win). For example:
+
+    # config.local.toml
+    [email]
+    enabled = true
+    to = "you@example.com"
+
+    [ga]
+    population_size = 200
+
+`network.toml` works the same way with `network.local.toml`.
+
 ## Restarting a run
 
 ```

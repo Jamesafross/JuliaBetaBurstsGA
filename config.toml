@@ -1,3 +1,7 @@
+# Defaults for every machine. Put per-machine changes (email addresses,
+# run sizes) in config.local.toml instead: it is gitignored and its keys
+# replace these (see README, Config).
+
 [ga]
 num_generations = 150
 population_size = 140
