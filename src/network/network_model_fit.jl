@@ -68,7 +68,7 @@ function network_fit_settings_from_config(config::AbstractDict; project_root::Ab
         conduction_velocity_range = Tuple(fit["conduction_velocity_range"]),
         max_spread                = fit["max_spread"],
         start_spread              = fit["start_spread"],
-        start_global_coupling     = config["coupling"]["global_coupling"],
+        start_global_coupling     = fit["start_global_coupling"],
         start_conduction_velocity = config["coupling"]["conduction_velocity"],
         num_generations           = fit["num_generations"],
         population_size           = fit["population_size"],
@@ -103,8 +103,10 @@ end
 """
     starting_genes(genes, settings, base_params) -> Vector{Float64}
 
-Where the search starts: the coupling and velocity of [coupling], the local
-parameters of the starting phenotype, and every spread at [fit] start_spread.
+Where the search starts: [fit] start_global_coupling (0 by default, so the
+first mean is the GA's uncoupled region), the conduction velocity of
+[coupling], the local parameters of the starting phenotype, and every
+spread at [fit] start_spread.
 """
 function starting_genes(genes::Vector{FitGene}, settings, base_params::MassModelParameters)
     function start_value(gene)
@@ -189,19 +191,36 @@ function simulate_candidate(candidate::NetworkCandidate, connectome::Connectome,
 end
 
 """
+    silent_regions_as_zero_rate(stats) -> NamedTuple
+
+Burst statistics with a rate of 0 for every region whose HMM collapsed to
+one state. A region with no bursts usually collapses, which leaves all its
+statistics NaN, and the fitness skips NaN values: without this, a candidate
+that silences some regions loses nothing for it (the regions just drop out
+of the comparison). With a rate of 0 they count against the rate term.
+Their duration and amplitude stay NaN, as there are no bursts to measure.
+"""
+function silent_regions_as_zero_rate(stats)
+    num_bursts = copy(stats.num_bursts)
+    num_bursts[stats.collapsed] .= 0.0
+    return merge(stats, (; num_bursts))
+end
+
+"""
     score_candidate(output, candidate_dir, sampling_rate, meg_data_dir) -> NamedTuple
 
 Burst statistics of every region of every trial (the HMM pipeline of the
-GA), written to `candidate_dir` as `pop_current_burst_*.txt`, and their
-fitness against the MEG. Returns `(fitness, terms, n_without_bursts, err)`;
-on failure the fitness is `PENALTY_FITNESS` and `err` says why.
+GA, with silent regions given a rate of 0: see
+`silent_regions_as_zero_rate`), written to `candidate_dir` as
+`pop_current_burst_*.txt`, and their fitness against the MEG. Returns
+`(fitness, terms, n_without_bursts, err)`; on failure the fitness is `PENALTY_FITNESS` and `err` says why.
 """
 function score_candidate(output, candidate_dir::AbstractString, sampling_rate::Real,
                          meg_data_dir::AbstractString)
     mkpath(candidate_dir)
     output === nothing && return (fitness = PENALTY_FITNESS, terms = nothing,
                                   n_without_bursts = 0, err = "simulation blew up")
-    stats = hmm_burst_stats(output, sampling_rate; hmm_options...)
+    stats = silent_regions_as_zero_rate(hmm_burst_stats(output, sampling_rate; hmm_options...))
     write_burst_stats(candidate_dir, stats)
     log_hmm_problems(candidate_dir, stats)
     n_without_bursts = count(!isfinite, stats.duration)

@@ -55,6 +55,14 @@ analyse (the HMM per region). A 60 s sweep point without bursts takes about
   structure; too strong and the network locks into one regime (or blows up).
   Look for the G where the model-vs-MEG AEC similarity peaks, at a mean AEC
   close to the MEG's.
+  The coupling acts through the excitatory rate rE, which in the fitted
+  phenotypes can be very small (≈ 0.0003 in the stand-in
+  dynamics/example_phenotype.json), so G may do nothing over a wide range
+  and then act like a switch: with the stand-in, G 0-16 changes nothing,
+  at G ≈ 17 the best-connected regions stop bursting (burst rate vs total
+  input weight r = -0.66) and from G ≈ 18 every region bursts twice as
+  often. The sweep's `silent_regions` and `rate_vs_input_weight` columns
+  show where this happens for a phenotype (`--sweep.bursts=true`).
 - `coupling.conduction_velocity` (v): sets the delays (median tract 162 mm,
   so 16 ms at 10 m/s). Delays comparable to the beta period change which
   regions synchronise; try 2-20 m/s, and `inf` for no delays.
@@ -95,8 +103,16 @@ in `[fit]` of network.toml:
   The random pattern is fixed by `[heterogeneity] seed`, so only its size
   is fitted.
 
-It starts from `[model] phenotype`, `[coupling] global_coupling` and
-`conduction_velocity`, and the spreads at `start_spread`. Each generation
+It starts from `[model] phenotype` with no coupling (`start_global_coupling`,
+default 0, so the first mean is the GA's own fit), `[coupling]
+conduction_velocity`, and the spreads at `start_spread`. The first step
+size, `start_sigma`, is 0.03 in gene units (each gene runs 0-1): the drives
+η_0E and η_0I span 15 units, so a step of 0.15 moves them by about 2, far
+across the region's burst regime. With 0.15 every candidate of the first
+generation was much worse than the start and the mean moved away from the
+GA fit (fitness 2.4 → 11 in one generation, stand-in phenotype); with 0.03
+the fit improved (2.4 → 1.9). Regions whose HMM collapses (no bursts) count
+as a burst rate of 0, so silencing regions costs fitness. Each generation
 scores the CMA-ES mean (Phenotype1) plus `population_size` candidates
 (default 4 + 3 ln(genes), 10 for the default 8 genes), all on the same noise.
 The networks of a generation are simulated in parallel (one thread each),
