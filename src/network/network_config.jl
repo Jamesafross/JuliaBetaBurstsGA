@@ -74,13 +74,14 @@ const NETWORK_CONFIG_SCHEMA = Dict{String,Vector{ConfigKey}}(
                   rule = "distinct model parameter names ($(join(GA_PARAM_ORDER, ", ")))"),
         ConfigKey("global_coupling_range", Vector{Float64}, [0.0, 4.0];
                   check = r -> length(r) == 2 && 0 <= r[1] < r[2], rule = "[low, high] with 0 ≤ low < high"),
+        ConfigKey("start_global_coupling", Float64, 0.0; check = >=(0), rule = "≥ 0"),
         ConfigKey("conduction_velocity_range", Vector{Float64}, [2.0, 20.0];
                   check = r -> length(r) == 2 && 0 < r[1] < r[2] < Inf, rule = "[low, high] with 0 < low < high < inf"),
         ConfigKey("max_spread", Float64, 0.2; check = >(0), rule = "> 0"),
         ConfigKey("start_spread", Float64, 0.03; check = >=(0), rule = "≥ 0"),
         ConfigKey("num_generations", Int, 30; check = >=(1), rule = "≥ 1"),
         ConfigKey("population_size", Int, 0; check = x -> x == 0 || x >= 2, rule = "0 (default) or ≥ 2"),
-        ConfigKey("start_sigma", Float64, 0.15; check = >(0), rule = "> 0"),
+        ConfigKey("start_sigma", Float64, 0.03; check = >(0), rule = "> 0"),
         ConfigKey("num_trials", Int, 1; check = >=(1), rule = "≥ 1"),
         ConfigKey("evaluate_mean", Bool, true),
         ConfigKey("save_fc", Bool, true),

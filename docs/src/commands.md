@@ -198,11 +198,13 @@ julia scripts/download_connectome.jl                 # once
 julia -t auto network.jl
 julia -t auto network.jl --coupling.global_coupling=2.5
 julia -t auto scripts/network_sweep.jl
+# where the coupling starts to move the regions of a phenotype (silent_regions, rate_vs_input_weight)
+julia -t auto scripts/network_sweep.jl --model.phenotype=GA_data/pipeline_start_phenotype.json --sweep.bursts=true --sweep.conduction_velocity=[10.0] --sweep.global_coupling=[0.0,1.0,2.0,4.0,8.0,12.0,16.0,20.0]
 julia -t auto scripts/meg_functional_connectivity.jl data
 
 # fit the network to the MEG burst statistics (CMA-ES), starting from GA generation 70
 julia -t auto network_fit.jl --model.phenotype=GA_data/Gen70
-julia -t auto network_fit.jl --model.phenotype=GA_data/Gen70 --fit.out_dir=Network_fit_G2 --coupling.global_coupling=2
+julia -t auto network_fit.jl --model.phenotype=GA_data/Gen70 --fit.out_dir=Network_fit_G2 --fit.start_global_coupling=2
 julia -t auto network_fit.jl --fit.local_parameters=[] --fit.spread_parameters=[]   # only G and v
 python scripts/plot_violins.py 5 --ga-data Network_fit                              # violins of generation 5
 python scripts/plot_fc.py 5                                                          # beta FC of the best phenotype of generation 5

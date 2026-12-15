@@ -386,6 +386,14 @@ analyse (the HMM per region). A 60 s sweep point without bursts takes about
   structure; too strong and the network locks into one regime (or blows up).
   Look for the G where the model-vs-MEG AEC similarity peaks, at a mean AEC
   close to the MEG's.
+  The coupling acts through the excitatory rate rE, which in the fitted
+  phenotypes can be very small (≈ 0.0003 in the stand-in
+  dynamics/example_phenotype.json), so G may do nothing over a wide range
+  and then act like a switch: with the stand-in, G 0-16 changes nothing,
+  at G ≈ 17 the best-connected regions stop bursting (burst rate vs total
+  input weight r = -0.66) and from G ≈ 18 every region bursts twice as
+  often. The sweep's `silent_regions` and `rate_vs_input_weight` columns
+  show where this happens for a phenotype (`--sweep.bursts=true`).
 - `coupling.conduction_velocity` (v): sets the delays (median tract 162 mm,
   so 16 ms at 10 m/s). Delays comparable to the beta period change which
   regions synchronise; try 2-20 m/s, and `inf` for no delays.

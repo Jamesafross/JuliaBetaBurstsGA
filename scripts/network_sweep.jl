@@ -6,7 +6,10 @@
 # network.toml, simulates the network for [sweep] duration_ms (other settings
 # as in network.toml), computes its functional connectivity and records:
 # mean AEC, how well the model AEC matches the MEG AEC and the structure,
-# and, with [sweep] bursts = true, burst statistics and burst coincidence.
+# and, with [sweep] bursts = true, burst statistics, burst coincidence, how
+# many regions are silent (burst rate under 0.2 per s, or none) and how the
+# burst rate follows each region's total input weight (a strong correlation
+# means the coupling is shifting regions by how well connected they are).
 # Grid points run in parallel on the Julia threads.
 #
 # Writes Network_data/sweep_<timestamp>/:
@@ -40,6 +43,19 @@ function finite_mean(values)
     return isempty(finite_values) ? NaN : mean(finite_values)
 end
 
+"""Total input weight of each region (row sums of the scaled weights)."""
+const input_weight = vec(sum(weights; dims = 2))
+
+"""Regions with a burst rate under 0.2 per second, or no rate at all (HMM collapsed or failed)."""
+count_silent_regions(rates) = count(rate -> !isfinite(rate) || rate < 0.2, rates)
+
+"""Correlation of the burst rate with the regions' total input weight (regions with a rate only)."""
+function rate_vs_input_weight(rates)
+    has_rate = isfinite.(rates)
+    count(has_rate) > 2 || return NaN
+    return cor(rates[has_rate], input_weight[has_rate])
+end
+
 """Simulate and analyse one grid point; returns a row of results."""
 function run_grid_point(global_coupling, conduction_velocity)
     settings = network_settings_from_config(config; duration_ms = sweep["duration_ms"],
@@ -57,6 +73,8 @@ function run_grid_point(global_coupling, conduction_velocity)
         row["mean_burst_duration_ms"] = finite_mean(result.burst_stats.duration)
         row["mean_burst_rate_per_s"] = finite_mean(result.burst_stats.num_bursts)
         row["mean_burst_amplitude"] = finite_mean(result.burst_stats.power)
+        row["silent_regions"] = count_silent_regions(result.burst_stats.num_bursts)
+        row["rate_vs_input_weight"] = rate_vs_input_weight(result.burst_stats.num_bursts)
         row["mean_burst_coincidence_ratio"] = finite_mean(upper_triangle(result.fc.burst_coincidence_ratio))
     end
     return row

@@ -151,7 +151,7 @@ end
 
     start = starting_genes(genes, settings, params)
     candidate = decode_candidate(start, genes, params, settings)
-    @test candidate.global_coupling ≈ config["coupling"]["global_coupling"]
+    @test candidate.global_coupling ≈ config["fit"]["start_global_coupling"]
     @test candidate.base_params.η_0E ≈ params.η_0E && candidate.base_params.σE ≈ params.σE
     @test candidate.base_params.κSEE == params.κSEE                 # not fitted: unchanged
     @test candidate.spread ≈ [settings.start_spread]
@@ -170,6 +170,12 @@ end
                                                  args = ["--fit.local_parameters=[\"nope\"]"])
     @test_throws ConfigError load_network_config(joinpath(@__DIR__, "..", "network.toml");
                                                  args = ["--fit.start_spread=0.5"])
+
+    # a region whose HMM collapsed (no bursts) counts as a rate of 0, not as missing
+    stats = (duration = [200.0, NaN, NaN], num_bursts = [1.1, NaN, NaN],
+             collapsed = [false, true, false])
+    @test isequal(silent_regions_as_zero_rate(stats).num_bursts, [1.1, 0.0, NaN])
+    @test isequal(silent_regions_as_zero_rate(stats).duration, stats.duration)
 
     # two generations of a tiny fit (3 regions, 20 s runs) against made-up MEG statistics
     meg = mktempdir()
