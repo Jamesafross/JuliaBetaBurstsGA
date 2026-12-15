@@ -208,4 +208,77 @@ end
     @test isdir(joinpath(out_dir, "Gen2")) && length(readlines(joinpath(out_dir, "progress.csv"))) == 3
 end
 
+@testset "structure-function similarity" begin
+    rng = Xoshiro(3)
+    structure = rand(rng, 12, 12); structure = structure .+ structure'; structure[diagind(structure)] .= 0
+    for basis in ("laplacian", "adjacency")
+        modes = structural_eigenmodes(structure; basis)
+        @test modes' * modes ≈ I(12) atol = 1e-10
+        # any function of the matrix the modes come from is diagonal in them
+        built_from_modes = modes * Diagonal(randn(rng, 12)) * modes'
+        @test eigenmode_alignment(built_from_modes, modes) ≈ 1
+        random_fc = randn(rng, 12, 12)
+        @test eigenmode_alignment(random_fc, modes) < 0.5
+        @test eigenmode_alignment(built_from_modes, modes; n_modes = 3) < 1
+    end
+    # the adjacency modes diagonalise the structure itself; smoothest Laplacian mode first
+    @test eigenmode_alignment(structure, structural_eigenmodes(structure; basis = "adjacency")) ≈ 1
+    strength = vec(sum(structure; dims = 2))
+    first_mode = structural_eigenmodes(structure)[:, 1]
+    @test abs(dot(first_mode, sqrt.(strength) ./ norm(sqrt.(strength)))) ≈ 1
+    @test_throws ArgumentError structural_eigenmodes(structure; basis = "nope")
+
+    @test matrix_similarity(structure, structure; measure = "pearson") ≈ 1
+    @test matrix_similarity(structure, 2 .* structure .^ 3; measure = "spearman") ≈ 1   # ranks only
+    @test matrix_similarity(structure, structure; measure = "pearson") >
+          matrix_similarity(structure .^ 3, structure; measure = "pearson")
+    @test_throws ArgumentError matrix_similarity(structure, structure; measure = "eigenmodes")
+end
+
+@testset "FC fit" begin
+    uneven = Connectome(["a", "b", "c"], [0 2 1; 2 0 0.5; 1 0.5 0.0], fill(50.0, 3, 3) - 50I)
+    config = load_network_config(joinpath(@__DIR__, "..", "network.toml"))
+    settings = fc_fit_settings_from_config(config; project_root = mktempdir())
+    @test settings.target == "structure" && settings.measure == "pearson"
+    @test [g.name for g in fit_genes(settings)] == ["global_coupling", "conduction_velocity"]
+    @test_throws ConfigError load_network_config(joinpath(@__DIR__, "..", "network.toml");
+                                                 args = ["--fc_fit.measure=\"cosine\""])
+    @test_throws ConfigError load_network_config(joinpath(@__DIR__, "..", "network.toml");
+                                                 args = ["--fc_fit.measure=\"eigenmodes\"", "--fc_fit.target=\"meg\""])
+    @test_throws ArgumentError fc_targets(merge(settings, (target = "meg",)), uneven.weights, nothing)
+
+    # fitness = 1 - the chosen similarity
+    targets = fc_targets(settings, uneven.weights, nothing)
+    comparisons = compare_fc(uneven.weights, targets, settings)
+    @test comparisons["structure_pearson"] ≈ 1 && !haskey(comparisons, "meg_pearson")
+    @test fc_fitness(comparisons, settings) ≈ 0 atol = 1e-12
+    @test fc_fitness(Dict("structure_pearson" => NaN), settings) == PENALTY_FITNESS
+
+    # two generations of a tiny fit (3 regions, 20 s runs) against the structure
+    meg_aec = [0 0.3 0.1; 0.3 0 0.2; 0.1 0.2 0]
+    out_dir = mktempdir()
+    tiny = merge(settings, (out_dir = out_dir, num_generations = 1, population_size = 3,
+                            measure = "spearman", global_coupling_range = (0.0, 2.0), start_global_coupling = 0.5))
+    fc = (band = (13, 30), orthogonalisation = "pairwise", window_s = 1.0, meg_aec)
+    setup = (settings = tiny, genes = fit_genes(tiny), start_params = params, connectome = uneven,
+             weights = uneven.weights, fc, targets = fc_targets(tiny, uneven.weights, meg_aec),
+             network_settings = NetworkSettings(duration_ms = 20_000.0, buffer_ms = 500.0, sampling_rate = 500.0))
+    log = IOBuffer()
+    run_fc_fit!(setup; io = log)
+    aec = readdlm(joinpath(out_dir, "Gen1", "Phenotype2", "beta_aec.csv"), ',')
+    @test size(aec) == (3, 3) && aec ≈ aec' && all(iszero, diag(aec))
+    network = JSON3.read(read(joinpath(out_dir, "Gen1", "Phenotype2", "network2.json"), String))
+    @test network.fitness ≈ 1 - rank_similarity(aec, uneven.weights)
+    @test network.similarity.meg_pearson ≈ connectivity_similarity(aec, meg_aec)
+    @test haskey(network.similarity, :structure_eigenmodes)
+    @test readdlm(joinpath(out_dir, "structure.csv"), ',') ≈ uneven.weights
+    @test strip(read(joinpath(out_dir, "fc_target.txt"), String)) == "structure"
+    @test occursin("best_structure_pearson", first(readlines(joinpath(out_dir, "progress.csv"))))
+    # running again carries on at generation 2; another objective is refused
+    run_fc_fit!(merge(setup, (settings = merge(tiny, (num_generations = 2,)),)); io = log)
+    @test isdir(joinpath(out_dir, "Gen2")) && length(readlines(joinpath(out_dir, "progress.csv"))) == 3
+    @test_throws ArgumentError run_fc_fit!(merge(setup, (settings = merge(tiny, (num_generations = 3,
+                                                                                 measure = "pearson")),)); io = log)
+end
+
 end

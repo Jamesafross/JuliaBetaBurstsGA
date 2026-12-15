@@ -141,6 +141,62 @@ burst statistics; it only matters for comparing connectivity with the MEG.
 
 Code: `src/network/network_model_fit.jl`.
 
+## Fitting the network's FC to the structural connectome
+
+`fc_fit.jl` is a separate optimisation (CMA-ES again) that fits the
+network's beta functional connectivity rather than its burst statistics:
+
+    julia -t auto fc_fit.jl --model.phenotype=GA_data/Gen70
+    julia -t auto fc_fit.jl --fc_fit.measure="eigenmodes"
+    julia -t auto fc_fit.jl --fc_fit.target="meg"
+
+Each candidate's beta AEC is computed as in the burst fit (`[analysis]`
+settings, resampled to the HMM rate) and scored as
+`fitness = 1 - similarity(model AEC, target)`, so 0 is a perfect match. No
+HMM is run, so a candidate costs about one network simulation. Settings are
+in `[fc_fit]` of network.toml:
+
+- `target`: `"structure"` (the connectome weights as the network uses them,
+  i.e. after `[connectome]` weight_transform) or `"meg"` (the MEG beta AEC,
+  `[analysis] meg_fc`).
+- `measure`:
+  - `"pearson"`: correlation of the upper triangles (each connection once);
+  - `"spearman"`: the same on ranks, so the skewed spread of structural
+    weights doesn't matter;
+  - `"eigenmodes"` (structure only): how much of the FC lies along the
+    structural eigenmodes. With SC = U Λ Uᵀ, any FC that is a function of
+    the structure (FC = f(SC), as in diffusion or linear models) has
+    Uᵀ FC U diagonal; the score is the fraction of the FC's sum of squares
+    on that diagonal (1 = built from the eigenmodes alone, about 2/regions
+    for a random matrix). `eigenmode_basis` is `"laplacian"` (normalised
+    graph Laplacian, the "connectome harmonics", smoothest first) or
+    `"adjacency"` (the weights, strongest first); `n_eigenmodes` keeps only
+    the first few modes (0 = all), which asks for FC made of the
+    large-scale modes.
+- What is fitted: by default only `global_coupling` and
+  `conduction_velocity`, keeping the starting phenotype's local parameters
+  (which fit the burst statistics). `local_parameters` and
+  `spread_parameters` add more, as in `[fit]`; with them the fit is free to
+  move away from the burst fit (the AEC does not check that the regions
+  still burst like the MEG).
+- `duration_ms` (default 120 s) replaces `[simulation] duration_ms`;
+  `num_trials` runs per candidate are averaged.
+
+Every candidate is compared with the structure by all three measures and
+with the MEG AEC (Pearson and Spearman) whatever is fitted; these are in
+`network<i>.json` (`similarity`), the log and `progress.csv`
+(`best_structure_pearson`, `best_structure_spearman`,
+`best_structure_eigenmodes`, `best_meg_pearson`). Output in `FC_fit/`, with
+the same layout as `Network_fit/` (no burst statistics or violins), plus
+`structure.csv` and `fc_target.txt`. Rerunning carries on; a new
+`--fc_fit.out_dir` starts afresh.
+
+`python scripts/plot_fc.py GEN --fit-dir FC_fit` draws the best candidate
+against what it was fitted to (the structure by default; `--against meg`
+for the MEG).
+
+Code: `src/network/structure_fc_fit.jl`, `src/network/structure_function.jl`.
+
 Code: `src/network/` (`connectome.jl`, `network_model.jl`,
 `regional_heterogeneity.jl`, `functional_connectivity.jl`,
 `network_analysis.jl`, `network_config.jl`, `network_plots.jl`), loaded by

@@ -7,7 +7,9 @@
 #   ga run network [GEN]              network_fit.jl from the best phenotype of GA_data/Gen<GEN>
 #   ga run network_single [GEN]       network.jl: one network run of that phenotype
 #   ga run cmaes [GEN]                cmaes.jl started at the best phenotype of GA_data/Gen<GEN>
-#                                     (network, network_single, cmaes: GEN defaults to the
+#   ga run fc_fit [GEN]               fc_fit.jl: fit the network's FC to the connectome from
+#                                     the best phenotype of GA_data/Gen<GEN>
+#                                     (network, network_single, cmaes, fc_fit: GEN defaults to the
 #                                     last finished generation)
 #   ga run restart 71                 restart.jl 71 (as before: re-scores Gen70 as Gen71)
 #   ga run make_meg_reference data    scripts/make_meg_reference.jl data
@@ -147,9 +149,10 @@ case "$command" in
                 # last finished generation (or the centre of the gene box with no GA run).
                 [[ -z "$generation_arg" ]] && run_julia cmaes.jl "$@"
                 ;;&
-            network | network_fit | network_single | cmaes)
+            network | network_fit | network_single | cmaes | fc_fit)
                 gen="$(resolve_generation "$generation_arg")"
                 case "$name" in
+                    fc_fit)                script=fc_fit.jl;      option="--model.phenotype" ;;
                     network | network_fit) script=network_fit.jl; option="--model.phenotype" ;;
                     network_single)        script=network.jl;     option="--model.phenotype" ;;
                     cmaes)                 script=cmaes.jl;       option="--cmaes.start" ;;

@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Plot the beta-band functional connectivity of a network-fit phenotype.
 
-Run by hand on the output of network_fit.jl (it is not part of the run).
+Run by hand on the output of network_fit.jl or fc_fit.jl (it is not part of
+the run).
 Needs numpy and matplotlib.
 
 Each phenotype of the network fit saves its beta amplitude envelope
@@ -28,6 +29,11 @@ Examples (from the repository root):
     # the network fit of pipeline.jl, or any other output folder
     python scripts/plot_fc.py 5 --fit-dir Pipeline_network_fit
     python scripts/plot_fc.py 5 --fit-dir Network_fit_run2
+
+    # the FC fit (fc_fit.jl): compared with what it fitted (the structural
+    # connectome by default); --against meg to compare with the MEG instead
+    python scripts/plot_fc.py 5 --fit-dir FC_fit
+    python scripts/plot_fc.py 5 --fit-dir FC_fit --against meg
 
 Without --fit-dir, the script looks in Network_fit and Pipeline_network_fit
 (pipeline.jl's network fit) and uses whichever has the generation; if both
@@ -83,7 +89,7 @@ def best_phenotype(gen_dir):
     return best
 
 
-DEFAULT_FIT_DIRS = ["Network_fit", "Pipeline_network_fit"]
+DEFAULT_FIT_DIRS = ["Network_fit", "Pipeline_network_fit", "FC_fit"]
 
 
 def find_fit_dir(gen):
@@ -137,13 +143,14 @@ def draw_matrix(axis, figure, matrix, title, labels):
     axis.set_ylabel("region")
 
 
-def draw_edge_scatter(axis, model_aec, meg_aec):
-    """Each connection's model AEC against its MEG AEC, with their correlation."""
-    model, meg = upper_triangle(model_aec), upper_triangle(meg_aec)
+def draw_edge_scatter(axis, model_aec, reference, reference_name="MEG AEC"):
+    """Each connection's model AEC against the reference matrix (the MEG AEC
+    or the structural weights), with their correlation."""
+    model, meg = upper_triangle(model_aec), upper_triangle(reference)
     usable = np.isfinite(model) & np.isfinite(meg)
     r = np.corrcoef(model[usable], meg[usable])[0, 1] if usable.sum() > 2 else np.nan
     axis.scatter(meg[usable], model[usable], s=4, alpha=0.4, color="C0", edgecolors="none")
-    axis.set_xlabel("MEG AEC")
+    axis.set_xlabel(reference_name)
     axis.set_ylabel("model AEC")
     axis.set_title(f"connections: r = {r:.3f}")
     return r
@@ -202,6 +209,9 @@ def main():
     p.add_argument("--edges", type=float, default=0.02,
                    help="fraction of connections drawn on the circle (default 0.02)")
     p.add_argument("--out", help="output file (default: beta_fc.png in the phenotype's folder)")
+    p.add_argument("--against", choices=["meg", "structure"],
+                   help="compare with the MEG AEC or the structural connectome (structure.csv, written by "
+                        "fc_fit.jl); default: what the fit targeted (fc_target.txt), else meg")
     args = p.parse_args()
 
     if args.fit_dir is None:
@@ -219,22 +229,31 @@ def main():
     model_aec = read_matrix(os.path.join(phenotype_dir, "beta_aec.csv"))
     if model_aec is None:
         sys.exit(f"no beta_aec.csv in {phenotype_dir}")
-    meg_aec = read_matrix(os.path.join(args.fit_dir, "meg_beta_aec.csv"))
-    if meg_aec is not None and meg_aec.shape != model_aec.shape:
-        print(f"MEG AEC is {meg_aec.shape[0]} regions, the model {model_aec.shape[0]}: not shown")
-        meg_aec = None
+    if args.against is None:
+        target_file = os.path.join(args.fit_dir, "fc_target.txt")
+        args.against = open(target_file).read().strip() if os.path.isfile(target_file) else "meg"
+    if args.against == "structure":
+        reference, reference_name = read_matrix(os.path.join(args.fit_dir, "structure.csv")), "structural weight"
+        if reference is None:
+            sys.exit(f"no structure.csv in {args.fit_dir} (only fc_fit.jl writes it)")
+    else:
+        reference, reference_name = read_matrix(os.path.join(args.fit_dir, "meg_beta_aec.csv")), "MEG AEC"
+    if reference is not None and reference.shape != model_aec.shape:
+        print(f"{reference_name} matrix is {reference.shape[0]} regions, the model {model_aec.shape[0]}: not shown")
+        reference = None
     labels = read_labels(args.fit_dir, model_aec.shape[0])
 
     with open(os.path.join(phenotype_dir, f"network{number}.json")) as f:
         fitness = json.load(f)["fitness"]
 
-    n_panels = 4 if meg_aec is not None else 2
+    n_panels = 4 if reference is not None else 2
     figure, axes = plt.subplots(1, n_panels, figsize=(5 * n_panels, 5.2))
     draw_matrix(axes[0], figure, model_aec, "model beta AEC", labels)
-    if meg_aec is not None:
-        draw_matrix(axes[1], figure, meg_aec, "MEG beta AEC", labels)
-        r = draw_edge_scatter(axes[2], model_aec, meg_aec)
-        print(f"model vs MEG AEC: r = {r:.3f}")
+    if reference is not None:
+        title = "structural connectome" if args.against == "structure" else "MEG beta AEC"
+        draw_matrix(axes[1], figure, reference, title, labels)
+        r = draw_edge_scatter(axes[2], model_aec, reference, reference_name)
+        print(f"model AEC vs {reference_name}: r = {r:.3f}")
     draw_circle(axes[-1], model_aec, labels, args.edges)
     figure.suptitle(f"Gen {args.gen}, Phenotype {number}: fitness {fitness:.3g}")
     figure.tight_layout()
