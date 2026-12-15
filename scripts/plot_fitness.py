@@ -6,7 +6,8 @@ Needs numpy and matplotlib.
 
 Usage: python scripts/plot_fitness.py [RUN ...] [UP_TO_GEN] [options]
 
-RUN is a run folder (GA_data, CMAES_from_ga, ...; "GA" and "CMAES" are short for
+RUN is a run folder (GA_data, CMAES_from_ga, a network fit's Network_fit or
+Pipeline_network_fit, ...; "GA" and "CMAES" are short for
 those) and defaults to GA_data. UP_TO_GEN plots generations up to and including
 that one; without it every generation so far is plotted.
 
@@ -35,6 +36,7 @@ Examples (from the repository root):
 
     python scripts/plot_fitness.py                      # GA run, all generations
     python scripts/plot_fitness.py GA 40                # GA run up to generation 40
+    python scripts/plot_fitness.py Pipeline_network_fit # network fit (Phenotype1 = CMA-ES mean)
     python scripts/plot_fitness.py GA 40 --elite-means --noise-floor
     python scripts/plot_fitness.py GA CMAES --x evals --out fitness.pdf
     python scripts/plot_fitness.py GA --top 3 --rank mean --linear --from-gen 10

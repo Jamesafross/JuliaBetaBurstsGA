@@ -467,6 +467,22 @@ function start_network_fit_state(setup)
 end
 
 """
+    aec_summary(aec_vs_meg, best, highest, fc_settings, evaluate_mean) -> String
+
+The summary line on the candidates' beta AEC vs the MEG AEC, or why there is
+no comparison: `[fit] save_fc` is off, or there is no MEG AEC file (made by
+scripts/meg_functional_connectivity.jl from the raw MEG recordings).
+"""
+function aec_summary(aec_vs_meg, best, highest, fc_settings, evaluate_mean)
+    fc_settings === nothing && return "beta AEC vs MEG: not computed ([fit] save_fc = false)"
+    fc_settings.meg_aec === nothing &&
+        return "beta AEC vs MEG: no MEG AEC to compare with (run scripts/meg_functional_connectivity.jl); " *
+               "each candidate's AEC is still saved"
+    mean_text = evaluate_mean ? ", mean $(fmt(aec_vs_meg[1]))" : ""
+    return "beta AEC vs MEG (r): best phenotype $(fmt(aec_vs_meg[best]))$mean_text, highest $(fmt(highest))"
+end
+
+"""
     run_network_fit!(setup; io = stdout) -> CMAESState
 
 Fit the network with CMA-ES. `setup` holds the settings, genes, starting
@@ -521,8 +537,7 @@ function run_network_fit!(setup; io::IO = stdout)
             best this generation: Phenotype$best, fitness $(fmt(fitnesses[best]))
             $(settings.evaluate_mean ? "distribution mean (Phenotype1): fitness $(fmt(mean_fitness))\n" : "")\
             $n_scored of $(params.λ) sampled candidates scored
-            beta AEC vs MEG (r): best phenotype $(fmt(aec_vs_meg[best]))\
-            $(settings.evaluate_mean ? ", mean $(fmt(aec_vs_meg[1]))" : ""), highest $(fmt(best_aec_vs_meg))
+            $(aec_summary(aec_vs_meg, best, best_aec_vs_meg, fc_settings, settings.evaluate_mean))
             new mean: $(fmt_candidate(mean_candidate))
             CMA-ES: $(fmt_cmaes_state(state))
             """
