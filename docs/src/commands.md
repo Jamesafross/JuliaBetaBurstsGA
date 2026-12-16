@@ -199,6 +199,13 @@ meg_data/real_data_files.txt), and `--output.out_dir` gives each run its own
 folder and log (`<out_dir>/ga_log.txt`).
 
 ```bash
+# all recordings at once in the background, threads split between them;
+# run it again after a stop to carry each one on from its latest generation
+scripts/run_per_recording.sh
+THREADS=10 scripts/run_per_recording.sh --ga.num_trials=20
+tail -f GA_data_rec1/console.txt
+
+# or one at a time
 cat meg_data/real_data_files.txt            # which recording is 1, 2, 3
 
 ./run main.jl --fitness.recording=1 --output.out_dir=GA_data_rec1
