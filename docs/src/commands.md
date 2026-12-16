@@ -191,6 +191,29 @@ julia -t auto scripts/make_meg_reference.jl data
 julia scripts/convert_meg_to_jld2.jl
 ```
 
+### One GA per individual
+
+Fit each MEG recording on its own: `--fitness.recording=k` compares with
+recording k only (row k of meg_data/real_data_*.txt, names in
+meg_data/real_data_files.txt), and `--output.out_dir` gives each run its own
+folder and log (`<out_dir>/ga_log.txt`).
+
+```bash
+cat meg_data/real_data_files.txt            # which recording is 1, 2, 3
+
+./run main.jl --fitness.recording=1 --output.out_dir=GA_data_rec1
+./run main.jl --fitness.recording=2 --output.out_dir=GA_data_rec2
+./run main.jl --fitness.recording=3 --output.out_dir=GA_data_rec3
+
+# carry on after a stop: the same two options
+./run restart.jl 41 --fitness.recording=1 --output.out_dir=GA_data_rec1
+
+python3 scripts/plot_fitness.py GA_data_rec1 --recording 1
+```
+
+Each run divides by its own recording's spread across regions, so its
+fitness is not on the same scale as the pooled run's.
+
 ## Network
 
 ```bash

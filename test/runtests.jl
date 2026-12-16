@@ -388,6 +388,10 @@ end
     sp = s.solver_parameters
     @test s.pop_size == cfg["ga"]["population_size"]
     @test s.meg_data_dir == joinpath("/x", "meg_data")
+    @test s.ga_data_dir == joinpath("/x", "GA_data")
+    other_run = load_config(joinpath(@__DIR__, "..", "config.toml"); use_local = false,
+                            args = ["--output.out_dir=GA_data_recording1"])
+    @test ga_settings_from_config(other_run; project_root = "/x").ga_data_dir == "/x/GA_data_recording1"
     fs = cfg["solver"]["sampling_rate"]
     @test length(sp.time_range) == cfg["solver"]["trial_duration_ms"] * fs / 1000
     @test first(sp.time_range) > cfg["solver"]["buffer_period"]
