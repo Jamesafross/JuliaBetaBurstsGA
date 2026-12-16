@@ -147,8 +147,9 @@ scale = "meg_std"
 weights = [1.0, 1.0, 1.0]
 recording = 0              # 0: all MEG recordings pooled; k: recording k only (row k of
                            # meg_data/real_data_*.txt, named in real_data_files.txt), to fit one person
-width_weight = 0.0         # 0: off. > 0 adds a width term per stat, |IQR(model) - IQR(MEG)| / IQR(MEG),
-                           # times this weight (and the stat's weight); shown as dur_w, pow_w, rate_w
+width_weight = 1.0         # > 0 adds a width term per stat, |IQR(model) - IQR(MEG)| / IQR(MEG), times
+                           # this weight (and the stat's weight); shown as dur_w, pow_w, rate_w. 0: off
+                           # (the old fitness). restart.jl keeps the value the run started with.
 
 [output]
 save_timeseries = false   # keep each phenotype's simulations as pop_current.jld2

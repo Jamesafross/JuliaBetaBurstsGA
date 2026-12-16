@@ -55,10 +55,11 @@ Fitness settings from the optional `[fitness]` section of config.toml:
 - `recording`: 0 (default) compares with every MEG recording pooled; k
   compares with recording k only (row k of meg_data/real_data_*.txt, named
   in real_data_files.txt), to fit one person at a time.
-- `width_weight`: 0 (default, off) or the weight of an extra width term per
+- `width_weight`: the weight of an extra width term per
   statistic, `|IQR(model) - IQR(MEG)| / IQR(MEG)` (`width_term`), times the
   statistic's weight. The width terms show up as their own fitness terms,
-  named `<stat>_width` (`fitness_term_names`).
+  named `<stat>_width` (`fitness_term_names`). 0 turns them off (the old
+  fitness). config.toml sets 1; without a `[fitness]` section it is 0.
 """
 function fitness_options_from_config(cfg::AbstractDict)
     section = get(cfg, "fitness", Dict{String,Any}())
