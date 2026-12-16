@@ -37,6 +37,7 @@ Examples (from the repository root):
     python scripts/plot_fitness.py                      # GA run, all generations
     python scripts/plot_fitness.py GA 40                # GA run up to generation 40
     python scripts/plot_fitness.py Pipeline_network_fit # network fit (Phenotype1 = CMA-ES mean)
+    python scripts/plot_fitness.py CMAES_rec1 --recording 1   # a fit to MEG recording 1 only
     python scripts/plot_fitness.py GA 40 --elite-means --noise-floor
     python scripts/plot_fitness.py GA CMAES --x evals --out fitness.pdf
     python scripts/plot_fitness.py GA --top 3 --rank mean --linear --from-gen 10
@@ -97,6 +98,16 @@ def generation_folders(run_dir, first_gen, last_gen):
         if gen >= first_gen and (last_gen is None or gen <= last_gen):
             found.append((gen, os.path.join(run_dir, name)))
     return sorted(found)
+
+
+def read_meg_values(path, recording):
+    """MEG values of one statistic: all recordings (recording 0) or only row
+    `recording` (one row per recording, as in meg_data/real_data_files.txt)."""
+    if recording == 0 or not os.path.isfile(path):
+        return read_values(path)
+    rows = np.loadtxt(path, ndmin=2)
+    values = rows[recording - 1]
+    return values[np.isfinite(values)]
 
 
 def read_values(path):
@@ -303,6 +314,8 @@ def main():
                         help="add the fitness expected from trial-to-trial noise alone (needs the MEG files)")
     parser.add_argument("--no-terms", action="store_true", help="leave out the per-statistic panels")
     parser.add_argument("--meg", default="meg_data", help="folder with real_data_*.txt (default meg_data)")
+    parser.add_argument("--recording", type=int, default=0,
+                        help="compare with one MEG recording only, as [fitness] recording (default 0: all)")
     parser.add_argument("--linear", action="store_true", help="linear y axis (default is log)")
     parser.add_argument("--out", help="output file (.png, .pdf, .svg); "
                                       "default <first run folder>/fitness_by_gen[_to_gen<G>].png")
@@ -311,7 +324,7 @@ def main():
     args = parser.parse_args()
     run_dirs, last_gen = split_inputs(args.inputs)
 
-    meg = {stat: read_values(os.path.join(args.meg, f"real_data_{suffix}.txt"))
+    meg = {stat: read_meg_values(os.path.join(args.meg, f"real_data_{suffix}.txt"), args.recording)
            for stat, (suffix, _) in STATS.items()}
 
     runs = []  # (label, colour, summary, {stat: weight})

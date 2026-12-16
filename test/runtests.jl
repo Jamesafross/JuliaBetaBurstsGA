@@ -755,16 +755,22 @@ end
         writedlm(joinpath(model2, "pop_current_$suffix.txt"), [2.0 3.0 5.0] .* f, ' ')
     end
     @test calculate_fitness(meg2, model2) ≈ 3 / std([1.0, 2.0, 4.0])
+    # one recording only: row 2 of the MEG files is 4, 5, 6
+    @test read_meg_stat(joinpath(meg, "real_data_num_bursts.txt"), 2) == [4.0, 5.0, 6.0]
+    @test read_meg_stat(joinpath(meg, "real_data_num_bursts.txt"), 0) == [1.0, 4.0, 2.0, 5.0, 3.0, 6.0]
+    @test_throws ArgumentError read_meg_stat(joinpath(meg, "real_data_num_bursts.txt"), 3)
+    @test fitness_terms(meg, model; scale = :none, recording = 1).power ≈ 2.5   # W1({1,2,3}, {2,...,7})
     writedlm(joinpath(model, "pop_current_num_bursts.txt"), [NaN NaN], ' ')
     @test_throws ArgumentError calculate_fitness(meg, model)
 end
 
 @testset "fitness options from config" begin
     o = fitness_options_from_config(Dict{String,Any}())
-    @test o == (stats = (:duration, :power, :num_bursts), scale = :meg_std, weights = (1.0, 1.0, 1.0))
+    @test o == (stats = (:duration, :power, :num_bursts), scale = :meg_std, weights = (1.0, 1.0, 1.0), recording = 0)
     o = fitness_options_from_config(Dict("fitness" => Dict("stats" => ["duration", "interval"],
-                                                            "scale" => "none", "weights" => [2, 1])))
-    @test o == (stats = (:duration, :interval), scale = :none, weights = (2.0, 1.0))
+                                                            "scale" => "none", "weights" => [2, 1],
+                                                            "recording" => 2)))
+    @test o == (stats = (:duration, :interval), scale = :none, weights = (2.0, 1.0), recording = 2)
     cfg = load_config(joinpath(@__DIR__, "..", "config.toml"); use_local = false)
     @test fitness_options_from_config(cfg).scale === :meg_std
 end

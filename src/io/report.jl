@@ -124,7 +124,11 @@ fmt_log_scaled() = isempty(LOG_SCALED) ? "none" :
     join(filter(in(LOG_SCALED), collect(GA_PARAM_ORDER)), ", ")
 
 """The fitness statistics and how they are scaled, for the run header."""
-fmt_fitness_options() = "$(join(fitness_options_stats(), ", ")) scaled by $(get(fitness_options, :scale, :meg_std))"
+function fmt_fitness_options()
+    recording = get(fitness_options, :recording, 0)
+    against = recording == 0 ? "all MEG recordings" : "MEG recording $recording only"
+    return "$(join(fitness_options_stats(), ", ")) scaled by $(get(fitness_options, :scale, :meg_std)), against $against"
+end
 
 """Short column label for a burst statistic, e.g. `:duration` -> "dur"."""
 short_stat(name::Symbol) =
