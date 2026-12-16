@@ -53,8 +53,9 @@ once so fitnesses can be computed from burst statistics held in memory
 (`fitness_of_trials`). Keyword arguments as in `fitness_options_from_config`.
 """
 function meg_reference(meg_data_dir::AbstractString; stats = (:duration, :power, :num_bursts),
-                       scale::Symbol = :meg_std, weights = ntuple(_ -> 1.0, length(stats)))
-    values = [read_burst_stat(joinpath(meg_data_dir, "real_data_$(getproperty(BURST_STAT_SUFFIXES, name)).txt"))
+                       scale::Symbol = :meg_std, weights = ntuple(_ -> 1.0, length(stats)),
+                       recording::Integer = 0)
+    values = [read_meg_stat(joinpath(meg_data_dir, "real_data_$(getproperty(BURST_STAT_SUFFIXES, name)).txt"), recording)
               for name in stats]
     divisors = [stat_scale(v, scale) for v in values]
     return (; stats = Tuple(stats), values, divisors, weights = collect(Float64, weights))

@@ -17,6 +17,24 @@ function read_burst_stat(path::AbstractString)
     return v
 end
 
+"""
+    read_meg_stat(path, recording) -> Vector{Float64}
+
+The MEG values of one burst statistic: every region of every recording
+(`recording = 0`), or only the regions of recording number `recording`
+(row `recording` of the file: one row per recording, in the order of
+meg_data/real_data_files.txt). NaN/Inf values are dropped.
+"""
+function read_meg_stat(path::AbstractString, recording::Integer)
+    recording == 0 && return read_burst_stat(path)
+    rows = readdlm(path)
+    1 <= recording <= size(rows, 1) || throw(ArgumentError(
+        "[fitness] recording = $recording, but $path has $(size(rows, 1)) recordings (rows)"))
+    values = filter(isfinite, Float64.(rows[recording, :]))
+    isempty(values) && throw(ArgumentError("no finite values for recording $recording in $path"))
+    return values
+end
+
 const FITNESS_SCALES = (:meg_std, :meg_mean, :none)
 
 """
@@ -32,13 +50,17 @@ Fitness settings from the optional `[fitness]` section of config.toml:
   across the MEG regions, `"meg_mean"` by its MEG mean, `"none"` keeps the
   raw distances (the old behaviour).
 - `weights`: one weight per statistic (default all 1).
+- `recording`: 0 (default) compares with every MEG recording pooled; k
+  compares with recording k only (row k of meg_data/real_data_*.txt, named
+  in real_data_files.txt), to fit one person at a time.
 """
 function fitness_options_from_config(cfg::AbstractDict)
     section = get(cfg, "fitness", Dict{String,Any}())
     stats = Tuple(Symbol.(get(section, "stats", ["duration", "power", "num_bursts"])))
     scale = Symbol(get(section, "scale", "meg_std"))
     weights = Tuple(Float64.(get(section, "weights", ones(length(stats)))))
-    return (; stats, scale, weights)
+    recording = Int(get(section, "recording", 0))
+    return (; stats, scale, weights, recording)
 end
 
 """
@@ -73,19 +95,20 @@ function check_meg_reference(meg_data_dir::AbstractString; stats = (:duration, :
 end
 
 """
-    fitness_terms(meg_data_dir, model_data_dir; stats, scale, weights) -> NamedTuple
+    fitness_terms(meg_data_dir, model_data_dir; stats, scale, weights, recording) -> NamedTuple
 
 The weighted, scaled Wasserstein-1 distance between the MEG and model
-distributions of each statistic in `stats`.
+distributions of each statistic in `stats` (MEG: all recordings, or only
+`recording`; see `read_meg_stat`).
 """
 function fitness_terms(meg_data_dir::AbstractString, model_data_dir::AbstractString;
                        stats = (:duration, :power, :num_bursts), scale::Symbol = :meg_std,
-                       weights = ntuple(_ -> 1.0, length(stats)))
+                       weights = ntuple(_ -> 1.0, length(stats)), recording::Integer = 0)
     length(weights) == length(stats) || throw(ArgumentError(
         "fitness weights ($(length(weights))) and stats ($(length(stats))) differ in length"))
     terms = map(stats, Tuple(weights)) do name, weight
         suffix = getproperty(BURST_STAT_SUFFIXES, name)
-        meg_values   = read_burst_stat(joinpath(meg_data_dir, "real_data_$(suffix).txt"))
+        meg_values   = read_meg_stat(joinpath(meg_data_dir, "real_data_$(suffix).txt"), recording)
         model_values = read_burst_stat(joinpath(model_data_dir, "pop_current_$(suffix).txt"))
         divisor = stat_scale(meg_values, scale)
         (isfinite(divisor) && divisor > 0) || throw(ArgumentError(

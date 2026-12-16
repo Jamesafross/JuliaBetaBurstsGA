@@ -145,6 +145,8 @@ variable = "VEf_b_1_48"
 stats = ["duration", "power", "num_bursts"]
 scale = "meg_std"
 weights = [1.0, 1.0, 1.0]
+recording = 0              # 0: all MEG recordings pooled; k: recording k only (row k of
+                           # meg_data/real_data_*.txt, named in real_data_files.txt), to fit one person
 
 [output]
 save_timeseries = false   # keep each phenotype's simulations as pop_current.jld2

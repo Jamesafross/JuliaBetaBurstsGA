@@ -232,6 +232,12 @@ julia -t auto scripts/network_sweep.jl
 julia -t auto scripts/network_sweep.jl --model.phenotype=GA_data/pipeline_start_phenotype.json --sweep.bursts=true --sweep.conduction_velocity=[10.0] --sweep.global_coupling=[0.0,1.0,2.0,4.0,8.0,12.0,16.0,20.0]
 julia -t auto scripts/meg_functional_connectivity.jl data
 
+# fit one MEG recording (person) at a time: [fitness] recording = k compares with row k of
+# meg_data/real_data_*.txt (names in real_data_files.txt); refine the pooled GA best with CMA-ES
+julia -t auto cmaes.jl --fitness.recording=1 --cmaes.start=GA_data/pipeline_start_phenotype.json --cmaes.sigma0=0.05 --cmaes.out_dir=CMAES_rec1
+python scripts/plot_fitness.py CMAES_rec1 --recording 1
+# (network_fit.jl reads [fitness] from config.toml: put recording = k in config.local.toml for a network fit)
+
 # fit the network to the MEG burst statistics (CMA-ES), starting from GA generation 70
 julia -t auto network_fit.jl --model.phenotype=GA_data/Gen70
 julia -t auto network_fit.jl --model.phenotype=GA_data/Gen70 --fit.out_dir=Network_fit_G2 --fit.start_global_coupling=2
