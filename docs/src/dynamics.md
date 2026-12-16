@@ -17,7 +17,7 @@ The analysis has its own environment, because it needs BifurcationKit,
 HomotopyContinuation and ForwardDiff on top of the GA's packages:
 
     julia --project=dynamics -e 'using Pkg; Pkg.instantiate()'   # first time only
-    julia --project=dynamics -t auto dynamics/analyse_drive_plane.jl GA_data/Gen50/Phenotype1/phenotype1.json
+    julia --project=dynamics -t auto dynamics/analyse_drive_plane.jl GA_data/generations/Gen50/Phenotype1/phenotype1.json
     julia --project=dynamics dynamics/test_dynamics.jl            # tests
 
 It accepts any `phenotype<i>.json` (from GA\_data, CMAES\_data or Sweep\_data).

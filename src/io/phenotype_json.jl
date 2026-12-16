@@ -1,4 +1,4 @@
-# Saving a phenotype as JSON (GA_data/Gen<g>/Phenotype<i>/phenotype<i>.json),
+# Saving a phenotype as JSON (GA_data/generations/Gen<g>/Phenotype<i>/phenotype<i>.json),
 # which is what restart.jl and the scripts read back.
 
 """

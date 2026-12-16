@@ -263,7 +263,7 @@ function run_fc_fit!(setup; io::IO = stdout)
     settings_id = fc_fit_settings_id(genes, settings)
 
     for gen in first_gen:settings.num_generations
-        gen_dir = joinpath(settings.out_dir, "Gen$(gen)")
+        gen_dir = generation_dir(settings.out_dir, gen)
         mkpath(gen_dir)
         println(io, "Generation $gen of $(settings.num_generations): $(fmt_cmaes_state(state))"); flush(io)
         start_time = time()

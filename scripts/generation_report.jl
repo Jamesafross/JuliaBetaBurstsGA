@@ -8,7 +8,7 @@ include(joinpath(@__DIR__, "..", "init.jl"))
 
 gen   = parse(Int, script_args()[1])
 n_top = parse(Int, get(script_args(), 2, string(ga_settings.n_top)))
-gen_dir = joinpath(ga_data_dir, "Gen$gen")
+gen_dir = generation_dir(ga_data_dir, gen)
 n = count(d -> startswith(d, "Phenotype"), readdir(gen_dir))
 population = make_population_from_data(gen_dir, n)
 fitnesses = [last(phenotype.fitness_history) for phenotype in population]

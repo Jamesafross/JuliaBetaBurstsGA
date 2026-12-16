@@ -39,7 +39,7 @@ To run things by short name from any folder, install the `ga` command once:
 Then, from anywhere:
 
     ga run main                        # new GA run (main.jl)
-    ga run main 70                     # carry on the GA from GA_data/Gen70 (restart.jl 71)
+    ga run main 70                     # carry on the GA from GA_data/generations/Gen70 (restart.jl 71)
     ga run main latest                 # carry on from the last finished generation
     ga run main --ga.mode=nsga2        # overrides work as before
     ga run network [GEN]               # network_fit.jl from the best phenotype of Gen<GEN>
@@ -54,11 +54,11 @@ Then, from anywhere:
     ga setup                           # install / update the packages
 
 For `network`, `network_single` and `cmaes`, GEN defaults to the last
-finished generation (the highest `GA_data/Gen<g>` with a `gen_info.json`).
+finished generation (the highest `GA_data/generations/Gen<g>` with a `gen_info.json`).
 Any other name is a script: `ga run restart 71`, `ga run gene_edges 40`.
 
 `ga` always runs inside this repository folder, so output still goes to
-`GA_data/` here and paths like `GA_data/Gen40` work as before; give your own
+`GA_data/` here and paths like `GA_data/generations/Gen40` work as before; give your own
 files as absolute paths. Julia scripts use this repository's own package
 environment (`Project.toml`, like a Python virtual environment), not your
 global one. The link points at this clone, so `git pull` updates `ga` too.
@@ -66,7 +66,7 @@ global one. The link points at this clone, so `git pull` updates `ga` too.
 ## Run
 
     ./run main.jl                                # GA from a random population
-    ./run restart.jl GEN                         # restart from GA_data/Gen<GEN-1>
+    ./run restart.jl GEN                         # restart from GA_data/generations/Gen<GEN-1>
     ./run pipeline.jl                            # GA, then the network fit once [pipeline] says (see docs: running.md)
     ./run cmaes.jl                               # CMA-ES instead of the GA (rerun to resume)
     ./run scripts/make_meg_reference.jl          # recompute meg_data/real_data_*.txt
@@ -249,11 +249,11 @@ To use a newer HMMMAR after it changes: `julia --project=. -e 'using Pkg; Pkg.up
   `ga_log.txt`): its fitness split into terms, its mean over earlier
   evaluations if it is a survivor, the best so far, time taken and an ETA.
 - When a generation ends, a report is printed and saved as
-  `GA_data/Gen<g>/summary.txt`: the fitness spread, the top `n_top`
+  `GA_data/generations/Gen<g>/summary.txt`: the fitness spread, the top `n_top`
   phenotypes by mean fitness with their fitness terms, their median burst
   statistics next to the MEG medians, and the best phenotype's parameters.
   `scripts/generation_report.jl GEN [N]` prints it again for any generation.
-- `GA_data/Gen<g>/violins.png`: violin plots of burst duration, amplitude,
+- `GA_data/generations/Gen<g>/violins.png`: violin plots of burst duration, amplitude,
   rate and time between bursts for the top `n_top` phenotypes (their
   simulated trials) next to the MEG regions, with the MEG median dashed.
   Turn off with `[output] plots = false`.
@@ -278,7 +278,7 @@ To use a newer HMMMAR after it changes: `julia --project=. -e 'using Pkg; Pkg.up
   fitness, failures, stagnation, mutation, minutes, gene spread of the
   population and of its top 10) for plotting.
 
-Each generation writes `GA_data/Gen<g>/Phenotype<i>/` with
+Each generation writes `GA_data/generations/Gen<g>/Phenotype<i>/` with
 `pop_current_burst_{duration,power,num_bursts,interval}.txt` (one value per
 simulated trial) and `phenotype<i>.json`.
 
@@ -298,7 +298,7 @@ GA are fine here: the noise averages out over many phenotypes.
     ./run sweep.jl --sweep.n_samples=500 --sweep.num_trials=5
     # local sweep: ±10% of each range around a GA phenotype
     ./run sweep.jl --sweep.out_dir=Sweep_local \
-        --sweep.center=GA_data/Gen50/Phenotype3/phenotype3.json --sweep.width=0.2
+        --sweep.center=GA_data/generations/Gen50/Phenotype3/phenotype3.json --sweep.width=0.2
 
 Output goes to `Sweep_data/` in the same layout as a GA generation
 (`Phenotype<i>/phenotype<i>.json` with a `status`, and the
@@ -356,13 +356,13 @@ velocity (m/s). See `src/network/network_model.jl`.
 
     julia scripts/download_connectome.jl                       # once: data/connectome/
     ./run scripts/meg_functional_connectivity.jl data          # once: MEG FC from your .mat files
-    ./run network.jl --model.phenotype=GA_data/Gen40           # one network run
+    ./run network.jl --model.phenotype=GA_data/generations/Gen40           # one network run
     ./run scripts/network_sweep.jl                             # coupling × velocity sweep
 
 Settings are in `network.toml` (checked like config.toml; override any key
 with `--section.key=value`). The HMM settings come from `[hmm]` in
 config.toml. `model.phenotype` takes a `phenotype<i>.json` file or a
-`GA_data/Gen<g>` folder (its best phenotype by mean fitness).
+`GA_data/generations/Gen<g>` folder (its best phenotype by mean fitness).
 
 - The MEG script prints how well the structure matches the MEG AEC for both
   region orders (`"nottingham"`: all left then all right; `"aal"`: left and

@@ -9,7 +9,7 @@ Any setting in `config.toml` can be changed for one run by adding
 `network.toml`). The run saves the config it used next to its output.
 
 After `./install.sh`, the `ga` command runs any of these by short name from
-any folder: `ga run main`, `ga run main 70` (carry on from `GA_data/Gen70`),
+any folder: `ga run main`, `ga run main 70` (carry on from `GA_data/generations/Gen70`),
 `ga run main latest`, `ga run network [GEN]` (network fit from the best
 phenotype of a generation, default the last finished one), `ga run cmaes [GEN]`,
 `ga run main --ga.mode=nsga2`, `ga run plot_violins 40`, `ga test`,
@@ -31,7 +31,7 @@ julia -t auto main.jl --early_stop.enabled=false
 julia -t auto main.jl --racing.enabled=true
 julia -t auto main.jl --racing.enabled=true --racing.max_trials=80 --racing.confidence=0.99
 
-# restart from the phenotypes saved in GA_data/Gen24 (runs generation 25 on)
+# restart from the phenotypes saved in GA_data/generations/Gen24 (runs generation 25 on)
 julia -t auto restart.jl 25
 
 # restart with stronger mutation and more diversity to escape a plateau (see running.md)
@@ -63,7 +63,7 @@ export GA_EMAIL_USER="you@gmail.com" GA_EMAIL_PASSWORD="app password" GA_EMAIL_T
 ```bash
 # CMA-ES on global coupling and conduction velocity: 1 - Pearson r of the model
 # beta AEC with the connectome (settings in [fc_fit] of network.toml)
-julia -t auto fc_fit.jl --model.phenotype=GA_data/Gen70
+julia -t auto fc_fit.jl --model.phenotype=GA_data/generations/Gen70
 ga run fc_fit
 
 # rank correlation, or alignment with the structural eigenmodes (first 10 Laplacian modes)
@@ -90,11 +90,11 @@ julia -t auto pipeline.jl --pipeline.target_fitness=0.8 --pipeline.max_generatio
 # switch on a plateau of 10 generations without a 2% improvement (no target)
 julia -t auto pipeline.jl --pipeline.plateau_generations=10 --pipeline.plateau_tolerance=0.02
 
-# take over an existing GA run: re-score GA_data/Gen70 as generation 71 and carry on, switching as above
+# take over an existing GA run: re-score GA_data/generations/Gen70 as generation 71 and carry on, switching as above
 julia -t auto pipeline.jl 71
 
 # switch now, by hand: stop the GA (Ctrl-C), then start the network fit from the best elite
-# of the latest finished generation (or of GA_data/Gen70)
+# of the latest finished generation (or of GA_data/generations/Gen70)
 julia -t auto pipeline.jl network
 julia -t auto pipeline.jl network 70
 
@@ -115,7 +115,7 @@ julia -t auto cmaes.jl --cmaes.population_size=30
 julia -t auto cmaes.jl --cmaes.start= --cmaes.sigma0=0.3 --cmaes.out_dir=CMAES_centre
 
 # start from a chosen phenotype instead
-julia -t auto cmaes.jl --cmaes.start=GA_data/Gen40/Phenotype3/phenotype3.json --cmaes.sigma0=0.1
+julia -t auto cmaes.jl --cmaes.start=GA_data/generations/Gen40/Phenotype3/phenotype3.json --cmaes.sigma0=0.1
 
 # a second, separate run (fresh start, another folder and seed)
 julia -t auto cmaes.jl --cmaes.out_dir=CMAES_run2 --cmaes.seed=2
@@ -136,8 +136,8 @@ python scripts/compare_optimisers.py --ga GA_data --cmaes CMAES_run2 --out compa
 
 # score each run's final pick again on the same fresh 80 trials
 julia -t auto scripts/rescore_phenotypes.jl \
-    GA_data/Gen40/Phenotype3/phenotype3.json \
-    CMAES_from_ga/Gen100/Phenotype1/phenotype1.json --ga.num_trials=80
+    GA_data/generations/Gen40/Phenotype3/phenotype3.json \
+    CMAES_from_ga/generations/Gen100/Phenotype1/phenotype1.json --ga.num_trials=80
 ```
 
 ## Looking at a run
@@ -175,7 +175,7 @@ julia -t auto sweep.jl --sweep.n_samples=500 --sweep.num_trials=5
 
 # a box around one phenotype, in its own folder
 julia -t auto sweep.jl --sweep.out_dir=Sweep_local \
-    --sweep.center=GA_data/Gen50/Phenotype3/phenotype3.json --sweep.width=0.2
+    --sweep.center=GA_data/generations/Gen50/Phenotype3/phenotype3.json --sweep.width=0.2
 
 # then the analysis
 python scripts/param_associations.py Sweep_data
@@ -199,11 +199,14 @@ meg_data/real_data_files.txt), and `--output.out_dir` gives each run its own
 folder and log (`<out_dir>/ga_log.txt`).
 
 ```bash
-# all recordings at once in the background, threads split between them;
-# run it again after a stop to carry each one on from its latest generation
-scripts/run_per_recording.sh
-THREADS=10 scripts/run_per_recording.sh --ga.num_trials=20
+# all recordings at once, from one Julia process (threads split between the runs);
+# run it again after a stop and each run carries on from its latest generation
+julia per_recording.jl
+julia per_recording.jl 10 --ga.num_trials=20     # 10 threads per run, options for every run
 tail -f GA_data_rec1/console.txt
+# stop all: Ctrl-C, or kill the PID it prints (also in per_recording_pid.txt)
+# keep it going after logging out: tmux/screen, or
+nohup julia per_recording.jl > per_recording.txt 2>&1 &
 
 # or one at a time
 cat meg_data/real_data_files.txt            # which recording is 1, 2, 3
@@ -220,6 +223,22 @@ python3 scripts/plot_fitness.py GA_data_rec1 --recording 1
 
 Each run divides by its own recording's spread across regions, so its
 fitness is not on the same scale as the pooled run's.
+
+## Where a run's files go
+
+Each run folder (GA_data, GA_data_rec1, CMAES_from_ga, Network_fit, ...) keeps
+its generations in a `generations/` subfolder, so the run's own files
+(progress.csv, ga_log.txt, configs, plots) are easy to see:
+
+```text
+GA_data/
+  progress.csv  fitness.png  config_latest.toml  ...
+  generations/Gen1/  generations/Gen2/  ...
+```
+
+Runs saved before this have `GA_data/Gen1` etc. directly: they are still read
+(restart, plots, `--model.phenotype=GA_data/Gen70`), new generations go in
+`generations/`. To tidy an old run: `mkdir GA_data/generations && mv GA_data/Gen* GA_data/generations/`.
 
 ## Network
 
@@ -244,8 +263,8 @@ python scripts/plot_fitness.py CMAES_rec1 --recording 1
 python scripts/plot_fitness.py GA_data_width
 
 # fit the network to the MEG burst statistics (CMA-ES), starting from GA generation 70
-julia -t auto network_fit.jl --model.phenotype=GA_data/Gen70
-julia -t auto network_fit.jl --model.phenotype=GA_data/Gen70 --fit.out_dir=Network_fit_G2 --fit.start_global_coupling=2
+julia -t auto network_fit.jl --model.phenotype=GA_data/generations/Gen70
+julia -t auto network_fit.jl --model.phenotype=GA_data/generations/Gen70 --fit.out_dir=Network_fit_G2 --fit.start_global_coupling=2
 julia -t auto network_fit.jl --fit.local_parameters=[] --fit.spread_parameters=[]   # only G and v
 python scripts/plot_violins.py 5 --ga-data Network_fit                              # violins of generation 5
 python scripts/plot_fitness.py Pipeline_network_fit                               # fitness per generation of a network fit

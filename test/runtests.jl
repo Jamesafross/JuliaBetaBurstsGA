@@ -403,6 +403,24 @@ end
     @test_throws ConfigError check_config(bad)
 end
 
+@testset "generation folders" begin
+    mktempdir() do run
+        @test generation_dir(run, 3) == joinpath(run, "generations", "Gen3")    # new runs
+        mkpath(joinpath(run, "Gen1")); write(joinpath(run, "Gen1", "gen_info.json"), "{}")   # an old run
+        mkpath(joinpath(run, "Gen2"))                                                        # unfinished
+        @test generation_dir(run, 1) == joinpath(run, "Gen1")
+        mkpath(joinpath(run, "generations", "Gen4")); write(joinpath(run, "generations", "Gen4", "gen_info.json"), "{}")
+        @test finished_generations(run) == [1, 4]
+        @test isempty(finished_generations(joinpath(run, "missing")))
+        @test find_generation_path(joinpath(run, "Gen4")) == joinpath(run, "generations", "Gen4")
+        mkpath(joinpath(run, "generations", "Gen4", "Phenotype2"))
+        @test find_generation_path(joinpath(run, "Gen4", "Phenotype2")) ==
+              joinpath(run, "generations", "Gen4", "Phenotype2")
+        @test find_generation_path(joinpath(run, "Gen1")) == joinpath(run, "Gen1")
+        @test find_generation_path(joinpath(run, "nothing")) == joinpath(run, "nothing")
+    end
+end
+
 @testset "config checking" begin
     path = joinpath(@__DIR__, "..", "config.toml")
     raw = TOML.parsefile(path)
@@ -1170,7 +1188,7 @@ end
     @test count(l -> occursin("[INFO] [Gen 1] ", l), readlines(LOGFILE[])) == 4
     @test occursin("Generation 1 finished", printed)
     @test occursin("MEG", printed)
-    summary = read(joinpath(root, "GA_data", "Gen1", "summary.txt"), String)
+    summary = read(joinpath(root, "GA_data", "generations", "Gen1", "summary.txt"), String)
     @test occursin("Top 3 by mean fitness", summary)
     csv = readlines(joinpath(root, "GA_data", "progress.csv"))
     @test length(csv) == 2 && startswith(csv[1], "generation,best_mean_fitness")
@@ -1179,10 +1197,10 @@ end
     @test all(f -> 0 < f <= PENALTY_FITNESS, fit)
     @test count(<(PENALTY_FITNESS), fit) >= 2
     @test length(nxt) == 4 && nxt[1].elite
-    @test all(i -> isfile(joinpath(root, "GA_data", "Gen1", "Phenotype$i", "phenotype$i.json")), 1:4)
-    @test isfile(joinpath(root, "GA_data", "Gen1", "gen_info.json"))
+    @test all(i -> isfile(joinpath(root, "GA_data", "generations", "Gen1", "Phenotype$i", "phenotype$i.json")), 1:4)
+    @test isfile(joinpath(root, "GA_data", "generations", "Gen1", "gen_info.json"))
     @test isfile(joinpath(root, "gen_info.json"))
-    @test filesize(joinpath(root, "GA_data", "Gen1", "violins.png")) > 10_000
+    @test filesize(joinpath(root, "GA_data", "generations", "Gen1", "violins.png")) > 10_000
     @test all(ph -> length(only(ph.objective_history)) == 3, pop)
     @test [sum(only(ph.objective_history)) for ph in pop if ph.fitness_history[1] < PENALTY_FITNESS] ≈
           [ph.fitness_history[1] for ph in pop if ph.fitness_history[1] < PENALTY_FITNESS]
@@ -1194,7 +1212,7 @@ end
     nxt = run_ga!([random_phenotype() for _ in 1:4], 1:1, s_nsga2; io = out)
     printed = String(take!(out))
     @test occursin("selection by Pareto front", printed) && occursin("Pareto front 1:", printed)
-    @test isfile(joinpath(root, "GA_nsga2", "Gen1", "pareto_front.csv"))
+    @test isfile(joinpath(root, "GA_nsga2", "generations", "Gen1", "pareto_front.csv"))
     csv = readlines(joinpath(root, "GA_nsga2", "progress.csv"))
     @test length(csv) == 2 && endswith(csv[1], "pareto_front_size,picked_phenotype,picked_mean_fitness")
     @test length(nxt) == 4 && nxt[1].elite
@@ -1205,7 +1223,7 @@ end
     evaluated = run_ga!([random_phenotype() for _ in 1:4], 1:3, s_stop; io = IOBuffer(),
                         stop_after = (gen, population) -> (push!(stopped_at, gen); true))
     @test stopped_at == [1] && all(ph -> length(ph.fitness_history) == 1, evaluated)
-    @test isdir(joinpath(root, "GA_stop", "Gen1")) && !isdir(joinpath(root, "GA_stop", "Gen2"))
+    @test isdir(joinpath(root, "GA_stop", "generations", "Gen1")) && !isdir(joinpath(root, "GA_stop", "generations", "Gen2"))
 
     # parameter sweep: same pipeline, no selection, resumable
     sw = (n_samples = 3, design = "lhs", seed = 1, common_noise = true, concurrent = 2,
@@ -1242,7 +1260,7 @@ end
     @test occursin("Distribution mean (Phenotype1): fitness", printed)
     @test occursin("CMA-ES after generation 1: sigma", printed)
     @test state1.updates == 1 && state1.mean != fill(0.5, 25)
-    gen1 = joinpath(root, "CMAES", "Gen1")
+    gen1 = joinpath(root, "CMAES", "generations", "Gen1")
     @test all(i -> isfile(joinpath(gen1, "Phenotype$i", "phenotype$i.json")), 1:5)
     @test isfile(joinpath(gen1, "summary.txt")) && isfile(joinpath(gen1, "cmaes_state.json"))
     # Phenotype1 is the starting mean

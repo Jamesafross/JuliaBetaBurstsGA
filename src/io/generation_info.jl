@@ -1,5 +1,5 @@
 # Per-generation JSON summaries of the best phenotypes:
-#   GA_data/Gen<g>/gen_info.json  - this generation's top phenotypes
+#   GA_data/generations/Gen<g>/gen_info.json  - this generation's top phenotypes
 #   <project>/gen_info.json       - one entry appended per generation
 
 """

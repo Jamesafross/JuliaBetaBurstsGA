@@ -1,0 +1,62 @@
+# Where each generation of a run is saved. A run folder (GA_data, a
+# GA_data_rec<k>, CMAES_from_ga, Network_fit, ...) keeps its generations in a
+# subfolder,
+#
+#   GA_data/generations/Gen1, Gen2, ...
+#
+# so the run's own files (progress.csv, ga_log.txt, configs, plots) are easy
+# to see. Runs saved before this keep their generations directly in the run
+# folder (GA_data/Gen1, ...): every function here reads both layouts.
+
+"""Name of the subfolder of a run folder that holds its `Gen<g>` folders."""
+const GENERATIONS_FOLDER = "generations"
+
+"""
+    generation_dir(run_dir, gen) -> String
+
+The folder of generation `gen` of a run: `run_dir/generations/Gen<gen>`, or
+the old `run_dir/Gen<gen>` if only that one exists.
+"""
+function generation_dir(run_dir::AbstractString, gen::Integer)
+    new_layout = joinpath(run_dir, GENERATIONS_FOLDER, "Gen$(gen)")
+    old_layout = joinpath(run_dir, "Gen$(gen)")
+    return isdir(old_layout) && !isdir(new_layout) ? old_layout : new_layout
+end
+
+"""
+    finished_generations(run_dir) -> Vector{Int}
+
+The generations of a run that finished (their `Gen<g>` folder has a
+`gen_info.json`), in order, from both folder layouts. Empty if there are none.
+"""
+function finished_generations(run_dir::AbstractString)
+    generations = Int[]
+    for folder in (run_dir, joinpath(run_dir, GENERATIONS_FOLDER))
+        isdir(folder) || continue
+        for name in readdir(folder)
+            m = match(r"^Gen(\d+)$", name)
+            m !== nothing && isfile(joinpath(folder, name, "gen_info.json")) &&
+                push!(generations, parse(Int, m.captures[1]))
+        end
+    end
+    return sort!(unique!(generations))
+end
+
+"""
+    find_generation_path(path) -> String
+
+`path` itself if it exists. Otherwise, for a path written the old way such
+as `GA_data/Gen70`, the same generation in the new layout
+(`GA_data/generations/Gen70`) if that exists. Lets every path option take
+either form.
+"""
+function find_generation_path(path::AbstractString)
+    ispath(path) && return path
+    parts = splitpath(path)
+    for (k, part) in enumerate(parts)
+        occursin(r"^Gen\d+$", part) || continue
+        moved = joinpath(parts[1:k-1]..., GENERATIONS_FOLDER, parts[k:end]...)
+        ispath(moved) && return moved
+    end
+    return path
+end

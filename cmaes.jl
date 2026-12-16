@@ -8,7 +8,7 @@
 # (CMAES_data/cmaes_state.json). To go back to an earlier generation, give
 # it: cmaes.jl GEN reruns from the state saved after generation GEN - 1.
 #
-# e.g. cmaes.jl --cmaes.population_size=24 --cmaes.start=GA_data/Gen50/Phenotype3/phenotype3.json
+# e.g. cmaes.jl --cmaes.population_size=24 --cmaes.start=GA_data/generations/Gen50/Phenotype3/phenotype3.json
 
 const LOG_NAME = "cmaes_log.txt"
 include("init.jl")

@@ -4,11 +4,11 @@
   `ga_log.txt`): its fitness split into terms, its mean over earlier
   evaluations if it is a survivor, the best so far, time taken and an ETA.
 - When a generation ends, a report is printed and saved as
-  `GA_data/Gen<g>/summary.txt`: the fitness spread, the top `n_top`
+  `GA_data/generations/Gen<g>/summary.txt`: the fitness spread, the top `n_top`
   phenotypes by mean fitness with their fitness terms, their median burst
   statistics next to the MEG medians, and the best phenotype's parameters.
   `scripts/generation_report.jl GEN [N]` prints it again for any generation.
-- `GA_data/Gen<g>/violins.png`: violin plots of burst duration, amplitude,
+- `GA_data/generations/Gen<g>/violins.png`: violin plots of burst duration, amplitude,
   rate and time between bursts for the top `n_top` phenotypes (their
   simulated trials) next to the MEG regions, with the MEG median dashed.
   Turn off with `[output] plots = false`.
@@ -34,7 +34,7 @@
   population and of its top 10) for plotting. With `[ga] mode = "nsga2"` it
   also gets `pareto_front_size`, `picked_phenotype` and
   `picked_mean_fitness`.
-- With `[ga] mode = "nsga2"`, `GA_data/Gen<g>/pareto_front.csv` lists every
+- With `[ga] mode = "nsga2"`, `GA_data/generations/Gen<g>/pareto_front.csv` lists every
   phenotype with its Pareto front, crowding distance, mean fitness terms and
   whether it is the picked fit; the summary lists the first front.
   `python scripts/plot_pareto_front.py [RUN] [GEN]` plots it (see
@@ -68,6 +68,6 @@ that use STARTTLS. A failed email is
 logged in `ga_log.txt` and never stops the GA. Put the `export` lines in
 `~/.bashrc` on the machine running the GA so a run started later finds them.
 
-Each generation writes `GA_data/Gen<g>/Phenotype<i>/` with
+Each generation writes `GA_data/generations/Gen<g>/Phenotype<i>/` with
 `pop_current_burst_{duration,power,num_bursts,interval}.txt` (one value per
 simulated trial) and `phenotype<i>.json`.

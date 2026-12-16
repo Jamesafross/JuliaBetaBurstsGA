@@ -14,7 +14,7 @@ GA are fine here: the noise averages out over many phenotypes.
     julia -t auto sweep.jl --sweep.n_samples=500 --sweep.num_trials=5
     # local sweep: ±10% of each range around a GA phenotype
     julia -t auto sweep.jl --sweep.out_dir=Sweep_local \
-        --sweep.center=GA_data/Gen50/Phenotype3/phenotype3.json --sweep.width=0.2
+        --sweep.center=GA_data/generations/Gen50/Phenotype3/phenotype3.json --sweep.width=0.2
 
 Output goes to `Sweep_data/` in the same layout as a GA generation
 (`Phenotype<i>/phenotype<i>.json` with a `status`, and the

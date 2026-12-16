@@ -192,26 +192,26 @@ end
              network_settings = NetworkSettings(duration_ms = 20_000.0, buffer_ms = 500.0, sampling_rate = 500.0))
     log = IOBuffer()
     state1 = run_network_fit!(setup; io = log)
-    @test isfile(joinpath(out_dir, "Gen1", "Phenotype1", "pop_current_burst_duration.txt"))
-    @test length(vec(readdlm(joinpath(out_dir, "Gen1", "Phenotype2", "pop_current_burst_duration.txt")))) == 3
-    @test isfile(joinpath(out_dir, "Gen1", "Phenotype4", "network4.json"))
-    saved = JSON3.read(read(joinpath(out_dir, "Gen1", "Phenotype1", "phenotype1.json"), String))
+    @test isfile(joinpath(out_dir, "generations", "Gen1", "Phenotype1", "pop_current_burst_duration.txt"))
+    @test length(vec(readdlm(joinpath(out_dir, "generations", "Gen1", "Phenotype2", "pop_current_burst_duration.txt")))) == 3
+    @test isfile(joinpath(out_dir, "generations", "Gen1", "Phenotype4", "network4.json"))
+    saved = JSON3.read(read(joinpath(out_dir, "generations", "Gen1", "Phenotype1", "phenotype1.json"), String))
     @test length(saved.fitness_history) == 1
     @test isfile(joinpath(out_dir, "progress.csv")) && isfile(joinpath(out_dir, "fit_state.json"))
-    @test filesize(joinpath(out_dir, "Gen1", "violins.png")) > 10_000
+    @test filesize(joinpath(out_dir, "generations", "Gen1", "violins.png")) > 10_000
     # every candidate's beta AEC is saved, with its correlation with the MEG AEC
-    aec = readdlm(joinpath(out_dir, "Gen1", "Phenotype2", "beta_aec.csv"), ',')
+    aec = readdlm(joinpath(out_dir, "generations", "Gen1", "Phenotype2", "beta_aec.csv"), ',')
     @test size(aec) == (3, 3) && aec ≈ aec' && all(iszero, diag(aec))
-    fc = JLD2.load(joinpath(out_dir, "Gen1", "Phenotype2", "functional_connectivity.jld2"))
+    fc = JLD2.load(joinpath(out_dir, "generations", "Gen1", "Phenotype2", "functional_connectivity.jld2"))
     @test fc["aec"] ≈ aec && fc["aec_vs_meg"] ≈ connectivity_similarity(aec, setup.fc.meg_aec)
-    network = JSON3.read(read(joinpath(out_dir, "Gen1", "Phenotype2", "network2.json"), String))
+    network = JSON3.read(read(joinpath(out_dir, "generations", "Gen1", "Phenotype2", "network2.json"), String))
     @test network.aec_vs_meg ≈ fc["aec_vs_meg"]
     @test readdlm(joinpath(out_dir, "meg_beta_aec.csv"), ',') ≈ setup.fc.meg_aec
     @test readlines(joinpath(out_dir, "region_labels.txt")) == three_regions.labels
     @test occursin("aec_vs_meg_best", first(readlines(joinpath(out_dir, "progress.csv"))))
     # running again carries on at generation 2
     state2 = run_network_fit!(merge(setup, (settings = merge(tiny, (num_generations = 2,)),)); io = log)
-    @test isdir(joinpath(out_dir, "Gen2")) && length(readlines(joinpath(out_dir, "progress.csv"))) == 3
+    @test isdir(joinpath(out_dir, "generations", "Gen2")) && length(readlines(joinpath(out_dir, "progress.csv"))) == 3
 end
 
 @testset "structure-function similarity" begin
@@ -271,9 +271,9 @@ end
              network_settings = NetworkSettings(duration_ms = 20_000.0, buffer_ms = 500.0, sampling_rate = 500.0))
     log = IOBuffer()
     run_fc_fit!(setup; io = log)
-    aec = readdlm(joinpath(out_dir, "Gen1", "Phenotype2", "beta_aec.csv"), ',')
+    aec = readdlm(joinpath(out_dir, "generations", "Gen1", "Phenotype2", "beta_aec.csv"), ',')
     @test size(aec) == (3, 3) && aec ≈ aec' && all(iszero, diag(aec))
-    network = JSON3.read(read(joinpath(out_dir, "Gen1", "Phenotype2", "network2.json"), String))
+    network = JSON3.read(read(joinpath(out_dir, "generations", "Gen1", "Phenotype2", "network2.json"), String))
     @test network.fitness ≈ 1 - rank_similarity(aec, uneven.weights)
     @test network.similarity.meg_pearson ≈ connectivity_similarity(aec, meg_aec)
     @test haskey(network.similarity, :structure_eigenmodes)
@@ -282,7 +282,7 @@ end
     @test occursin("best_structure_pearson", first(readlines(joinpath(out_dir, "progress.csv"))))
     # running again carries on at generation 2; another objective is refused
     run_fc_fit!(merge(setup, (settings = merge(tiny, (num_generations = 2,)),)); io = log)
-    @test isdir(joinpath(out_dir, "Gen2")) && length(readlines(joinpath(out_dir, "progress.csv"))) == 3
+    @test isdir(joinpath(out_dir, "generations", "Gen2")) && length(readlines(joinpath(out_dir, "progress.csv"))) == 3
     @test_throws ArgumentError run_fc_fit!(merge(setup, (settings = merge(tiny, (num_generations = 3,
                                                                                  measure = "pearson")),)); io = log)
 end

@@ -24,7 +24,7 @@ script started on one thread prints a warning.
 ## The main commands
 
     julia -t auto main.jl                        # GA from a random population
-    julia -t auto restart.jl GEN                 # restart from GA_data/Gen<GEN-1>
+    julia -t auto restart.jl GEN                 # restart from GA_data/generations/Gen<GEN-1>
     julia -t auto cmaes.jl                       # CMA-ES instead of the GA (resumable)
     julia -t auto scripts/make_meg_reference.jl  # recompute meg_data/real_data_*.txt
     julia -t auto test/runtests.jl               # tests
