@@ -135,18 +135,20 @@ short_stat(name::Symbol) =
     get((duration = "dur", power = "pow", num_bursts = "rate", interval = "int"), name, string(name))
 
 """
-    burst_summary(dir, prefix) -> NamedTuple
+    burst_summary(dir, prefix; recording = 0) -> NamedTuple
 
 Median of each burst statistic in `dir/<prefix>_<suffix>.txt` over its finite
 values (trials for the model, regions for the MEG data), plus the fraction
-that were finite.
+that were finite. `recording = k` uses only row k (MEG recording k).
 """
-function burst_summary(dir::AbstractString, prefix::AbstractString)
+function burst_summary(dir::AbstractString, prefix::AbstractString; recording::Integer = 0)
     # (median, fraction finite) for each statistic
     summaries = map(values(BURST_STAT_SUFFIXES)) do suffix
         path = joinpath(dir, "$(prefix)_$(suffix).txt")
         isfile(path) || return (NaN, NaN)
-        all_values = vec(Float64.(readdlm(path)))
+        table = Float64.(readdlm(path))
+        # MEG files have one row per recording: keep only the fitted one
+        all_values = recording == 0 ? vec(table) : table[recording, :]
         finite_values = filter(isfinite, all_values)
         median_value = isempty(finite_values) ? NaN : median(finite_values)
         (median_value, length(finite_values) / max(length(all_values), 1))
@@ -209,7 +211,8 @@ function generation_report(gen::Integer, gen_dir::AbstractString, population::Ve
                                   rpad(fmt(summary.power), 9), rpad(fmt(summary.num_bursts), 11),
                                   rpad(fmt(summary.interval), 10),
                                   isnan(summary.finite) ? "-" : "$(round(Int, 100 * summary.finite))%")
-    row("MEG", burst_summary(meg_data_dir, "real_data"))
+    recording = get(fitness_options, :recording, 0)
+    row(recording == 0 ? "MEG" : "MEG r$recording", burst_summary(meg_data_dir, "real_data"; recording))
     for i in top
         row("#$i", burst_summary(joinpath(gen_dir, "Phenotype$i"), "pop_current"))
     end

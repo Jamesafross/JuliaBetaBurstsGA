@@ -18,16 +18,33 @@ function stat_values(dir::AbstractString, prefix::AbstractString, name::Symbol)
 end
 
 """
-    plot_generation_violins(path, gen_dir, top, meg_data_dir; gen, fitness) -> path
+    meg_stat_values(meg_data_dir, name, recording) -> Vector{Float64}
+
+Finite MEG values of one burst statistic: every recording (`recording = 0`)
+or only recording `recording`, as the fitness uses them ([fitness] recording).
+Empty if the file is missing.
+"""
+function meg_stat_values(meg_data_dir::AbstractString, name::Symbol, recording::Integer)
+    path = joinpath(meg_data_dir, "real_data_$(getproperty(BURST_STAT_SUFFIXES, name)).txt")
+    isfile(path) || return Float64[]
+    return read_meg_stat(path, recording)
+end
+
+"""
+    plot_generation_violins(path, gen_dir, top, meg_data_dir; gen, fitness, recording) -> path
 
 One panel per burst statistic, each with a violin for the MEG data (regions)
 and one per phenotype in `top` (its simulated trials), in rank order. The
-MEG median is drawn as a dashed line across each panel.
+MEG median is drawn as a dashed line across each panel. The MEG violin shows
+the recording the run is fitted to (`recording`, default [fitness] recording;
+0 = all recordings).
 """
 function plot_generation_violins(path::AbstractString, gen_dir::AbstractString,
                                  top::AbstractVector{<:Integer}, meg_data_dir::AbstractString;
-                                 gen = "", fitness = nothing)
-    labels = vcat("MEG", ["#$i" for i in top])
+                                 gen = "", fitness = nothing,
+                                 recording::Integer = get(fitness_options, :recording, 0))
+    meg_label = recording == 0 ? "MEG" : "MEG rec $recording"
+    labels = vcat(meg_label, ["#$i" for i in top])
     if fitness !== nothing
         labels[2:end] .= ["#$i\n$(fmt(f))" for (i, f) in zip(top, fitness)]
     end
@@ -37,7 +54,7 @@ function plot_generation_violins(path::AbstractString, gen_dir::AbstractString,
     for (n, (name, title)) in enumerate(pairs(VIOLIN_STATS))
         ax = Axis(fig[(n - 1) ÷ 2 + 1, (n - 1) % 2 + 1]; title,
                   xticks = (1:length(labels), labels), xgridvisible = false)
-        groups = vcat([stat_values(meg_data_dir, "real_data", name)],
+        groups = vcat([meg_stat_values(meg_data_dir, name, recording)],
                       [stat_values(joinpath(gen_dir, "Phenotype$i"), "pop_current", name) for i in top])
         for (position, values) in enumerate(groups)
             isempty(values) && continue
@@ -58,7 +75,7 @@ function plot_generation_violins(path::AbstractString, gen_dir::AbstractString,
         end
         xlims!(ax, 0.4, length(labels) + 0.6)
     end
-    Label(fig[0, :], "Generation $gen: best phenotypes (simulated trials) vs MEG (regions)";
+    Label(fig[0, :], "Generation $gen: best phenotypes (simulated trials) vs $meg_label (regions)";
           fontsize = 18, font = :bold)
     save(path, fig)
     return path

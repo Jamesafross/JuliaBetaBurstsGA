@@ -729,6 +729,12 @@ end
     writedlm(joinpath(d, "x_burst_duration.txt"), [1.0 NaN 3.0], ' ')
     s = burst_summary(d, "x")
     @test s.duration == 2.0 && isnan(s.power) && s.finite ≈ 2 / 3
+    writedlm(joinpath(d, "real_data_burst_duration.txt"), [1.0 2.0 3.0; 10.0 20.0 NaN], ' ')
+    @test burst_summary(d, "real_data").duration == 3.0                      # all recordings
+    @test burst_summary(d, "real_data"; recording = 2).duration == 15.0      # recording 2 only
+    @test meg_stat_values(d, :duration, 0) == [1.0, 10.0, 2.0, 20.0, 3.0]
+    @test meg_stat_values(d, :duration, 2) == [10.0, 20.0]
+    @test isempty(meg_stat_values(d, :power, 1))                             # missing file
     @test fmt(PENALTY_FITNESS) == "penalty" && fmt(1.23456) == "1.23"
 end
 
