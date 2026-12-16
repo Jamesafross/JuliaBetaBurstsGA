@@ -177,7 +177,7 @@ function evaluate_generation!(
 )
     mkpath(gen_dir)
     n = length(population)
-    stats = fitness_options_stats()
+    stats = fitness_options_term_names()
     staged = early_stop !== nothing && early_stop.enabled &&
              0 < early_stop.first_trials < solver_parameters.num_trials
     println(io, progress_header(gen, n, solver_parameters, stats; ngens,

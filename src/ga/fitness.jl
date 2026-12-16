@@ -2,7 +2,9 @@
 # ones. For each statistic, the Wasserstein-1 distance between the model's
 # values (one per simulated trial) and the MEG values (one per region),
 # divided by a scale so the statistics are comparable, then summed. Lower is
-# better.
+# better. Optionally ([fitness] width_weight > 0) each statistic also gets a
+# width term: how much the spread (interquartile range) of the model's values
+# differs from the MEG spread, relative to the MEG spread.
 
 """
     read_burst_stat(path) -> Vector{Float64}
@@ -53,6 +55,10 @@ Fitness settings from the optional `[fitness]` section of config.toml:
 - `recording`: 0 (default) compares with every MEG recording pooled; k
   compares with recording k only (row k of meg_data/real_data_*.txt, named
   in real_data_files.txt), to fit one person at a time.
+- `width_weight`: 0 (default, off) or the weight of an extra width term per
+  statistic, `|IQR(model) - IQR(MEG)| / IQR(MEG)` (`width_term`), times the
+  statistic's weight. The width terms show up as their own fitness terms,
+  named `<stat>_width` (`fitness_term_names`).
 """
 function fitness_options_from_config(cfg::AbstractDict)
     section = get(cfg, "fitness", Dict{String,Any}())
@@ -60,7 +66,46 @@ function fitness_options_from_config(cfg::AbstractDict)
     scale = Symbol(get(section, "scale", "meg_std"))
     weights = Tuple(Float64.(get(section, "weights", ones(length(stats)))))
     recording = Int(get(section, "recording", 0))
-    return (; stats, scale, weights, recording)
+    width_weight = Float64(get(section, "width_weight", 0.0))
+    return (; stats, scale, weights, recording, width_weight)
+end
+
+"""
+    fitness_term_names(stats, width_weight) -> Tuple of Symbols
+
+The names of the separate fitness terms, in order: one per statistic in
+`stats`, then, if `width_weight > 0`, one width term per statistic named
+`<stat>_width` (e.g. `:duration_width`).
+"""
+function fitness_term_names(stats, width_weight::Real)
+    width_weight > 0 || return Tuple(stats)
+    return (Tuple(stats)..., (width_term_name(name) for name in stats)...)
+end
+
+"""The name of the width term of statistic `name`, e.g. `:duration` -> `:duration_width`."""
+width_term_name(name::Symbol) = Symbol(name, "_width")
+
+"""
+    interquartile_range(values) -> Float64
+
+The spread of `values`: the 75th minus the 25th percentile (linear
+interpolation between data points, as numpy's default).
+"""
+interquartile_range(values::AbstractVector{<:Real}) =
+    quantile(values, 0.75) - quantile(values, 0.25)
+
+"""
+    width_term(meg_values, model_values) -> Float64
+
+How much the spread of the model's values differs from the MEG spread:
+`|IQR(model) - IQR(MEG)| / IQR(MEG)`. 0 when the spreads match, 1 when the
+model has no spread at all (or twice the MEG spread). Throws if the MEG
+values have no spread.
+"""
+function width_term(meg_values::AbstractVector{<:Real}, model_values::AbstractVector{<:Real})
+    meg_spread = interquartile_range(meg_values)
+    meg_spread > 0 || throw(ArgumentError("cannot use a width term: the MEG values have no spread (IQR 0)"))
+    return abs(interquartile_range(model_values) - meg_spread) / meg_spread
 end
 
 """
@@ -95,27 +140,35 @@ function check_meg_reference(meg_data_dir::AbstractString; stats = (:duration, :
 end
 
 """
-    fitness_terms(meg_data_dir, model_data_dir; stats, scale, weights, recording) -> NamedTuple
+    fitness_terms(meg_data_dir, model_data_dir; stats, scale, weights, recording, width_weight)
+        -> NamedTuple
 
 The weighted, scaled Wasserstein-1 distance between the MEG and model
 distributions of each statistic in `stats` (MEG: all recordings, or only
-`recording`; see `read_meg_stat`).
+`recording`; see `read_meg_stat`). If `width_weight > 0`, also a width term
+per statistic (`width_term` × `width_weight` × the statistic's weight),
+named `<stat>_width`. The names are `fitness_term_names(stats, width_weight)`.
 """
 function fitness_terms(meg_data_dir::AbstractString, model_data_dir::AbstractString;
                        stats = (:duration, :power, :num_bursts), scale::Symbol = :meg_std,
-                       weights = ntuple(_ -> 1.0, length(stats)), recording::Integer = 0)
+                       weights = ntuple(_ -> 1.0, length(stats)), recording::Integer = 0,
+                       width_weight::Real = 0.0)
     length(weights) == length(stats) || throw(ArgumentError(
         "fitness weights ($(length(weights))) and stats ($(length(stats))) differ in length"))
-    terms = map(stats, Tuple(weights)) do name, weight
+    distance_terms = Float64[]
+    width_terms = Float64[]
+    for (name, weight) in zip(stats, weights)
         suffix = getproperty(BURST_STAT_SUFFIXES, name)
         meg_values   = read_meg_stat(joinpath(meg_data_dir, "real_data_$(suffix).txt"), recording)
         model_values = read_burst_stat(joinpath(model_data_dir, "pop_current_$(suffix).txt"))
         divisor = stat_scale(meg_values, scale)
         (isfinite(divisor) && divisor > 0) || throw(ArgumentError(
             "cannot scale $name by :$scale (MEG value $divisor)"))
-        weight * EMD(meg_values, model_values) / divisor
+        push!(distance_terms, weight * EMD(meg_values, model_values) / divisor)
+        width_weight > 0 && push!(width_terms, weight * width_weight * width_term(meg_values, model_values))
     end
-    return NamedTuple{Tuple(stats)}(terms)
+    names = fitness_term_names(stats, width_weight)
+    return NamedTuple{names}(Tuple(vcat(distance_terms, width_terms)))
 end
 
 """

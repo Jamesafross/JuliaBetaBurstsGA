@@ -238,6 +238,11 @@ julia -t auto cmaes.jl --fitness.recording=1 --cmaes.start=GA_data/pipeline_star
 python scripts/plot_fitness.py CMAES_rec1 --recording 1
 # (network_fit.jl reads [fitness] from config.toml: put recording = k in config.local.toml for a network fit)
 
+# also fit the spread of each statistic: [fitness] width_weight > 0 adds |IQR(model) - IQR(MEG)| / IQR(MEG)
+# per statistic (columns dur_w, pow_w, rate_w); 0 (default) leaves the fitness as before
+./run main.jl --fitness.width_weight=1 --output.out_dir=GA_data_width
+python scripts/plot_fitness.py GA_data_width
+
 # fit the network to the MEG burst statistics (CMA-ES), starting from GA generation 70
 julia -t auto network_fit.jl --model.phenotype=GA_data/Gen70
 julia -t auto network_fit.jl --model.phenotype=GA_data/Gen70 --fit.out_dir=Network_fit_G2 --fit.start_global_coupling=2

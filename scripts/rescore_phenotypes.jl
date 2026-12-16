@@ -22,7 +22,7 @@ isempty(paths) && error("usage: julia -t auto scripts/rescore_phenotypes.jl FILE
 solver_parameters = ga_settings.solver_parameters
 rescore_seed = hash(("rescore", cfg["ga"]["seed"]))   # different from every generation's noise
 out_dir = joinpath(project_root, "Rescore_data")
-stats = fitness_options_stats()
+stats = fitness_options_term_names()
 println("Rescoring $(length(paths)) phenotypes on the same $(solver_parameters.num_trials) trials × ",
         "$(fmt(trial_seconds(solver_parameters))) s of fresh noise")
 println(rpad("#", 4), lpad("fitness", 10), join(lpad.(short_stat.(stats), ROW_STATS_W)), "   phenotype")

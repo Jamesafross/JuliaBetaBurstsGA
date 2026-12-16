@@ -408,7 +408,7 @@ function evaluate_network_generation(candidates_x::Vector{Vector{Float64}}, gen_
     fitnesses = fill(PENALTY_FITNESS, n)
     aec_vs_meg = fill(NaN, n)
     fc_settings = get(setup, :fc, nothing)
-    stats = fitness_options_stats()
+    stats = fitness_options_term_names()
     for i in 1:n
         candidate_dir = joinpath(gen_dir, "Phenotype$(i)")
         start_time = time()
