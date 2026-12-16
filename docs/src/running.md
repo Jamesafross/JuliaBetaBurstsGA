@@ -44,7 +44,7 @@ win). For example:
 julia -t auto restart.jl GEN
 ```
 
-re-evaluates the phenotypes saved in `GA_data/Gen<GEN-1>` as generation
+re-evaluates the phenotypes saved in `GA_data/generations/Gen<GEN-1>` as generation
 `GEN` and carries on from there. Config overrides work here too.
 
 ## GA then network fit (pipeline)
@@ -79,7 +79,7 @@ network fit if the switch has happened. Give `GEN` to take over an existing
 GA run, as `restart.jl GEN` does. Delete the state file for a fresh run.
 
 To switch by hand, stop the GA and run `pipeline.jl network [GEN]`: the
-network fit starts from the best elite of `GA_data/Gen<GEN>` (default: the
+network fit starts from the best elite of `GA_data/generations/Gen<GEN>` (default: the
 latest finished generation), exactly as an automatic switch would.
 
 ## Early stopping

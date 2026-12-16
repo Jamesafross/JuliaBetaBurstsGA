@@ -8,6 +8,15 @@ using LinearAlgebra, Random, Parameters, Dates, MAT, DelimitedFiles, JSON3,
 
 const project_root = @__DIR__
 
+# A run started by per_recording.jl stops when that process stops, even if it
+# is killed (Linux: the kernel sends this process SIGKILL when its parent dies).
+# SIGKILL, because a GA busy in its threads can hang on exit after SIGTERM.
+# Nothing is lost: a restart carries on from the last finished generation.
+if get(ENV, "GA_STOP_WITH_PARENT", "") == "1" && Sys.islinux()
+    const PR_SET_PDEATHSIG = 1
+    ccall(:prctl, Cint, (Cint, Culong), PR_SET_PDEATHSIG, 9)   # 9 = SIGKILL
+end
+
 const PENALTY_FITNESS = 1e9
 
 # Trials are already run in parallel on Julia threads; BLAS threads on top

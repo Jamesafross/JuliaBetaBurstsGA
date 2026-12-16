@@ -10,7 +10,7 @@ the same `--section.key=value` overrides. Examples you can copy are in
 | command | what it does |
 |---|---|
 | `julia -t auto main.jl` | run the GA from a random population |
-| `julia -t auto restart.jl GEN` | restart from `GA_data/Gen<GEN-1>` |
+| `julia -t auto restart.jl GEN` | restart from `GA_data/generations/Gen<GEN-1>` |
 | `julia -t auto cmaes.jl [GEN]` | fit with CMA-ES instead of the GA (resumable); see [CMA-ES: a second optimiser](@ref) |
 | `julia -t auto sweep.jl` | parameter sweep with no selection (resumable) |
 | `julia -t auto network.jl` | one run of the 78-region network |

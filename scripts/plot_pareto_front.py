@@ -47,6 +47,8 @@ import re
 import matplotlib.pyplot as plt
 import numpy as np
 
+import run_folders
+
 PENALTY = 1e8  # penalty fitness is 1e9; anything above this counts as failed
 
 # fitness term column -> axis label
@@ -80,11 +82,8 @@ def read_front_csv(path):
 
 def latest_generation(run_dir):
     """The highest generation number whose folder has a pareto_front.csv."""
-    gens = []
-    for name in os.listdir(run_dir):
-        match = re.fullmatch(r"Gen(\d+)", name)
-        if match and os.path.isfile(os.path.join(run_dir, name, "pareto_front.csv")):
-            gens.append(int(match.group(1)))
+    gens = [gen for gen, folder in run_folders.generation_folders(run_dir).items()
+            if os.path.isfile(os.path.join(folder, "pareto_front.csv"))]
     if not gens:
         raise SystemExit(f"no Gen<g>/pareto_front.csv in {run_dir}: was the run made with [ga] mode = \"nsga2\"?")
     return max(gens)
@@ -141,7 +140,7 @@ def plot_several_generations(run_dir, gens, max_sum):
     fronts = {}
     terms_seen = None
     for gen in gens:
-        path = os.path.join(run_dir, f"Gen{gen}", "pareto_front.csv")
+        path = os.path.join(run_folders.generation_dir(run_dir, gen), "pareto_front.csv")
         if not os.path.isfile(path):
             print(f"missing {path}, skipped")
             continue
@@ -183,7 +182,7 @@ def main():
         out = args.out or os.path.join(args.run, f"pareto_fronts_gens_{'_'.join(map(str, gens))}.png")
     else:
         gen = args.gen if args.gen is not None else latest_generation(args.run)
-        rows, terms = read_front_csv(os.path.join(args.run, f"Gen{gen}", "pareto_front.csv"))
+        rows, terms = read_front_csv(os.path.join(run_folders.generation_dir(args.run, gen), "pareto_front.csv"))
         front = [r for r in rows if r["front"] == 1]
         print(f"Generation {gen}: {len(rows)} phenotypes, {len(front)} on the first front")
         fig = plot_one_generation(rows, terms, gen, args.max_sum)

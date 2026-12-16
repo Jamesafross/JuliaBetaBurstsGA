@@ -61,7 +61,7 @@ save its state as a readable JSON file.
 
 Overrides work as for the GA:
 
-    julia -t auto cmaes.jl --cmaes.population_size=40 --cmaes.start=GA_data/Gen50/Phenotype3/phenotype3.json
+    julia -t auto cmaes.jl --cmaes.population_size=40 --cmaes.start=GA_data/generations/Gen50/Phenotype3/phenotype3.json
 
 ## Noisy fitness
 
@@ -191,8 +191,8 @@ Last, score the final pick of each run again on the same fresh trials,
 which removes the luck in their run scores:
 
     julia -t auto scripts/rescore_phenotypes.jl \
-        GA_data/Gen40/Phenotype3/phenotype3.json \
-        CMAES_from_ga/Gen400/Phenotype1/phenotype1.json --ga.num_trials=80
+        GA_data/generations/Gen40/Phenotype3/phenotype3.json \
+        CMAES_from_ga/generations/Gen400/Phenotype1/phenotype1.json --ga.num_trials=80
 
 (the GA's best is the top phenotype in its `summary.txt`; CMA-ES's is the
 mean, `Phenotype1`.)

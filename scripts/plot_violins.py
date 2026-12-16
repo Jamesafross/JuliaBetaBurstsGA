@@ -43,6 +43,8 @@ import sys
 import numpy as np
 import matplotlib.pyplot as plt
 
+import run_folders
+
 PENALTY = 1e8  # GA penalty fitness is 1e9; anything above this counts as failed
 
 # (file suffix, panel title)
@@ -234,7 +236,7 @@ def draw_panel_old(ax, groups, labels, colors, title, show_points, cut=2.0):
 
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("gen", nargs="?", type=int, help="generation number (folder GA_data/Gen<gen>)")
+    p.add_argument("gen", nargs="?", type=int, help="generation number (folder GA_data/generations/Gen<gen>)")
     p.add_argument("--meg-only", action="store_true", help="plot only the MEG data (no generation needed)")
     p.add_argument("--by-recording", action="store_true",
                    help="split the MEG violins by recording (one row of real_data_*.txt per MEG file)")
@@ -249,7 +251,7 @@ def main():
     p.add_argument("--recording", type=int,
                    help="compare with MEG recording k only (row k of real_data_*.txt; 0: all). "
                         "Default: the run's [fitness] recording from <ga-data>/config_latest.toml")
-    p.add_argument("--out", help="output file (.png, .pdf, .svg); default GA_data/Gen<g>/violins_py.png")
+    p.add_argument("--out", help="output file (.png, .pdf, .svg); default GA_data/generations/Gen<g>/violins_py.png")
     p.add_argument("--style", choices=["old", "new"], default="old",
                    help="old (default): the seaborn look of the older GA-BetaBursts plots; "
                         "new: light violins with points and the MEG IQR band")
@@ -286,7 +288,7 @@ def main():
         default_out = os.path.join(a.meg, "violins_meg_by_recording.png" if a.by_recording else "violins_meg.png")
     elif a.gens:
         for g in a.gens:
-            gen_dir = os.path.join(a.ga_data, f"Gen{g}")
+            gen_dir = run_folders.generation_dir(a.ga_data, g)
             if not os.path.isdir(gen_dir):
                 sys.exit(f"missing {gen_dir}")
             ranked = ranked_phenotypes(gen_dir, a.rank)
@@ -298,7 +300,7 @@ def main():
         title = f"Best phenotype per generation vs MEG (ranked by {a.rank} fitness)"
         default_out = os.path.join(a.ga_data, f"violins_gens_{'-'.join(map(str, a.gens))}.png")
     else:
-        gen_dir = os.path.join(a.ga_data, f"Gen{a.gen}")
+        gen_dir = run_folders.generation_dir(a.ga_data, a.gen)
         if not os.path.isdir(gen_dir):
             sys.exit(f"missing {gen_dir}")
         ranked = ranked_phenotypes(gen_dir, a.rank)

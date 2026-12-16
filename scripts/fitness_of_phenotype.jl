@@ -6,4 +6,4 @@ include(joinpath(@__DIR__, "..", "init.jl"))
 
 gen = parse(Int, get(script_args(), 1, "1"))
 phenotype  = parse(Int, get(script_args(), 2, "1"))
-println(fitness_terms(meg_data_dir, joinpath(ga_data_dir, "Gen$gen", "Phenotype$phenotype"); fitness_options...))
+println(fitness_terms(meg_data_dir, joinpath(generation_dir(ga_data_dir, gen), "Phenotype$phenotype"); fitness_options...))

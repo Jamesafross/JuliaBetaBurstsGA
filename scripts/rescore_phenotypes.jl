@@ -7,7 +7,7 @@
 #   julia -t auto scripts/rescore_phenotypes.jl FILE.json [FILE.json ...] [--section.key=value ...]
 #
 # e.g. the GA's best phenotype and CMA-ES's mean after 40 generations, on 80 trials:
-#   scripts/rescore_phenotypes.jl GA_data/Gen40/Phenotype3/phenotype3.json \
+#   scripts/rescore_phenotypes.jl GA_data/generations/Gen40/Phenotype3/phenotype3.json \
 #       CMAES_data/Gen40/Phenotype1/phenotype1.json --ga.num_trials=80
 #
 # Trials: [ga] num_trials × [solver] trial_duration_ms. No early stopping.

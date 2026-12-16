@@ -9,7 +9,7 @@
 #
 # e.g.
 #   julia --project=dynamics -t auto dynamics/analyse_drive_plane.jl \
-#       GA_data/Gen50/Phenotype1/phenotype1.json
+#       GA_data/generations/Gen50/Phenotype1/phenotype1.json
 #
 # Options (after the paths): --grid=41 (points per side of each map),
 # --window=4 (half-width of the local map in noise SDs), --trials=4 and

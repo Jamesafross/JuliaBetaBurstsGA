@@ -6,7 +6,7 @@ the run).
 Needs numpy and matplotlib.
 
 Each phenotype of the network fit saves its beta amplitude envelope
-correlation (AEC) as Network_fit/Gen<g>/Phenotype<i>/beta_aec.csv. This script
+correlation (AEC) as Network_fit/generations/Gen<g>/Phenotype<i>/beta_aec.csv. This script
 draws, for one phenotype:
 
   1. the model AEC matrix,
@@ -53,6 +53,8 @@ import sys
 import numpy as np
 import matplotlib.pyplot as plt
 
+import run_folders
+
 
 def read_matrix(path):
     """A matrix saved by Julia's writedlm with ',' (or None if missing)."""
@@ -95,10 +97,10 @@ DEFAULT_FIT_DIRS = ["Network_fit", "Pipeline_network_fit", "FC_fit"]
 def find_fit_dir(gen):
     """The default fit folder that has generation `gen` (the most recently
     written one if several do), or None."""
-    candidates = [d for d in DEFAULT_FIT_DIRS if os.path.isdir(os.path.join(d, f"Gen{gen}"))]
+    candidates = [d for d in DEFAULT_FIT_DIRS if os.path.isdir(run_folders.generation_dir(d, gen))]
     if not candidates:
         return None
-    return max(candidates, key=lambda d: os.path.getmtime(os.path.join(d, f"Gen{gen}")))
+    return max(candidates, key=lambda d: os.path.getmtime(run_folders.generation_dir(d, gen)))
 
 
 def upper_triangle(matrix):
@@ -219,7 +221,7 @@ def main():
         if args.fit_dir is None:
             sys.exit(f"no Gen{args.gen} in {' or '.join(DEFAULT_FIT_DIRS)}; give the folder with --fit-dir")
         print(f"Using {args.fit_dir}")
-    gen_dir = os.path.join(args.fit_dir, f"Gen{args.gen}")
+    gen_dir = run_folders.generation_dir(args.fit_dir, args.gen)
     if not os.path.isdir(gen_dir):
         sys.exit(f"no folder {gen_dir}")
     number = args.phenotype if args.phenotype is not None else best_phenotype(gen_dir)

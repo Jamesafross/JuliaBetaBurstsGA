@@ -4,9 +4,9 @@
 # The HMM burst settings come from [hmm] in config.toml, as in the GA.
 
 [model]
-# a phenotype<i>.json file, or a GA_data/Gen<g> folder to use its best
+# a phenotype<i>.json file, or a GA_data/generations/Gen<g> folder to use its best
 # phenotype by mean fitness
-phenotype = "GA_data/Gen1"
+phenotype = "GA_data/generations/Gen1"
 
 [connectome]
 dir = "data/connectome"           # made by scripts/download_connectome.jl

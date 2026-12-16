@@ -48,10 +48,20 @@ run_julia() {
     exec julia -t auto --project="$repo_dir" "$@"
 }
 
-# The last finished GA generation: the highest GA_data/Gen<g> with a gen_info.json.
+# The folder of a GA generation: GA_data/generations/Gen<g>, or the old GA_data/Gen<g>.
+generation_folder() {
+    if [[ -d "$repo_dir/GA_data/Gen$1" && ! -d "$repo_dir/GA_data/generations/Gen$1" ]]; then
+        echo "$repo_dir/GA_data/Gen$1"
+    else
+        echo "$repo_dir/GA_data/generations/Gen$1"
+    fi
+}
+
+# The last finished GA generation: the highest Gen<g> with a gen_info.json
+# (in GA_data/generations, or directly in GA_data for older runs).
 latest_generation() {
     local dir latest=""
-    for dir in "$repo_dir"/GA_data/Gen*/; do
+    for dir in "$repo_dir"/GA_data/generations/Gen*/ "$repo_dir"/GA_data/Gen*/; do
         [[ -f "$dir/gen_info.json" ]] || continue
         local number="${dir%/}"
         number="${number##*/Gen}"
@@ -74,7 +84,7 @@ resolve_generation() {
         latest_generation
         return
     fi
-    if [[ ! -f "$repo_dir/GA_data/Gen$requested/gen_info.json" ]]; then
+    if [[ ! -f "$(generation_folder "$requested")/gen_info.json" ]]; then
         echo "ga: GA_data/Gen$requested is not a finished generation (no gen_info.json)" >&2
         return 1
     fi

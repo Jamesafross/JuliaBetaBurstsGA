@@ -41,8 +41,8 @@ function cmaes_settings_from_config(cfg::AbstractDict; project_root::AbstractStr
         end
     end
     if !isempty(start_file)
-        full_start = isabspath(start_file) ? start_file : joinpath(project_root, start_file)
-        isdir(full_start) && (start_file = best_phenotype_file_in_generation(full_start))
+        full_start = find_generation_path(isabspath(start_file) ? start_file : joinpath(project_root, start_file))
+        start_file = isdir(full_start) ? best_phenotype_file_in_generation(full_start) : full_start
     end
     start = isempty(start_file) ? fill(0.5, n_genes) : chromosome_from_json(start_file, project_root)
     output = cfg["output"]
@@ -89,25 +89,18 @@ its last finished generation: the highest `Gen<g>` with a `gen_info.json`.
 Used for `[cmaes] start = "ga_best"`.
 """
 function best_ga_phenotype_file(ga_data_dir::AbstractString)
-    generations = Int[]
-    if isdir(ga_data_dir)
-        for name in readdir(ga_data_dir)
-            m = match(r"^Gen(\d+)$", name)
-            m !== nothing && isfile(joinpath(ga_data_dir, name, "gen_info.json")) &&
-                push!(generations, parse(Int, m.captures[1]))
-        end
-    end
+    generations = finished_generations(ga_data_dir)
     isempty(generations) && throw(ArgumentError(
         "cmaes.start = \"ga_best\": no finished GA generation in $ga_data_dir"))
-    return best_phenotype_file_in_generation(joinpath(ga_data_dir, "Gen$(maximum(generations))"))
+    return best_phenotype_file_in_generation(generation_dir(ga_data_dir, last(generations)))
 end
 
 """
     best_phenotype_file_in_generation(gen_dir) -> String
 
 The `phenotype<i>.json` of the best phenotype (lowest mean fitness) of one
-finished generation folder, e.g. `GA_data/Gen70`, read from its
-`gen_info.json`. Used for `[cmaes] start = "GA_data/Gen70"`.
+finished generation folder, e.g. `GA_data/generations/Gen70`, read from its
+`gen_info.json`. Used for `[cmaes] start = "GA_data/Gen70"` (either layout).
 """
 function best_phenotype_file_in_generation(gen_dir::AbstractString)
     info_file = joinpath(gen_dir, "gen_info.json")
@@ -141,7 +134,7 @@ function start_cmaes_state(settings; restart_gen = nothing)
     fresh() = (initial_cmaes_state(settings.start, settings.sigma0), 1)
     if restart_gen !== nothing
         restart_gen == 1 && return fresh()
-        path = joinpath(settings.out_dir, "Gen$(restart_gen - 1)", "cmaes_state.json")
+        path = joinpath(generation_dir(settings.out_dir, restart_gen - 1), "cmaes_state.json")
         isfile(path) || throw(ArgumentError("cannot restart at generation $restart_gen: no $path"))
     else
         path = joinpath(settings.out_dir, "cmaes_state.json")
@@ -219,7 +212,7 @@ function run_cmaes!(settings; restart_gen = nothing, io::IO = stdout)
     offset = settings.evaluate_mean ? 1 : 0     # population index of candidate 1 is 1 + offset
     for gen in first_gen:settings.num_generations
         log_info("Starting CMA-ES generation $gen: $(fmt_cmaes_state(state))")
-        gen_dir = joinpath(settings.out_dir, "Gen$(gen)")
+        gen_dir = generation_dir(settings.out_dir, gen)
         mkpath(gen_dir)
         start_time = time()
 

@@ -53,6 +53,8 @@ import matplotlib.pyplot as plt
 import matplotlib.ticker
 import numpy as np
 
+import run_folders
+
 try:
     import tomllib  # Python 3.11+
 except ImportError:
@@ -89,15 +91,8 @@ def split_inputs(inputs):
 
 def generation_folders(run_dir, first_gen, last_gen):
     """Sorted (generation number, folder) pairs for the Gen<g> folders in range."""
-    found = []
-    for name in os.listdir(run_dir):
-        match = re.fullmatch(r"Gen(\d+)", name)
-        if not match or not os.path.isdir(os.path.join(run_dir, name)):
-            continue
-        gen = int(match.group(1))
-        if gen >= first_gen and (last_gen is None or gen <= last_gen):
-            found.append((gen, os.path.join(run_dir, name)))
-    return sorted(found)
+    return sorted((gen, folder) for gen, folder in run_folders.generation_folders(run_dir).items()
+                  if gen >= first_gen and (last_gen is None or gen <= last_gen))
 
 
 def run_recording(run_dir):

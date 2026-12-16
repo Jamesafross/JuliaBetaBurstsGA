@@ -90,7 +90,7 @@ end
 
 Evaluate and evolve `population` for each generation in `generations`
 (e.g. `1:settings.num_generations`, or `restart_gen:settings.num_generations`),
-writing `GA_data/Gen<g>/` and appending to `gen_info.json`. Returns the
+writing `GA_data/generations/Gen<g>/` and appending to `gen_info.json`. Returns the
 population built after the last generation. `settings` comes from
 `ga_settings_from_config`.
 
@@ -137,7 +137,7 @@ function run_ga!(population::Vector{Phenotype}, generations, settings;
     n_top = get(settings, :n_top, 5)
     for gen in generations
         log_info("Starting generation $gen")
-        gen_dir = joinpath(settings.ga_data_dir, "Gen$(gen)")
+        gen_dir = generation_dir(settings.ga_data_dir, gen)
         mkpath(gen_dir)
         start_time = time()
 

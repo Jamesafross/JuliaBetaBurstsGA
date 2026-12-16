@@ -20,7 +20,7 @@ gen = parse(Int, args[1])
 n_top = parse(Int, get(args, 2, "20"))
 edge = 0.05
 
-population = make_population_from_data(joinpath(ga_data_dir, "Gen$gen"), ga_settings.pop_size)
+population = make_population_from_data(generation_dir(ga_data_dir, gen), ga_settings.pop_size)
 scored = [phenotype for phenotype in population if !isempty(phenotype.fitness_history) && mean_fitness(phenotype) < PENALTY_FITNESS]
 best_first = sort(scored; by = mean_fitness)
 top = best_first[1:min(n_top, length(best_first))]

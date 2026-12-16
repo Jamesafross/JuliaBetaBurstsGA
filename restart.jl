@@ -1,5 +1,5 @@
 # Restart the GA from a saved generation: re-evaluates the phenotypes saved in
-# GA_data/Gen<RESTART_GEN - 1> as generation RESTART_GEN and carries on.
+# GA_data/generations/Gen<RESTART_GEN - 1> as generation RESTART_GEN and carries on.
 #
 #   julia -t auto restart.jl RESTART_GEN
 
@@ -10,7 +10,7 @@ isempty(args) && error("usage: julia -t auto restart.jl RESTART_GEN [--section.k
 restart_gen = parse(Int, args[1])
 log_info("Config saved to " * save_config_used(cfg, ga_data_dir))
 
-population = make_population_from_data(joinpath(ga_data_dir, "Gen$(restart_gen - 1)"),
+population = make_population_from_data(generation_dir(ga_data_dir, restart_gen - 1),
                                        ga_settings.pop_size)
 # Generations saved before duplicates were prevented can hold the same
 # phenotype twice: swap the extra copies for random phenotypes.

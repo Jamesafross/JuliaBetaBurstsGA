@@ -3,7 +3,7 @@
 #   julia -t auto network_fit.jl [--section.key=value ...]
 #
 # e.g. starting from the GA's generation 70:
-#   julia -t auto network_fit.jl --model.phenotype=GA_data/Gen70
+#   julia -t auto network_fit.jl --model.phenotype=GA_data/generations/Gen70
 #
 # Settings are in [fit] of network.toml (what is fitted, ranges, generations,
 # population); the connectome, simulation length and starting coupling come

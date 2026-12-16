@@ -5,8 +5,8 @@
 #
 # e.g. starting from the best phenotype of the GA's generation 70, or from
 # the burst fit's latest mean:
-#   julia -t auto fc_fit.jl --model.phenotype=GA_data/Gen70
-#   julia -t auto fc_fit.jl --model.phenotype=Network_fit/Gen30/Phenotype1/phenotype1.json
+#   julia -t auto fc_fit.jl --model.phenotype=GA_data/generations/Gen70
+#   julia -t auto fc_fit.jl --model.phenotype=Network_fit/generations/Gen30/Phenotype1/phenotype1.json
 #
 # A separate optimisation from network_fit.jl (which fits the burst
 # statistics): each candidate's score is 1 - similarity of its beta AEC to

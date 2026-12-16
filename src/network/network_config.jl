@@ -13,7 +13,7 @@ const EIGENMODE_BASES = ("laplacian", "adjacency")
 
 const NETWORK_CONFIG_SCHEMA = Dict{String,Vector{ConfigKey}}(
     "model" => [
-        # a phenotype<i>.json file, or a GA_data/Gen<g> folder (its best
+        # a phenotype<i>.json file, or a GA_data/generations/Gen<g> folder (its best
         # phenotype by mean fitness is used)
         ConfigKey("phenotype", String, REQUIRED),
     ],
@@ -219,6 +219,7 @@ Model parameters from a `phenotype<i>.json` file, or, for a `Gen<g>` folder,
 from its phenotype with the best (lowest) mean fitness.
 """
 function load_phenotype_parameters(path::AbstractString)
+    path = find_generation_path(path)   # GA_data/Gen70 also finds GA_data/generations/Gen70
     if isdir(path)
         json_files = String[]
         for folder in readdir(path; join = true)
