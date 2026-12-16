@@ -16,6 +16,10 @@ Examples (from the repository root):
     python scripts/plot_violins.py --meg-only
     python scripts/plot_violins.py --meg-only --by-recording
 
+    # a run fitted to one recording ([fitness] recording) is compared with that
+    # recording only, read from the run's config_latest.toml (or set --recording)
+    python scripts/plot_violins.py 40 --ga-data GA_data_rec1
+
     # chosen phenotypes only
     python scripts/plot_violins.py 12 --phenotypes 3 17 41
 
@@ -33,6 +37,7 @@ import argparse
 import json
 import math
 import os
+import re
 import sys
 
 import numpy as np
@@ -79,6 +84,23 @@ def meg_recording(meg_dir, suffix, k):
     """Values of one statistic for MEG recording k (row k of real_data_<suffix>.txt)."""
     rows = read_stat_rows(os.path.join(meg_dir, f"real_data_{suffix}.txt"))
     return rows[k] if k < len(rows) else np.array([])
+
+
+def run_recording(run_dir):
+    """The MEG recording a run was fitted to: [fitness] recording in the run's
+    config_latest.toml (0, all recordings, if it isn't set or there is no file)."""
+    path = os.path.join(run_dir, "config_latest.toml")
+    if not os.path.isfile(path):
+        return 0
+    with open(path) as f:
+        section = ""
+        for line in f:
+            line = line.strip()
+            if line.startswith("["):
+                section = line.strip("[]")
+            elif section == "fitness" and re.match(r"recording\s*=", line):
+                return int(line.split("=")[1].split("#")[0])
+    return 0
 
 
 def recording_names(meg_dir):
@@ -224,6 +246,9 @@ def main():
     p.add_argument("--stats", nargs="+", choices=list(STATS), default=list(STATS), help="panels to draw")
     p.add_argument("--ga-data", default="GA_data", help="GA output folder (default GA_data)")
     p.add_argument("--meg", default="meg_data", help="folder with real_data_*.txt (default meg_data)")
+    p.add_argument("--recording", type=int,
+                   help="compare with MEG recording k only (row k of real_data_*.txt; 0: all). "
+                        "Default: the run's [fitness] recording from <ga-data>/config_latest.toml")
     p.add_argument("--out", help="output file (.png, .pdf, .svg); default GA_data/Gen<g>/violins_py.png")
     p.add_argument("--style", choices=["old", "new"], default="old",
                    help="old (default): the seaborn look of the older GA-BetaBursts plots; "
@@ -242,10 +267,13 @@ def main():
     if not a.meg_only and (a.gen is None) == (a.gens is None):
         p.error("give a generation number, --gens or --meg-only")
 
-    # MEG groups: all regions together, or one group per recording
+    # MEG groups: all regions together, the recording the run was fitted to, or one group per recording
+    recording = a.recording if a.recording is not None else (0 if a.meg_only else run_recording(a.ga_data))
     if a.by_recording:
         meg_groups = [(name, lambda suffix, k=k: meg_recording(a.meg, suffix, k))
                       for k, name in enumerate(recording_names(a.meg))]
+    elif recording > 0:
+        meg_groups = [(f"MEG rec {recording}", lambda suffix: meg_recording(a.meg, suffix, recording - 1))]
     else:
         meg_groups = [("MEG", lambda suffix: read_stat(os.path.join(a.meg, f"real_data_{suffix}.txt")))]
 

@@ -100,6 +100,23 @@ def generation_folders(run_dir, first_gen, last_gen):
     return sorted(found)
 
 
+def run_recording(run_dir):
+    """The MEG recording a run was fitted to: [fitness] recording in the run's
+    config_latest.toml (0, all recordings, if it isn't set or there is no file)."""
+    path = os.path.join(run_dir, "config_latest.toml")
+    if not os.path.isfile(path):
+        return 0
+    with open(path) as f:
+        section = ""
+        for line in f:
+            line = line.strip()
+            if line.startswith("["):
+                section = line.strip("[]")
+            elif section == "fitness" and re.match(r"recording\s*=", line):
+                return int(line.split("=")[1].split("#")[0])
+    return 0
+
+
 def read_meg_values(path, recording):
     """MEG values of one statistic: all recordings (recording 0) or only row
     `recording` (one row per recording, as in meg_data/real_data_files.txt)."""
@@ -314,8 +331,9 @@ def main():
                         help="add the fitness expected from trial-to-trial noise alone (needs the MEG files)")
     parser.add_argument("--no-terms", action="store_true", help="leave out the per-statistic panels")
     parser.add_argument("--meg", default="meg_data", help="folder with real_data_*.txt (default meg_data)")
-    parser.add_argument("--recording", type=int, default=0,
-                        help="compare with one MEG recording only, as [fitness] recording (default 0: all)")
+    parser.add_argument("--recording", type=int,
+                        help="compare with one MEG recording only, as [fitness] recording (0: all). "
+                             "Default: the first run's [fitness] recording from its config_latest.toml")
     parser.add_argument("--linear", action="store_true", help="linear y axis (default is log)")
     parser.add_argument("--out", help="output file (.png, .pdf, .svg); "
                                       "default <first run folder>/fitness_by_gen[_to_gen<G>].png")
@@ -324,7 +342,8 @@ def main():
     args = parser.parse_args()
     run_dirs, last_gen = split_inputs(args.inputs)
 
-    meg = {stat: read_meg_values(os.path.join(args.meg, f"real_data_{suffix}.txt"), args.recording)
+    recording = args.recording if args.recording is not None else run_recording(run_dirs[0])
+    meg = {stat: read_meg_values(os.path.join(args.meg, f"real_data_{suffix}.txt"), recording)
            for stat, (suffix, _) in STATS.items()}
 
     runs = []  # (label, colour, summary, {stat: weight})
