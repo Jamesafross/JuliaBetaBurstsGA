@@ -248,6 +248,8 @@ end
     write_burst_stats(d, merge(near, (interval = fill(1.0, 8),)))
     meg = meg_reference(d)
     @test fitness_of_trials(meg, near, 1:8) ≈ calculate_fitness(d, d)
+    @test fitness_of_trials(meg_reference(d; width_weight = 0.7), near, 1:8) ≈
+          calculate_fitness(d, d; width_weight = 0.7)
     @test fitness_of_trials(meg, near, [2, 2]) == Inf
     # the paired bootstrap: far from the MEG values never beats near
     @test chance_better(meg, far, near, 8, 200, Xoshiro(1)) == 0.0
@@ -770,19 +772,46 @@ end
     @test read_meg_stat(joinpath(meg, "real_data_num_bursts.txt"), 0) == [1.0, 4.0, 2.0, 5.0, 3.0, 6.0]
     @test_throws ArgumentError read_meg_stat(joinpath(meg, "real_data_num_bursts.txt"), 3)
     @test fitness_terms(meg, model; scale = :none, recording = 1).power ≈ 2.5   # W1({1,2,3}, {2,...,7})
+    # width terms: |IQR(model) - IQR(MEG)| / IQR(MEG); IQR of 1..6 is 4.75 - 2.25 = 2.5
+    @test interquartile_range(collect(1.0:6.0)) ≈ 2.5
+    @test width_term(collect(1.0:6.0), collect(2.0:7.0)) ≈ 0 atol = 1e-12    # same spread, shifted
+    @test width_term(collect(1.0:6.0), [3.5, 3.5]) ≈ 1                     # no spread at all
+    @test width_term(collect(1.0:6.0), collect(2.0:2.0:12.0)) ≈ 1          # twice the spread
+    @test_throws ArgumentError width_term([2.0, 2.0, 2.0], [1.0, 3.0])
+    @test fitness_term_names((:duration, :power), 0.0) == (:duration, :power)
+    @test fitness_term_names((:duration, :power), 0.5) == (:duration, :power, :duration_width, :power_width)
+    @test short_stat(:num_bursts_width) == "rate_w" && short_stat(:duration) == "dur"
+    # off by default: the same terms and fitness as before
+    @test fitness_terms(meg, model; width_weight = 0.0) == fitness_terms(meg, model)
+    writedlm(joinpath(model, "pop_current_burst_power.txt"), [3.5 3.5], ' ')   # no spread
+    with_width = fitness_terms(meg, model; scale = :none, weights = (1.0, 2.0, 1.0), width_weight = 0.5)
+    @test keys(with_width) == (:duration, :power, :num_bursts, :duration_width, :power_width, :num_bursts_width)
+    @test with_width.power ≈ 2 * 1.5                         # W1(1..6, {3.5, 3.5}) = 1.5
+    @test with_width.power_width ≈ 2 * 0.5 * 1               # weight × width_weight × width term
+    @test with_width.duration_width ≈ 0 atol = 1e-12
+    @test calculate_fitness(meg, model; scale = :none, weights = (1.0, 2.0, 1.0), width_weight = 0.5) ≈ 4.0
+    # one recording only: the width compares with that recording's spread (row 1: 1, 2, 3, IQR 1)
+    @test fitness_terms(meg, model; recording = 1, width_weight = 1.0).power_width ≈ 1
     writedlm(joinpath(model, "pop_current_num_bursts.txt"), [NaN NaN], ' ')
     @test_throws ArgumentError calculate_fitness(meg, model)
 end
 
 @testset "fitness options from config" begin
     o = fitness_options_from_config(Dict{String,Any}())
-    @test o == (stats = (:duration, :power, :num_bursts), scale = :meg_std, weights = (1.0, 1.0, 1.0), recording = 0)
+    @test o == (stats = (:duration, :power, :num_bursts), scale = :meg_std, weights = (1.0, 1.0, 1.0),
+                recording = 0, width_weight = 0.0)
     o = fitness_options_from_config(Dict("fitness" => Dict("stats" => ["duration", "interval"],
                                                             "scale" => "none", "weights" => [2, 1],
-                                                            "recording" => 2)))
-    @test o == (stats = (:duration, :interval), scale = :none, weights = (2.0, 1.0), recording = 2)
+                                                            "recording" => 2, "width_weight" => 0.5)))
+    @test o == (stats = (:duration, :interval), scale = :none, weights = (2.0, 1.0), recording = 2,
+                width_weight = 0.5)
     cfg = load_config(joinpath(@__DIR__, "..", "config.toml"); use_local = false)
     @test fitness_options_from_config(cfg).scale === :meg_std
+    @test fitness_options_from_config(cfg).width_weight == 0.0          # off unless asked for
+    @test load_config(joinpath(@__DIR__, "..", "config.toml"); use_local = false,
+                      args = ["--fitness.width_weight=1"])["fitness"]["width_weight"] == 1.0
+    @test_throws ConfigError load_config(joinpath(@__DIR__, "..", "config.toml"); use_local = false,
+                                         args = ["--fitness.width_weight=-1"])
 end
 
 @testset "HMM options from config" begin

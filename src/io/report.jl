@@ -127,12 +127,24 @@ fmt_log_scaled() = isempty(LOG_SCALED) ? "none" :
 function fmt_fitness_options()
     recording = get(fitness_options, :recording, 0)
     against = recording == 0 ? "all MEG recordings" : "MEG recording $recording only"
-    return "$(join(fitness_options_stats(), ", ")) scaled by $(get(fitness_options, :scale, :meg_std)), against $against"
+    width_weight = get(fitness_options, :width_weight, 0.0)
+    width = width_weight > 0 ? " + width terms (IQR) × $width_weight" : ""
+    return "$(join(fitness_options_stats(), ", ")) scaled by $(get(fitness_options, :scale, :meg_std))$width, against $against"
 end
 
-"""Short column label for a burst statistic, e.g. `:duration` -> "dur"."""
-short_stat(name::Symbol) =
-    get((duration = "dur", power = "pow", num_bursts = "rate", interval = "int"), name, string(name))
+"""
+Short column label for a fitness term, e.g. `:duration` -> "dur" and its
+width term `:duration_width` -> "dur_w".
+"""
+function short_stat(name::Symbol)
+    labels = (duration = "dur", power = "pow", num_bursts = "rate", interval = "int")
+    text = string(name)
+    if endswith(text, "_width")
+        stat = Symbol(chopsuffix(text, "_width"))
+        return get(labels, stat, string(stat)) * "_w"
+    end
+    return get(labels, name, text)
+end
 
 """
     burst_summary(dir, prefix; recording = 0) -> NamedTuple
@@ -187,7 +199,7 @@ function generation_report(gen::Integer, gen_dir::AbstractString, population::Ve
     top = order[1:min(n_top, n)]
 
     println(io, "\nTop $(length(top)) by mean fitness over all evaluations (lower is better):")
-    stats = fitness_options_stats()
+    stats = fitness_options_term_names()
     header = rpad("rank", 5) * rpad("pheno", 7) * rpad("elite", 6) * rpad("evals", 6) *
              rpad("this gen", 10) * rpad("mean", 9) * join(rpad.(short_stat.(stats), 8))
     println(io, header)
@@ -229,6 +241,13 @@ end
 
 """The burst statistics the fitness uses (from the global `fitness_options`)."""
 fitness_options_stats() = Tuple(get(fitness_options, :stats, (:duration, :power, :num_bursts)))
+
+"""
+The names of the separate fitness terms (from the global `fitness_options`):
+the statistics, then their width terms if `[fitness] width_weight > 0`.
+"""
+fitness_options_term_names() =
+    fitness_term_names(fitness_options_stats(), get(fitness_options, :width_weight, 0.0))
 
 """
     append_progress_csv(path, row::NamedTuple)

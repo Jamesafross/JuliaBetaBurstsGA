@@ -46,19 +46,21 @@ function racing_batches(first_trials::Integer, batch_trials::Integer, max_trials
 end
 
 """
-    meg_reference(meg_data_dir; stats, scale, weights) -> NamedTuple
+    meg_reference(meg_data_dir; stats, scale, weights, recording, width_weight) -> NamedTuple
 
-The MEG values of each fitness statistic with their divisor and weight, read
-once so fitnesses can be computed from burst statistics held in memory
-(`fitness_of_trials`). Keyword arguments as in `fitness_options_from_config`.
+The MEG values of each fitness statistic with their divisor and weight (and
+the width term weight), read once so fitnesses can be computed from burst
+statistics held in memory (`fitness_of_trials`). Keyword arguments as in
+`fitness_options_from_config`.
 """
 function meg_reference(meg_data_dir::AbstractString; stats = (:duration, :power, :num_bursts),
                        scale::Symbol = :meg_std, weights = ntuple(_ -> 1.0, length(stats)),
-                       recording::Integer = 0)
+                       recording::Integer = 0, width_weight::Real = 0.0)
     values = [read_meg_stat(joinpath(meg_data_dir, "real_data_$(getproperty(BURST_STAT_SUFFIXES, name)).txt"), recording)
               for name in stats]
     divisors = [stat_scale(v, scale) for v in values]
-    return (; stats = Tuple(stats), values, divisors, weights = collect(Float64, weights))
+    return (; stats = Tuple(stats), values, divisors, weights = collect(Float64, weights),
+            width_weight = Float64(width_weight))
 end
 
 """
@@ -75,6 +77,9 @@ function fitness_of_trials(meg, burst_stats, trials::AbstractVector{<:Integer})
         model_values = filter(isfinite, getproperty(burst_stats, name)[trials])
         isempty(model_values) && return Inf
         total += meg.weights[k] * EMD(meg.values[k], model_values) / meg.divisors[k]
+        if meg.width_weight > 0
+            total += meg.weights[k] * meg.width_weight * width_term(meg.values[k], model_values)
+        end
     end
     return total
 end
@@ -151,7 +156,7 @@ function race_generation!(
 )
     mkpath(gen_dir)
     n = length(population)
-    stat_names = fitness_options_stats()
+    stat_names = fitness_options_term_names()
     solver = SolverParameters(solver_parameters.dt, solver_parameters.time_span,
                           solver_parameters.time_range, racing.max_trials)
     batches = racing_batches(racing.first_trials, racing.batch_trials, racing.max_trials)

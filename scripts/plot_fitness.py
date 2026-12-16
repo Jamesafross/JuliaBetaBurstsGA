@@ -19,7 +19,10 @@ The main panel shows, per generation (lower fitness is better):
 Below it, one small panel per burst statistic shows the fitness term of the
 generation's best phenotype (bold) and the generation's median term (thin), so
 you can see which statistic is still holding the fitness back. A statistic that
-is not in [fitness] stats is drawn with "(not in fitness)" in its title.
+is not in [fitness] stats is drawn with "(not in fitness)" in its title. When
+the run used width terms ([fitness] width_weight > 0), each panel also shows the
+best phenotype's width term, width_weight x |IQR(model) - IQR(MEG)| / IQR(MEG),
+as a dashed line.
 
 Options add:
   --elite-means  the best long-run mean fitness among phenotypes scored more
@@ -165,17 +168,19 @@ def read_phenotypes(gen_dir):
 
 
 def fitness_settings(run_dir):
-    """{stat: weight} from the run's saved config (or ./config.toml), with defaults."""
-    stats, weights = ["duration", "power", "num_bursts"], None
+    """({stat: weight}, width_weight) from the run's saved config (or ./config.toml),
+    with defaults (width_weight 0: no width terms)."""
+    stats, weights, width_weight = ["duration", "power", "num_bursts"], None, 0.0
     for path in (os.path.join(run_dir, "config_latest.toml"), "config.toml"):
         if tomllib is not None and os.path.isfile(path):
             with open(path, "rb") as f:
                 section = tomllib.load(f).get("fitness", {})
             stats = section.get("stats", stats)
             weights = section.get("weights") or None
+            width_weight = float(section.get("width_weight", 0.0))
             break
     weights = weights or [1.0] * len(stats)
-    return dict(zip(stats, weights))
+    return dict(zip(stats, weights)), width_weight
 
 
 # ----------------------------------------------------------------------------
@@ -198,7 +203,22 @@ def fitness_term(meg_values, model_values):
     return wasserstein1(meg_values, model_values) / np.std(meg_values, ddof=1)
 
 
-def noise_floor(meg, weights, n_trials, n_draws=300, seed=0):
+def interquartile_range(values):
+    """75th minus 25th percentile (linear interpolation, as Julia's quantile)."""
+    return float(np.percentile(values, 75) - np.percentile(values, 25))
+
+
+def width_term(meg_values, model_values):
+    """|IQR(model) - IQR(MEG)| / IQR(MEG), as width_term in src/ga/fitness.jl (NaN if not computable)."""
+    if meg_values.size < 2 or model_values.size == 0:
+        return math.nan
+    meg_spread = interquartile_range(meg_values)
+    if meg_spread <= 0:
+        return math.nan
+    return abs(interquartile_range(model_values) - meg_spread) / meg_spread
+
+
+def noise_floor(meg, weights, width_weight, n_trials, n_draws=300, seed=0):
     """Mean fitness of a 'model' whose trials are drawn from the MEG values themselves.
 
     No model can expect to beat this: it is what n_trials samples of exactly the
@@ -210,7 +230,10 @@ def noise_floor(meg, weights, n_trials, n_draws=300, seed=0):
         total = 0.0
         for stat, weight in weights.items():
             values = meg[stat]
-            total += weight * fitness_term(values, rng.choice(values, n_trials, replace=True))
+            draw = rng.choice(values, n_trials, replace=True)
+            total += weight * fitness_term(values, draw)
+            if width_weight > 0:
+                total += weight * width_weight * width_term(values, draw)
         totals.append(total)
     return float(np.mean(totals))
 
@@ -234,13 +257,14 @@ def summarise_run(run_dir, meg, rank_by, top, first_gen, last_gen):
         ranks = list(fitnesses[:top]) + [math.nan] * (top - min(top, len(fitnesses)))
         elite_means = [p["mean"] for p in scored if p["n_scores"] > 1]
 
-        terms_best, terms_median = {}, {}
+        terms_best, terms_median, width_best = {}, {}, {}
         for stat, (suffix, _) in STATS.items():
-            terms = [fitness_term(meg[stat], read_values(os.path.join(p["folder"], f"pop_current_{suffix}.txt")))
-                     for p in scored]
+            model_values = [read_values(os.path.join(p["folder"], f"pop_current_{suffix}.txt")) for p in scored]
+            terms = [fitness_term(meg[stat], values) for values in model_values]
             terms_best[stat] = terms[0]
             finite = [t for t in terms if math.isfinite(t)]
             terms_median[stat] = float(np.median(finite)) if finite else math.nan
+            width_best[stat] = width_term(meg[stat], model_values[0])
 
         rows.append({
             "gen": gen,
@@ -252,6 +276,7 @@ def summarise_run(run_dir, meg, rank_by, top, first_gen, last_gen):
             "elite_mean": min(elite_means) if elite_means else math.nan,
             "terms_best": terms_best,
             "terms_median": terms_median,
+            "width_best": width_best,
             "n_trials": read_values(os.path.join(scored[0]["folder"], "pop_current_burst_duration.txt")).size,
         })
     if not rows:
@@ -266,6 +291,7 @@ def summarise_run(run_dir, meg, rank_by, top, first_gen, last_gen):
         "elite_mean": np.array([r["elite_mean"] for r in rows]),
         "terms_best": {s: np.array([r["terms_best"][s] for r in rows]) for s in STATS},
         "terms_median": {s: np.array([r["terms_median"][s] for r in rows]) for s in STATS},
+        "width_best": {s: np.array([r["width_best"][s] for r in rows]) for s in STATS},
         "n_trials": max(r["n_trials"] for r in rows),
     }
 
@@ -298,10 +324,13 @@ def draw_main(ax, x, run, colour, label, show_elite_means):
                 label=f"{label} best elite mean")
 
 
-def draw_term(ax, x, run, stat, colour):
-    """Fitness term of the generation's best phenotype (bold) and the median term (thin)."""
+def draw_term(ax, x, run, stat, colour, width_weight):
+    """Fitness term of the generation's best phenotype (bold) and the median term (thin);
+    with width terms (width_weight > 0) also the best phenotype's width term (dashed)."""
     ax.plot(x, run["terms_median"][stat], color=colour, lw=1, alpha=0.5)
     ax.plot(x, run["terms_best"][stat], color=colour, lw=2)
+    if width_weight > 0:
+        ax.plot(x, width_weight * run["width_best"][stat], color=colour, lw=1.5, ls="--")
 
 
 def plain_log_axis(ax, label_minor=True):
@@ -346,7 +375,7 @@ def main():
     meg = {stat: read_meg_values(os.path.join(args.meg, f"real_data_{suffix}.txt"), recording)
            for stat, (suffix, _) in STATS.items()}
 
-    runs = []  # (label, colour, summary, {stat: weight})
+    runs = []  # (label, colour, summary, {stat: weight}, width_weight)
     for n, run_dir in enumerate(run_dirs):
         if not os.path.isdir(run_dir):
             print(f"missing {run_dir}, skipped")
@@ -359,7 +388,8 @@ def main():
         best = np.nanargmin(summary["ranks"][:, 0])
         print(f"{run_dir}: generations {summary['gen'][0]}-{summary['gen'][-1]}, "
               f"best {summary['ranks'][best, 0]:.4g} (gen {summary['gen'][best]})")
-        runs.append((label, RUN_COLOURS[n % len(RUN_COLOURS)], summary, fitness_settings(run_dir)))
+        weights, width_weight = fitness_settings(run_dir)
+        runs.append((label, RUN_COLOURS[n % len(RUN_COLOURS)], summary, weights, width_weight))
     if not runs:
         raise SystemExit("nothing to plot")
 
@@ -370,12 +400,12 @@ def main():
     ax = fig.add_subplot(grid[0, :])
     x_label = "Generation" if args.x == "gen" else "Phenotype evaluations"
 
-    for label, colour, summary, weights in runs:
+    for label, colour, summary, weights, width_weight in runs:
         x = summary["gen"] if args.x == "gen" else summary["evals"]
         draw_main(ax, x, summary, colour, label, args.elite_means)
         if args.noise_floor:
             if all(meg[s].size >= 2 for s in weights):
-                floor = noise_floor(meg, weights, summary["n_trials"])
+                floor = noise_floor(meg, weights, width_weight, summary["n_trials"])
                 ax.axhline(floor, color="0.3", ls=":", lw=1.5,
                            label=f"{label} noise floor ({summary['n_trials']} trials)")
                 print(f"{label}: noise floor {floor:.3g} with {summary['n_trials']} trials")
@@ -392,12 +422,13 @@ def main():
     ax.legend(frameon=False, fontsize=8.5, ncol=2, loc="upper right")
 
     if show_terms:
-        used = set().union(*(w.keys() for _, _, _, w in runs))
+        used = set().union(*(weights.keys() for _, _, _, weights, _ in runs))
+        any_width = any(width_weight > 0 for *_, width_weight in runs)
         for column, (stat, (_, title)) in enumerate(STATS.items()):
             term_ax = fig.add_subplot(grid[1, column])
-            for _, colour, summary, _ in runs:
+            for _, colour, summary, _, width_weight in runs:
                 x = summary["gen"] if args.x == "gen" else summary["evals"]
-                draw_term(term_ax, x, summary, stat, colour)
+                draw_term(term_ax, x, summary, stat, colour, width_weight)
             term_ax.set_title(title if stat in used else f"{title}\n(not in fitness)", fontsize=10)
             term_ax.grid(color="0.92", lw=0.8)
             term_ax.tick_params(labelsize=8)
@@ -409,8 +440,10 @@ def main():
                 term_ax.set_yticks([])
             elif not args.linear:
                 plain_log_axis(term_ax, label_minor=False)
-        fig.text(0.5, 0.01, "small panels: the best phenotype's fitness term (bold) and the generation's median term (thin)",
-                 ha="center", va="bottom", fontsize=8, color="0.4")
+        note = "small panels: the best phenotype's fitness term (bold) and the generation's median term (thin)"
+        if any_width:
+            note += "; the best phenotype's width term (dashed)"
+        fig.text(0.5, 0.01, note, ha="center", va="bottom", fontsize=8, color="0.4")
 
     suffix = "" if last_gen is None else f"_to_gen{last_gen}"
     out = args.out or os.path.join(run_dirs[0], f"fitness_by_gen{suffix}.png")

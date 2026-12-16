@@ -53,11 +53,13 @@ end
     mean_objectives(phenotype, n_objectives) -> Vector{Float64}
 
 Each fitness term averaged over the phenotype's evaluations
-(`objective_history`). A phenotype with no recorded terms gets
-`PENALTY_FITNESS` for every term, so it is ranked last.
+(`objective_history`). Evaluations with a different number of terms (scored
+before the fitness settings changed, e.g. width terms turned on) are left
+out. A phenotype with no recorded terms gets `PENALTY_FITNESS` for every
+term, so it is ranked last.
 """
 function mean_objectives(phenotype::Phenotype, n_objectives::Integer)
-    history = phenotype.objective_history
+    history = filter(terms -> length(terms) == n_objectives, phenotype.objective_history)
     isempty(history) && return fill(Float64(PENALTY_FITNESS), n_objectives)
     return [mean(terms[k] for terms in history) for k in 1:n_objectives]
 end
@@ -229,7 +231,7 @@ function next_generation_nsga2(population::Vector{Phenotype}, gen::Integer, sett
     tolerance = settings.nsga2.dominance_tolerance
 
     population = remove_duplicates(population)
-    n_objectives = length(fitness_options_stats())
+    n_objectives = length(fitness_options_term_names())
     _, front_number, crowding, _ = pareto_ranking(population, n_objectives; tolerance)
 
     n_survivors = min(settings.n_elites_min + settings.n_elites_mean, length(population))
@@ -321,7 +323,7 @@ summary (`pareto_report`), the size of the first front, the index of the
 fit picked by `settings.nsga2.pick`, and its summed mean fitness.
 """
 function record_pareto_front(population::Vector{Phenotype}, gen_dir::AbstractString, settings)
-    stat_names = fitness_options_stats()
+    stat_names = fitness_options_term_names()
     objectives, front_number, crowding, fronts =
         pareto_ranking(population, length(stat_names); tolerance = settings.nsga2.dominance_tolerance)
     picked = pick_from_front(objectives, fronts[1]; rule = settings.nsga2.pick)
