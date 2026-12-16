@@ -126,7 +126,23 @@ python scripts/param_associations.py Sweep_data</code></pre><h2 id="MEG-data"><a
 julia -t auto scripts/make_meg_reference.jl data
 
 # convert the .mat files in meg_data/raw_data to faster .jld2
-julia scripts/convert_meg_to_jld2.jl</code></pre><h2 id="Network"><a class="docs-heading-anchor" href="#Network">Network</a><a id="Network-1"></a><a class="docs-heading-anchor-permalink" href="#Network" title="Permalink"></a></h2><pre><code class="language-bash hljs">julia scripts/download_connectome.jl                 # once
+julia scripts/convert_meg_to_jld2.jl</code></pre><h3 id="One-GA-per-individual"><a class="docs-heading-anchor" href="#One-GA-per-individual">One GA per individual</a><a id="One-GA-per-individual-1"></a><a class="docs-heading-anchor-permalink" href="#One-GA-per-individual" title="Permalink"></a></h3><p>Fit each MEG recording on its own: <code>--fitness.recording=k</code> compares with recording k only (row k of meg<em>data/real</em>data<em>*.txt, names in meg</em>data/real<em>data</em>files.txt), and <code>--output.out_dir</code> gives each run its own folder and log (<code>&lt;out_dir&gt;/ga_log.txt</code>).</p><pre><code class="language-bash hljs"># all recordings at once in the background, threads split between them;
+# run it again after a stop to carry each one on from its latest generation
+scripts/run_per_recording.sh
+THREADS=10 scripts/run_per_recording.sh --ga.num_trials=20
+tail -f GA_data_rec1/console.txt
+
+# or one at a time
+cat meg_data/real_data_files.txt            # which recording is 1, 2, 3
+
+./run main.jl --fitness.recording=1 --output.out_dir=GA_data_rec1
+./run main.jl --fitness.recording=2 --output.out_dir=GA_data_rec2
+./run main.jl --fitness.recording=3 --output.out_dir=GA_data_rec3
+
+# carry on after a stop: the same two options
+./run restart.jl 41 --fitness.recording=1 --output.out_dir=GA_data_rec1
+
+python3 scripts/plot_fitness.py GA_data_rec1 --recording 1</code></pre><p>Each run divides by its own recording&#39;s spread across regions, so its fitness is not on the same scale as the pooled run&#39;s.</p><h2 id="Network"><a class="docs-heading-anchor" href="#Network">Network</a><a id="Network-1"></a><a class="docs-heading-anchor-permalink" href="#Network" title="Permalink"></a></h2><pre><code class="language-bash hljs">julia scripts/download_connectome.jl                 # once
 julia -t auto network.jl
 julia -t auto network.jl --coupling.global_coupling=2.5
 julia -t auto scripts/network_sweep.jl
@@ -146,4 +162,4 @@ python scripts/plot_fc.py 5 1 --edges 0.05                                      
 GA_TEST_FAST=1 julia test/runtests.jl                 # skip the slow end-to-end tests
 
 julia --project=docs -e &#39;using Pkg; Pkg.instantiate()&#39;   # docs, first time only
-julia --project=docs docs/make.jl                        # then open docs/build/index.html</code></pre></article><nav class="docs-footer"><a class="docs-footer-prevpage" href="../">« Home</a><a class="docs-footer-nextpage" href="../running/">Running the GA »</a><div class="flexbox-break"></div><p class="footer-message">Powered by <a href="https://github.com/JuliaDocs/Documenter.jl">Documenter.jl</a> and the <a href="https://julialang.org/">Julia Programming Language</a>.</p></nav></div><div class="modal" id="documenter-settings"><div class="modal-background"></div><div class="modal-card"><header class="modal-card-head"><p class="modal-card-title">Settings</p><button class="delete"></button></header><section class="modal-card-body"><p><label class="label">Theme</label><div class="select"><select id="documenter-themepicker"><option value="auto">Automatic (OS)</option><option value="documenter-light">documenter-light</option><option value="documenter-dark">documenter-dark</option><option value="catppuccin-latte">catppuccin-latte</option><option value="catppuccin-frappe">catppuccin-frappe</option><option value="catppuccin-macchiato">catppuccin-macchiato</option><option value="catppuccin-mocha">catppuccin-mocha</option></select></div></p><hr/><p>This document was generated with <a href="https://github.com/JuliaDocs/Documenter.jl">Documenter.jl</a> version 1.20.0 on <span class="colophon-date" title="Tuesday 15 December 2026 09:25">Tuesday 15 December 2026</span>. Using Julia version 1.13.5.</p></section><footer class="modal-card-foot"></footer></div></div></div></body></html>
+julia --project=docs docs/make.jl                        # then open docs/build/index.html</code></pre></article><nav class="docs-footer"><a class="docs-footer-prevpage" href="../">« Home</a><a class="docs-footer-nextpage" href="../running/">Running the GA »</a><div class="flexbox-break"></div><p class="footer-message">Powered by <a href="https://github.com/JuliaDocs/Documenter.jl">Documenter.jl</a> and the <a href="https://julialang.org/">Julia Programming Language</a>.</p></nav></div><div class="modal" id="documenter-settings"><div class="modal-background"></div><div class="modal-card"><header class="modal-card-head"><p class="modal-card-title">Settings</p><button class="delete"></button></header><section class="modal-card-body"><p><label class="label">Theme</label><div class="select"><select id="documenter-themepicker"><option value="auto">Automatic (OS)</option><option value="documenter-light">documenter-light</option><option value="documenter-dark">documenter-dark</option><option value="catppuccin-latte">catppuccin-latte</option><option value="catppuccin-frappe">catppuccin-frappe</option><option value="catppuccin-macchiato">catppuccin-macchiato</option><option value="catppuccin-mocha">catppuccin-mocha</option></select></div></p><hr/><p>This document was generated with <a href="https://github.com/JuliaDocs/Documenter.jl">Documenter.jl</a> version 1.20.0 on <span class="colophon-date" title="Wednesday 16 December 2026 13:29">Wednesday 16 December 2026</span>. Using Julia version 1.13.5.</p></section><footer class="modal-card-foot"></footer></div></div></div></body></html>
