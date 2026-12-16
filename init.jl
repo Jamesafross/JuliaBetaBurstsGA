@@ -7,8 +7,6 @@ using LinearAlgebra, Random, Parameters, Dates, MAT, DelimitedFiles, JSON3,
       ProgressMeter, Statistics, DSP, StatsBase, JLD2
 
 const project_root = @__DIR__
-const meg_data_dir = joinpath(project_root, "meg_data")
-const ga_data_dir  = joinpath(project_root, "GA_data")
 
 const PENALTY_FITNESS = 1e9
 
@@ -33,5 +31,15 @@ set_log_scaled!(cfg["genotype"]["log_scale"])
 const ga_settings = ga_settings_from_config(cfg; project_root)
 const sampling_rate = ga_settings.sampling_rate
 
+# Where the GA writes its generations ([output] out_dir, default GA_data; set it
+# to run several GAs side by side, e.g. one per MEG recording) and where it
+# reads the MEG reference.
+const ga_data_dir  = ga_settings.ga_data_dir
+const meg_data_dir = ga_settings.meg_data_dir
+
+# The log goes in the repository folder for the usual GA_data run, and inside
+# the output folder for any other, so runs side by side keep separate logs.
 # Scripts can set LOG_NAME before including this file (sweep.jl uses its own log)
-logger_init(project_root; filename = @isdefined(LOG_NAME) ? LOG_NAME : "ga_log.txt")
+const log_dir = ga_data_dir == joinpath(project_root, "GA_data") ? project_root : ga_data_dir
+mkpath(log_dir)
+logger_init(log_dir; filename = @isdefined(LOG_NAME) ? LOG_NAME : "ga_log.txt")

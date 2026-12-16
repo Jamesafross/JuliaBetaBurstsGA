@@ -1,5 +1,6 @@
 # whole data directory
 GA_data/
+GA_data_*/
 threshold_test_data/
 meg_data/raw_data/
 
@@ -43,6 +44,7 @@ CMAES_from_ga/
 dynamics_output/
 data/
 GA_data/
+GA_data_*/
 MEG_data/
 meg_data/
 

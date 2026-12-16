@@ -143,6 +143,7 @@ const CONFIG_SCHEMA = Dict{String,Vector{ConfigKey}}(
         ConfigKey("save_timeseries", Bool, false),
         ConfigKey("n_top", Int, 5; check = >=(1), rule = "≥ 1"),
         ConfigKey("plots", Bool, true),
+        ConfigKey("out_dir", String, "GA_data"; check = !isempty, rule = "not empty"),
     ],
     # summary emails during a GA run (email_summary.jl); the SMTP login comes from environment variables
     "email" => [
@@ -475,7 +476,8 @@ end
     ga_settings_from_config(cfg; project_root) -> NamedTuple
 
 Everything `run_ga!` needs: GA sizes and `mode` from `[ga]`, the solver
-parameters, the model sampling rate, the data folders, and the `[early_stop]`,
+parameters, the model sampling rate, the data folders (output: `[output] out_dir`,
+relative to `project_root`), and the `[early_stop]`,
 `[racing]`, `[mutation]`, `[diversity]`, `[nsga2]` and `[email]` settings.
 """
 function ga_settings_from_config(cfg::AbstractDict; project_root::AbstractString)
@@ -495,7 +497,7 @@ function ga_settings_from_config(cfg::AbstractDict; project_root::AbstractString
         solver_parameters = solver_parameters_from_config(cfg),
         sampling_rate     = cfg["solver"]["sampling_rate"],
         project_root      = project_root,
-        ga_data_dir       = joinpath(project_root, "GA_data"),
+        ga_data_dir       = joinpath(project_root, get(output, "out_dir", "GA_data")),
         meg_data_dir      = joinpath(project_root, "meg_data"),
         early_stop        = early_stop_from_config(cfg),
         racing            = racing_from_config(cfg),

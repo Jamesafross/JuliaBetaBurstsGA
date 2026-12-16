@@ -95,7 +95,7 @@ function run_header(settings, generations)
     JuliaBetaBurstsGA  ·  generations $(first(generations))-$(last(generations))  ·  population $(settings.pop_size)  ·  $(Threads.nthreads()) threads
     trials $(sp.num_trials) × $(fmt(trial_seconds(sp))) s at $(settings.sampling_rate) Hz  ·  seed $(settings.seed)  ·  fitness $(fmt_fitness_options())
     $(fmt_trial_saving(settings))  ·  log10-coded: $(fmt_log_scaled())  ·  $(fmt_selection_mode(settings))
-    output $(settings.ga_data_dir)  ·  details in ga_log.txt"""
+    output $(settings.ga_data_dir)  ·  details in $(something(LOGFILE[], "ga_log.txt"))"""
 end
 
 """How the run saves trials: racing (`[racing]`, which replaces early stopping) or early stopping."""

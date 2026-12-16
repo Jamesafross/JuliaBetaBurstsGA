@@ -150,6 +150,7 @@ weights = [1.0, 1.0, 1.0]
 save_timeseries = false   # keep each phenotype's simulations as pop_current.jld2
 n_top = 5                 # phenotypes compared with the MEG data in each generation's summary
 plots = true              # save Gen<g>/violins.png (top phenotypes vs MEG)
+out_dir = "GA_data"       # GA output folder; any other folder also gets its own ga_log.txt (for runs side by side)
 
 [email]
 # Summary emails during a GA run (main.jl, restart.jl): best and median
