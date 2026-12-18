@@ -37,7 +37,11 @@ const CONFIG_SCHEMA = Dict{String,Vector{ConfigKey}}(
     "early_stop" => [
         ConfigKey("enabled", Bool, true),
         ConfigKey("first_trials", Int, 8; check = >=(1), rule = "≥ 1"),
+        ConfigKey("rule", String, "margin"; check = in(("margin", "noise")), rule = "\"margin\" or \"noise\""),
         ConfigKey("margin", Float64, 1.5; check = >=(1), rule = "≥ 1"),
+        ConfigKey("noise_cv", Float64, 0.03; check = >=(0), rule = "≥ 0"),
+        ConfigKey("measure_noise", Bool, true),
+        ConfigKey("n_sigmas", Float64, 3.0; check = >(0), rule = "> 0"),
         ConfigKey("reference_quantile", Float64, 0.75; check = x -> 0 <= x <= 1, rule = "between 0 and 1"),
         ConfigKey("min_reference", Int, 5; check = >=(1), rule = "≥ 1"),
     ],

@@ -140,6 +140,14 @@ julia -t auto scripts/rescore_phenotypes.jl \
     CMAES_from_ga/generations/Gen100/Phenotype1/phenotype1.json --ga.num_trials=80
 ```
 
+## How many trials a score needs
+
+```bash
+# score the 6 best phenotypes of a run 6 times each on 10-80 trials of 120 and
+# 240 s: noise CV, rank agreement and cost per score (saved as trial_noise.csv)
+julia -t auto scripts/trial_noise.jl GA_data_rec1 6 6 --fitness.recording=1
+```
+
 ## Looking at a run
 
 ```bash
