@@ -840,7 +840,20 @@ end
                 width_weight = 0.5)
     cfg = load_config(joinpath(@__DIR__, "..", "config.toml"); use_local = false)
     @test fitness_options_from_config(cfg).scale === :meg_std
-    @test fitness_options_from_config(cfg).width_weight == 0.0          # off unless asked for
+    @test fitness_options_from_config(cfg).width_weight == 1.0          # on in config.toml
+    # a carried-on run keeps the width_weight it started with (0 if saved before width terms)
+    run_dir = mktempdir()
+    keep_width_weight_of_run!(cfg, run_dir)                            # no saved config: new run
+    @test cfg["fitness"]["width_weight"] == 1.0
+    write(joinpath(run_dir, "config_latest.toml"), "[fitness]\nscale = \"meg_std\"\n")
+    keep_width_weight_of_run!(cfg, run_dir)
+    @test cfg["fitness"]["width_weight"] == 0.0
+    write(joinpath(run_dir, "config_latest.toml"), "[fitness]\nwidth_weight = 0.5\n")
+    keep_width_weight_of_run!(cfg, run_dir)
+    @test cfg["fitness"]["width_weight"] == 0.5
+    cfg["fitness"]["width_weight"] = 2.0
+    keep_width_weight_of_run!(cfg, run_dir; args = ["--fitness.width_weight=2"])   # command line wins
+    @test cfg["fitness"]["width_weight"] == 2.0
     @test load_config(joinpath(@__DIR__, "..", "config.toml"); use_local = false,
                       args = ["--fitness.width_weight=1"])["fitness"]["width_weight"] == 1.0
     @test_throws ConfigError load_config(joinpath(@__DIR__, "..", "config.toml"); use_local = false,

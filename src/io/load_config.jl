@@ -143,7 +143,7 @@ const CONFIG_SCHEMA = Dict{String,Vector{ConfigKey}}(
                   rule = "\"meg_std\", \"meg_mean\" or \"none\""),
         ConfigKey("weights", Vector{Float64}, Float64[]; check = v -> all(>=(0), v), rule = "all ≥ 0"),
         ConfigKey("recording", Int, 0; check = >=(0), rule = "≥ 0 (0 = all recordings pooled)"),
-        ConfigKey("width_weight", Float64, 0.0; check = >=(0), rule = "≥ 0 (0 = no width terms)"),
+        ConfigKey("width_weight", Float64, 1.0; check = >=(0), rule = "≥ 0 (0 = no width terms)"),
     ],
     "output" => [
         ConfigKey("save_timeseries", Bool, false),
@@ -434,6 +434,25 @@ function save_config_used(cfg::AbstractDict, dir::AbstractString)
         end
     end
     return path
+end
+
+"""
+    keep_width_weight_of_run!(cfg, run_dir; args = String[]) -> cfg
+
+When a run is carried on (restart.jl, pipeline.jl), keep the `[fitness]
+width_weight` it started with, so its fitness values stay comparable from
+one generation to the next: the value saved in `run_dir/config_latest.toml`,
+or 0 (no width terms) for a run saved before width terms existed. A
+`--fitness.width_weight=...` in `args` still wins. Nothing changes if
+`run_dir` holds no saved config (a new run).
+"""
+function keep_width_weight_of_run!(cfg::AbstractDict, run_dir::AbstractString; args = String[])
+    any(arg -> startswith(arg, "--fitness.width_weight="), args) && return cfg
+    saved_path = joinpath(run_dir, "config_latest.toml")
+    isfile(saved_path) || return cfg
+    saved_fitness = get(TOML.parsefile(saved_path), "fitness", Dict{String,Any}())
+    cfg["fitness"]["width_weight"] = Float64(get(saved_fitness, "width_weight", 0.0))
+    return cfg
 end
 
 """Command-line arguments that are not `--section.key=value` overrides."""
