@@ -197,6 +197,21 @@ end
     @test early_stop_cutoff([1.0, 2.0], Float64[], es) == Inf
     @test early_stop_cutoff([1.0, 2.0], [10.0], es) ≈ 1.5 * 2.0       # too few elites: all scored
     @test early_stop_cutoff([1.0, 2.0, 3.0], [100.0, 200.0], es) ≈ 1.5 * 2.0  # elites only
+    # noise rule: margin = 1 + n_sigmas × cv × sqrt(num_trials / first_trials)
+    noise = (es..., rule = :noise, noise_cv = 0.03, measure_noise = true, n_sigmas = 3.0, first_trials = 20)
+    @test early_stop_margin(es, 60) == 1.5                                   # fixed margin rule
+    @test early_stop_margin(noise, 60) ≈ 1 + 3 * 0.03 * sqrt(3)              # config noise_cv
+    @test early_stop_margin(noise, 60; measured_cv = 0.02) ≈ 1 + 3 * 0.02 * sqrt(3)
+    @test early_stop_margin((noise..., measure_noise = false), 60; measured_cv = 0.02) ≈ 1 + 3 * 0.03 * sqrt(3)
+    @test early_stop_cutoff([1.0, 2.0, 3.0], Float64[], es; margin = 1.1) ≈ 1.1 * 2.0
+    # measured noise: median CV of the phenotypes with ≥ 3 real scores
+    a, b, c = random_phenotype(), random_phenotype(), random_phenotype()
+    a.fitness_history = [1.0, 1.1, 0.9]
+    b.fitness_history = [2.0, 2.0, 2.0, PENALTY_FITNESS]
+    c.fitness_history = [5.0, PENALTY_FITNESS, PENALTY_FITNESS]              # too few real scores
+    cv, n = measured_fitness_cv([a, b, c])
+    @test n == 2 && cv ≈ median([std([1.0, 1.1, 0.9]), 0.0])
+    @test isnan(first(measured_fitness_cv([c])))
     cfg = load_config(joinpath(@__DIR__, "..", "config.toml"); use_local = false)
     e = early_stop_from_config(cfg)
     @test e.enabled && e.first_trials == cfg["early_stop"]["first_trials"] && e.margin >= 1

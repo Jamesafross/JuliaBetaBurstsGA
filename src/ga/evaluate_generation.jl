@@ -122,26 +122,72 @@ function early_stop_from_config(cfg::AbstractDict)
     section = get(cfg, "early_stop", Dict{String,Any}())
     return (enabled       = get(section, "enabled", true),
             first_trials  = get(section, "first_trials", 8),
+            rule          = Symbol(get(section, "rule", "margin")),
             margin        = Float64(get(section, "margin", 1.5)),
+            noise_cv      = Float64(get(section, "noise_cv", 0.03)),
+            measure_noise = get(section, "measure_noise", true),
+            n_sigmas      = Float64(get(section, "n_sigmas", 3.0)),
             quantile      = Float64(get(section, "reference_quantile", 0.75)),
             min_reference = get(section, "min_reference", 5))
 end
 
 """
-    early_stop_cutoff(elite_partials, other_partials, settings) -> Float64
+    measured_fitness_cv(population; min_scores = 3) -> (cv, n_phenotypes)
 
-Partial-fitness cutoff for a non-elite phenotype: `settings.margin` times the
-`settings.quantile` quantile of the partial fitnesses (on the same first trials)
-of this generation's elites, or, while fewer than `settings.min_reference` elites
-have been scored (the first generation, or few elites), of every phenotype
-scored so far this generation. `Inf` (no early stop) until there are
-`settings.min_reference` of them.
+How noisy a fitness score is, measured from the phenotypes in `population`
+that have been scored at least `min_scores` times (in practice the elites,
+which are re-scored on new noise every generation): the median, over those
+phenotypes, of the coefficient of variation (std / mean) of their scores.
+Failed and early-stopped scores are left out. `(NaN, 0)` if no phenotype
+has enough scores.
 """
-function early_stop_cutoff(elite_partials::AbstractVector, other_partials::AbstractVector, settings)
+function measured_fitness_cv(population::AbstractVector{Phenotype}; min_scores::Integer = 3)
+    cvs = Float64[]
+    for phenotype in population
+        scores = filter(score -> isfinite(score) && score < PENALTY_FITNESS, phenotype.fitness_history)
+        length(scores) >= min_scores && push!(cvs, std(scores) / mean(scores))
+    end
+    isempty(cvs) && return (NaN, 0)
+    return (median(cvs), length(cvs))
+end
+
+"""
+    early_stop_margin(settings, num_trials; measured_cv = NaN) -> Float64
+
+How far above the elites' partial fitness a phenotype may be before it is
+stopped (`early_stop_cutoff` multiplies the reference by this).
+
+- `settings.rule == :margin`: the fixed `settings.margin`.
+- `settings.rule == :noise`: `1 + n_sigmas × cv × sqrt(num_trials / first_trials)`,
+  where `cv` is the fitness noise of a full score (`measured_cv` when
+  `settings.measure_noise` and it is known, else `settings.noise_cv`). A
+  score on fewer trials is noisier, by about the square root of the trial
+  ratio, so a phenotype is stopped only when its partial fitness is
+  `n_sigmas` standard deviations of noise worse than the reference.
+"""
+function early_stop_margin(settings, num_trials::Integer; measured_cv::Real = NaN)
+    get(settings, :rule, :margin) === :noise || return settings.margin
+    cv = settings.measure_noise && isfinite(measured_cv) ? measured_cv : settings.noise_cv
+    return 1 + settings.n_sigmas * cv * sqrt(num_trials / settings.first_trials)
+end
+
+"""
+    early_stop_cutoff(elite_partials, other_partials, settings; margin = settings.margin) -> Float64
+
+Partial-fitness cutoff for a non-elite phenotype: `margin` (see
+`early_stop_margin`) times the `settings.quantile` quantile of the partial
+fitnesses (on the same first trials) of this generation's elites, or, while
+fewer than `settings.min_reference` elites have been scored (the first
+generation, or few elites), of every phenotype scored so far this
+generation. `Inf` (no early stop) until there are `settings.min_reference`
+of them.
+"""
+function early_stop_cutoff(elite_partials::AbstractVector, other_partials::AbstractVector, settings;
+                           margin::Real = settings.margin)
     reference = length(elite_partials) >= settings.min_reference ? elite_partials :
                 vcat(elite_partials, other_partials)
     length(reference) >= settings.min_reference || return Inf
-    return settings.margin * quantile(reference, settings.quantile)
+    return margin * quantile(reference, settings.quantile)
 end
 
 """
@@ -158,7 +204,9 @@ longer `progress_line`). Failed phenotypes get `PENALTY_FITNESS`.
 With `early_stop` (see `early_stop_from_config`) enabled, elites are
 evaluated first and in full; every phenotype's partial fitness on the first
 `early_stop.first_trials` trials is kept, and a non-elite whose partial
-fitness is above `early_stop_cutoff` is stopped there (fitness
+fitness is above `early_stop_cutoff` (with the margin of
+`early_stop_margin`, the noise measured once at the start of the
+generation) is stopped there (fitness
 `PENALTY_FITNESS`, `stopped[i] = true`). `partials[i]` is that partial
 fitness (`NaN` when the trials were run in one batch, or the first batch
 failed); CMA-ES uses it to rank early-stopped candidates.
@@ -186,6 +234,14 @@ function evaluate_generation!(
     stopped = falses(n)
     partials = fill(NaN, n)
     elite_partials, other_partials = Float64[], Float64[]   # partial fitnesses so far
+    margin = Inf    # how far above the elites a phenotype may be (set below when staged)
+    if staged
+        # the noise is measured only once enough phenotypes have been re-scored
+        cv, n_measured = measured_fitness_cv(population)
+        measured_cv = n_measured >= early_stop.min_reference ? cv : NaN
+        margin = early_stop_margin(early_stop, solver_parameters.num_trials; measured_cv)
+        log_info("Generation $gen: " * fmt_early_stop_margin(early_stop, measured_cv, n_measured, margin))
+    end
     # elites first, so their partial fitnesses set the cutoff for the rest
     order = vcat(findall(phenotype -> phenotype.elite, population), findall(phenotype -> !phenotype.elite, population))
     start_time = time()
@@ -193,7 +249,7 @@ function evaluate_generation!(
         phenotype = population[i]
         phenotype_dir = joinpath(gen_dir, "Phenotype$(i)")
         phenotype_start = time()
-        cutoff = staged && !phenotype.elite ? early_stop_cutoff(elite_partials, other_partials, early_stop) : Inf
+        cutoff = staged && !phenotype.elite ? early_stop_cutoff(elite_partials, other_partials, early_stop; margin) : Inf
         outcome = evaluate_phenotype(phenotype, phenotype_dir, solver_parameters, meg_data_dir, sampling_rate;
                                      seed, first_trials = staged ? early_stop.first_trials : 0, cutoff)
         fitnesses[i] = outcome.fitness
@@ -219,4 +275,18 @@ function evaluate_generation!(
     end
     staged && log_info("Generation $gen: $(count(stopped)) of $n phenotypes stopped early")
     return fitnesses, stopped, partials
+end
+
+"""
+    fmt_early_stop_margin(settings, measured_cv, n_measured, margin) -> String
+
+One line for the log: the cutoff margin of this generation and, for the
+noise rule, the noise it came from.
+"""
+function fmt_early_stop_margin(settings, measured_cv, n_measured, margin)
+    get(settings, :rule, :margin) === :noise || return "early-stop margin $(fmt(margin)) (fixed)"
+    source = settings.measure_noise && isfinite(measured_cv) ?
+             "fitness CV $(fmt(100 * measured_cv))% measured from $n_measured re-scored phenotypes" :
+             "fitness CV $(fmt(100 * settings.noise_cv))% from config"
+    return "early-stop margin $(fmt(margin)) ($source, $(settings.n_sigmas) sigmas)"
 end

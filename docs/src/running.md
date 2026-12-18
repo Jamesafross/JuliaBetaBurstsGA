@@ -99,6 +99,23 @@ the reference is every phenotype scored so far, once there are
 (`n_early_stopped`) count the stopped phenotypes. Turn it off with
 `--early_stop.enabled=false`.
 
+How far above the elites a phenotype may be is set by `rule`. With
+`rule = "margin"` it is the fixed `margin` (1.5 was the old default). With
+`rule = "noise"` (the default in config.toml since 2026-12-18) the margin
+comes from how noisy a score is:
+
+    margin = 1 + n_sigmas × cv × sqrt(num_trials / first_trials)
+
+`cv` is the coefficient of variation of a full score across fresh noise,
+measured at the start of each generation from the elites' earlier scores
+(median over elites with at least 3 scores, once there are `min_reference`
+of them; `measure_noise`), or `noise_cv` until then. A score on `first_trials` trials is noisier by about the
+square root of the trial ratio, so a phenotype is stopped once it is
+`n_sigmas` standard deviations worse than the elites. With cv 3%,
+60 trials and 20 first trials the margin is about 1.16, much stricter than
+1.5, and the time saved pays for more trials for the phenotypes still in
+contention. Each generation's log gives the margin and the noise it came from.
+
 The first batch runs `first_trials` trials in parallel, so a multiple of the
 thread count uses the machine best.
 

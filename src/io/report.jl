@@ -108,7 +108,9 @@ end
 """One-line description of the early-stopping settings `es`."""
 function fmt_early_stop(es, num_trials)
     (es === nothing || !es.enabled || !(0 < es.first_trials < num_trials)) && return "early stop off"
-    return "early stop after $(es.first_trials) trials if partial fitness > $(es.margin) × " *
+    limit = get(es, :rule, :margin) === :noise ?
+            "(1 + $(es.n_sigmas) × fitness noise × √($num_trials/$(es.first_trials)))" : "$(es.margin)"
+    return "early stop after $(es.first_trials) trials if partial fitness > $limit × " *
            "q$(round(Int, 100 * es.quantile)) of the elites'"
 end
 
