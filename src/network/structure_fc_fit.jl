@@ -19,7 +19,7 @@
 # default only the coupling and velocity are fitted, keeping the local
 # parameters of the starting phenotype (which fit the burst statistics).
 #
-# Run with fc_fit.jl; settings in [fc_fit] of network.toml.
+# Run with fc_fit.jl; settings in [fc_fit] in config/network/fc_fit.toml.
 
 # The choices of target, measure and eigenmode basis are FC_TARGETS,
 # SIMILARITY_MEASURES and EIGENMODE_BASES in network_config.jl.
@@ -27,38 +27,19 @@
 """
     fc_fit_settings_from_config(config; project_root) -> NamedTuple
 
-Everything the FC fit needs, from the `[fc_fit]` section of network.toml
-plus the coupling and heterogeneity settings it starts from. The field
-names match those of `network_fit_settings_from_config`, so the burst fit's
-gene and candidate functions (`fit_genes`, `decode_candidate`,
-`simulate_candidate`) work unchanged.
+Everything the FC fit needs: what it compares with (`target`, `measure`,
+`eigenmode_basis`, `n_eigenmodes`) and the length of each network run from
+`[fc_fit]`, plus the settings it shares with the burst fit
+(`shared_fit_settings`), so the burst fit's gene and candidate functions
+(`fit_genes`, `decode_candidate`, `simulate_candidate`) work unchanged. The
+global coupling starts at `[coupling] global_coupling`.
 """
 function fc_fit_settings_from_config(config::AbstractDict; project_root::AbstractString)
     fit = config["fc_fit"]
-    out_dir = isabspath(fit["out_dir"]) ? fit["out_dir"] : joinpath(project_root, fit["out_dir"])
-    return (
-        target                    = fit["target"],
-        measure                   = fit["measure"],
-        eigenmode_basis           = fit["eigenmode_basis"],
-        n_eigenmodes              = fit["n_eigenmodes"],
-        duration_ms               = fit["duration_ms"],
-        local_parameters          = Symbol.(fit["local_parameters"]),
-        spread_parameters         = Symbol.(fit["spread_parameters"]),
-        global_coupling_range     = Tuple(fit["global_coupling_range"]),
-        conduction_velocity_range = Tuple(fit["conduction_velocity_range"]),
-        max_spread                = fit["max_spread"],
-        start_spread              = fit["start_spread"],
-        start_global_coupling     = config["coupling"]["global_coupling"],
-        start_conduction_velocity = config["coupling"]["conduction_velocity"],
-        num_generations           = fit["num_generations"],
-        population_size           = fit["population_size"],
-        start_sigma               = fit["start_sigma"],
-        num_trials                = fit["num_trials"],
-        evaluate_mean             = fit["evaluate_mean"],
-        seed                      = fit["seed"],
-        out_dir                   = out_dir,
-        heterogeneity             = heterogeneity_settings_from_config(config),
-    )
+    objective = (target = fit["target"], measure = fit["measure"], eigenmode_basis = fit["eigenmode_basis"],
+                 n_eigenmodes = fit["n_eigenmodes"], duration_ms = fit["duration_ms"])
+    return merge(objective, shared_fit_settings(fit, config; project_root),
+                 (start_global_coupling = config["coupling"]["global_coupling"],))
 end
 
 """
@@ -221,25 +202,6 @@ function save_fc_fit_reference(out_dir::AbstractString, connectome::Connectome, 
 end
 
 """
-    start_fc_fit_state(setup) -> (state, first_gen)
-
-The saved state in the output folder if there is one (a stopped run
-carries on), otherwise a fresh CMA-ES state at the starting genes.
-"""
-function start_fc_fit_state(setup)
-    path = joinpath(setup.settings.out_dir, "fit_state.json")
-    if isfile(path)
-        state, generation, settings_id = load_cmaes_state(path)
-        settings_id == fc_fit_settings_id(setup.genes, setup.settings) || throw(ArgumentError(
-            "$path was saved with other genes or another objective; use a new --fc_fit.out_dir"))
-        log_info("Resuming the FC fit from $path (generation $generation)")
-        return state, generation + 1
-    end
-    return initial_cmaes_state(starting_genes(setup.genes, setup.settings, setup.start_params),
-                               setup.settings.start_sigma), 1
-end
-
-"""
     run_fc_fit!(setup; io = stdout) -> CMAESState
 
 Fit the network's beta FC to the target with CMA-ES. `setup` holds the
@@ -254,13 +216,11 @@ and the targets (see fc_fit.jl). Each generation:
 """
 function run_fc_fit!(setup; io::IO = stdout)
     settings, genes = setup.settings, setup.genes
-    n_genes = length(genes)
-    population_size = settings.population_size > 0 ? settings.population_size : default_cmaes_population(n_genes)
-    params = cmaes_parameters(n_genes, population_size)
-    state, first_gen = start_fc_fit_state(setup)
-    save_fc_fit_reference(settings.out_dir, setup.connectome, setup.targets, settings)
-    offset = settings.evaluate_mean ? 1 : 0
+    params = fit_cmaes_parameters(settings, length(genes))
     settings_id = fc_fit_settings_id(genes, settings)
+    state, first_gen = resume_or_start_fit(setup, settings_id; name = "FC fit",
+        other_settings_message = "was saved with other genes or another objective; use a new --fc_fit.out_dir")
+    save_fc_fit_reference(settings.out_dir, setup.connectome, setup.targets, settings)
 
     for gen in first_gen:settings.num_generations
         gen_dir = generation_dir(settings.out_dir, gen)
@@ -268,22 +228,12 @@ function run_fc_fit!(setup; io::IO = stdout)
         println(io, "Generation $gen of $(settings.num_generations): $(fmt_cmaes_state(state))"); flush(io)
         start_time = time()
 
-        rng = Xoshiro(hash((settings.seed, gen, "FC fit candidates")))
-        sampled = sample_candidates(state, params.λ, rng)
-        candidates_x = [reflect_into_unit.(column) for column in eachcol(sampled)]
-        settings.evaluate_mean && pushfirst!(candidates_x, reflect_into_unit.(state.mean))
+        sampled, candidates_x = draw_fit_candidates(state, params, settings, gen, "FC fit candidates")
         results = evaluate_fc_generation(candidates_x, gen_dir, setup;
                                          seed = generation_seed(settings.seed, gen), gen, io)
         fitnesses = [result.fitness for result in results]
-
-        sampled_fitnesses = fitnesses[(1 + offset):end]
-        n_scored = count(<(PENALTY_FITNESS), sampled_fitnesses)
-        if n_scored == 0
-            state.sigma /= 2     # nothing to learn from: search closer to the mean
-        else
-            ranking = cmaes_ranking(sampled_fitnesses, fill(NaN, params.λ), falses(params.λ))
-            update_cmaes!(state, sampled, ranking, params; n_scored, max_sigma = CMAES_MAX_SIGMA)
-        end
+        n_scored = update_fit_distribution!(state, sampled, fitnesses, params;
+                                            evaluate_mean = settings.evaluate_mean)
 
         best = argmin(fitnesses)
         mean_fitness = settings.evaluate_mean ? fitnesses[1] : NaN
@@ -318,8 +268,7 @@ function run_fc_fit!(setup; io::IO = stdout)
             sigma = state.sigma,
             minutes = round(elapsed / 60; digits = 2),
         ))
-        save_cmaes_state(joinpath(gen_dir, "fit_state.json"), state; generation = gen, settings_id)
-        save_cmaes_state(joinpath(settings.out_dir, "fit_state.json"), state; generation = gen, settings_id)
+        save_cmaes_state_files("fit_state.json", settings.out_dir, gen_dir, state; generation = gen, settings_id)
     end
     return state
 end

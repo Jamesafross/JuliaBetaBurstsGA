@@ -3,8 +3,8 @@
 #   julia -t auto scripts/network_sweep.jl [--section.key=value ...]
 #
 # For every combination of [sweep] global_coupling × conduction_velocity in
-# network.toml, simulates the network for [sweep] duration_ms (other settings
-# as in network.toml), computes its functional connectivity and records:
+# config/network, simulates the network for [sweep] duration_ms (other settings
+# as in config/network), computes its functional connectivity and records:
 # mean AEC, how well the model AEC matches the MEG AEC and the structure,
 # and, with [sweep] bursts = true, burst statistics, burst coincidence, how
 # many regions are silent (burst rate under 0.2 per s, or none) and how the
@@ -18,7 +18,7 @@
 #   <measure>.png              a map of each measure over the grid
 #   network.toml               the settings used
 
-include(joinpath(@__DIR__, "..", "init_network.jl"))
+include(joinpath(@__DIR__, "..", "src", "setup", "init_network.jl"))
 
 config = network_config
 sweep = config["sweep"]

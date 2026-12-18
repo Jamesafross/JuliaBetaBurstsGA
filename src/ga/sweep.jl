@@ -4,7 +4,7 @@
 # layout as a GA generation (Phenotype<i>/phenotype<i>.json and
 # pop_current_burst_*.txt), so scripts/param_associations.py reads both.
 #
-#   julia -t auto sweep.jl [--sweep.key=value ...]
+#   julia -t auto programs/sweep.jl [--sweep.key=value ...]
 
 """Ways of sampling the parameter space: Latin hypercube or uniform random."""
 const SWEEP_DESIGNS = ("lhs", "random")
@@ -69,7 +69,7 @@ function sweep_settings_from_config(cfg::AbstractDict; project_root::AbstractStr
     solver_cfg["ga"]["num_trials"] = num_trials
     solver_cfg["solver"]["trial_duration_ms"] = trial_duration
 
-    out_dir = isabspath(sweep["out_dir"]) ? sweep["out_dir"] : joinpath(project_root, sweep["out_dir"])
+    out_dir = path_in_project(project_root, sweep["out_dir"])
     center = isempty(sweep["center"]) ? nothing : chromosome_from_json(sweep["center"], project_root)
     vary = isempty(sweep["vary"]) ? trues(length(GA_PARAM_ORDER)) :
            [string(name) in sweep["vary"] for name in GA_PARAM_ORDER]

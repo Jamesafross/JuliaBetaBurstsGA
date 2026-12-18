@@ -1,0 +1,46 @@
+# How many trials each phenotype gets: early stopping and racing.
+
+[early_stop]
+# Score each non-elite phenotype on its first trials before running the rest,
+# and drop it (fitness = penalty) if that partial fitness is above
+#   margin × (reference_quantile quantile of the elites' partial fitness)
+# on the same trials. Elites always run all trials. Phenotypes that pass get
+# exactly the fitness they would have without early stopping.
+#
+# rule = "noise" sets the margin from the fitness noise instead of a fixed
+# number:
+#   margin = 1 + n_sigmas × cv × sqrt(num_trials / first_trials)
+# cv is the noise of a full score (std / mean across re-scores on new noise),
+# measured each generation from the elites' past scores (measure_noise), or
+# noise_cv until there are any. With cv 3%, 60 trials and 20 first trials
+# the margin is about 1.16: a phenotype is dropped once it is 3 noise SDs
+# worse than the elites, and the trials saved go to the ones still in it.
+enabled = true
+first_trials = 20          # trials in the first batch (a multiple of the thread count uses the threads best)
+rule = "noise"             # "noise": margin from the fitness noise (below); "margin": the fixed margin
+margin = 1.5               # used with rule = "margin"
+noise_cv = 0.03            # fitness CV of a full score, used until it can be measured (measured: 1.5-4%)
+measure_noise = true       # measure the CV from the elites' earlier scores (once min_reference elites have 3 or more)
+n_sigmas = 3.0             # stop once this many noise SDs worse than the elites (lower: stricter)
+reference_quantile = 0.75
+min_reference = 5          # fewer elites scored than this: compare with every phenotype scored so far
+
+[racing]
+# Racing (src/ga/racing.jl), off by default. When on it replaces [early_stop]
+# and ga.num_trials in the GA (CMA-ES and the sweep are unchanged). Every
+# phenotype first runs first_trials trials. After each round, the phenotypes
+# still racing are scored on the trials run so far, and a non-elite is dropped
+# (fitness = penalty, shown as "stopped") if it is clearly worse than the
+# n_leaders-th best: in a paired bootstrap of the trials it beats that
+# phenotype in fewer than 1 - confidence of the resamples. The rest run
+# batch_trials more, up to max_trials. Elites are never dropped and run all
+# max_trials trials, so their fitness histories stay comparable. Hopeless
+# phenotypes cost little and close contenders get more trials than ga.num_trials.
+# save_timeseries is ignored while racing.
+enabled = false
+first_trials = 10          # trials in the first round (a multiple of the thread count uses the threads best)
+batch_trials = 10          # trials added in each later round
+max_trials = 60            # trials of every phenotype that is never dropped, elites included
+n_leaders = 25             # compare with the n_leaders-th best still racing (25 = n_elites_min + n_elites_mean); nobody is dropped while this many or fewer race
+confidence = 0.95          # drop if it beats that phenotype in fewer than 1 - confidence of the resamples (higher: drops fewer)
+n_bootstrap = 500          # bootstrap resamples per comparison

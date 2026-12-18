@@ -4,9 +4,9 @@ Copy and paste from the repository root. Every script finds this folder's
 packages by itself, so no `--project=.` is needed. `-t auto` runs on every
 core; leave it out if `JULIA_NUM_THREADS=auto` is set in `~/.bashrc`.
 
-Any setting in `config.toml` can be changed for one run by adding
+Any setting in `config/` can be changed for one run by adding
 `--section.key=value` (for the network scripts, settings in
-`network.toml`). The run saves the config it used next to its output.
+`config/network`). The run saves the config it used next to its output.
 
 After `./install.sh`, the `ga` command runs any of these by short name from
 any folder: `ga run main`, `ga run main 70` (carry on from `GA_data/generations/Gen70`),
@@ -20,27 +20,27 @@ work as written here.
 
 ```bash
 # start from a random population
-julia -t auto main.jl
+julia -t auto programs/main.jl
 
 # a smaller, quicker run: 60 phenotypes, 20 trials of 80 s
-julia -t auto main.jl --ga.population_size=60 --ga.n_children=40 --ga.num_trials=20 --solver.trial_duration_ms=80000
+julia -t auto programs/main.jl --ga.population_size=60 --ga.n_children=40 --ga.num_trials=20 --solver.trial_duration_ms=80000
 
 # without early stopping
-julia -t auto main.jl --early_stop.enabled=false
+julia -t auto programs/main.jl --early_stop.enabled=false
 # with racing: 10 trials first, then 10 more per round up to 60 for the close contenders
-julia -t auto main.jl --racing.enabled=true
-julia -t auto main.jl --racing.enabled=true --racing.max_trials=80 --racing.confidence=0.99
+julia -t auto programs/main.jl --racing.enabled=true
+julia -t auto programs/main.jl --racing.enabled=true --racing.max_trials=80 --racing.confidence=0.99
 
 # restart from the phenotypes saved in GA_data/generations/Gen24 (runs generation 25 on)
-julia -t auto restart.jl 25
+julia -t auto programs/restart.jl 25
 
 # restart with stronger mutation and more diversity to escape a plateau (see running.md)
-julia -t auto restart.jl 25 --mutation.rate=0.1 --mutation.strength=0.1 --mutation.rate_max=0.3 --mutation.strength_max=0.25 --mutation.stagnation_soft=3 --mutation.stagnation_hard=20 --mutation.improvement_tol=0.03 --mutation.min_genes_mutated=1 --mutation.tournament_size=2 --diversity.elite_min_distance=0.03 --diversity.n_local_random=10
+julia -t auto programs/restart.jl 25 --mutation.rate=0.1 --mutation.strength=0.1 --mutation.rate_max=0.3 --mutation.strength_max=0.25 --mutation.stagnation_soft=3 --mutation.stagnation_hard=20 --mutation.improvement_tol=0.03 --mutation.min_genes_mutated=1 --mutation.tournament_size=2 --diversity.elite_min_distance=0.03 --diversity.n_local_random=10
 
 # multi-objective selection (NSGA-II): one objective per fitness term, see running.md
-julia -t auto main.jl --ga.mode=nsga2
+julia -t auto programs/main.jl --ga.mode=nsga2
 # ... picking the final fit as the best compromise instead of the lowest sum
-julia -t auto main.jl --ga.mode=nsga2 --nsga2.pick=knee
+julia -t auto programs/main.jl --ga.mode=nsga2 --nsga2.pick=knee
 
 # Pareto front of the latest generation of an nsga2 run, or how it moved over generations
 python scripts/plot_pareto_front.py
@@ -55,23 +55,23 @@ julia scripts/gene_edges.jl 70
 # summary emails (see tracking.md): set the login once, test it, then run with emails every 5 generations
 export GA_EMAIL_USER="you@gmail.com" GA_EMAIL_PASSWORD="app password" GA_EMAIL_TO="you@gmail.com"
 ./run scripts/send_test_email.jl
-./run main.jl --email.enabled=true --email.every_n_generations=5
+./run programs/main.jl --email.enabled=true --email.every_n_generations=5
 ```
 
 ## Fit the network's FC to the structural connectome
 
 ```bash
 # CMA-ES on global coupling and conduction velocity: 1 - Pearson r of the model
-# beta AEC with the connectome (settings in [fc_fit] of network.toml)
-julia -t auto fc_fit.jl --model.phenotype=GA_data/generations/Gen70
+# beta AEC with the connectome (settings in [fc_fit] in `config/network/fc_fit.toml`)
+julia -t auto programs/fc_fit.jl --model.phenotype=GA_data/generations/Gen70
 ga run fc_fit
 
 # rank correlation, or alignment with the structural eigenmodes (first 10 Laplacian modes)
-julia -t auto fc_fit.jl --fc_fit.measure="spearman"
-julia -t auto fc_fit.jl --fc_fit.measure="eigenmodes" --fc_fit.n_eigenmodes=10 --fc_fit.out_dir=FC_fit_modes
+julia -t auto programs/fc_fit.jl --fc_fit.measure="spearman"
+julia -t auto programs/fc_fit.jl --fc_fit.measure="eigenmodes" --fc_fit.n_eigenmodes=10 --fc_fit.out_dir=FC_fit_modes
 
 # fit to the MEG beta AEC instead
-julia -t auto fc_fit.jl --fc_fit.target="meg" --fc_fit.out_dir=FC_fit_meg
+julia -t auto programs/fc_fit.jl --fc_fit.target="meg" --fc_fit.out_dir=FC_fit_meg
 
 # plot the best candidate of generation 10 against its target
 python scripts/plot_fc.py 10 --fit-dir FC_fit
@@ -82,21 +82,21 @@ python scripts/plot_fc.py 10 --fit-dir FC_fit
 ```bash
 # run the GA, then switch by itself to the network fit when [pipeline] says so
 # (target fitness, plateau or max generations); rerun the same command to carry on after a stop
-julia -t auto pipeline.jl
+julia -t auto programs/pipeline.jl
 
 # switch once the best elite mean fitness reaches 0.8, or after 60 generations at most
-julia -t auto pipeline.jl --pipeline.target_fitness=0.8 --pipeline.max_generations=60
+julia -t auto programs/pipeline.jl --pipeline.target_fitness=0.8 --pipeline.max_generations=60
 
 # switch on a plateau of 10 generations without a 2% improvement (no target)
-julia -t auto pipeline.jl --pipeline.plateau_generations=10 --pipeline.plateau_tolerance=0.02
+julia -t auto programs/pipeline.jl --pipeline.plateau_generations=10 --pipeline.plateau_tolerance=0.02
 
 # take over an existing GA run: re-score GA_data/generations/Gen70 as generation 71 and carry on, switching as above
-julia -t auto pipeline.jl 71
+julia -t auto programs/pipeline.jl 71
 
 # switch now, by hand: stop the GA (Ctrl-C), then start the network fit from the best elite
 # of the latest finished generation (or of GA_data/generations/Gen70)
-julia -t auto pipeline.jl network
-julia -t auto pipeline.jl network 70
+julia -t auto programs/pipeline.jl network
+julia -t auto programs/pipeline.jl network 70
 
 # where it is: stage, best elite mean per generation, and why/when it switched
 cat GA_data/pipeline_state.json
@@ -106,25 +106,25 @@ cat GA_data/pipeline_state.json
 
 ```bash
 # refine the GA's best phenotype (start = "ga_best", sigma0 = 0.1), or carry on from CMAES_from_ga/cmaes_state.json
-julia -t auto cmaes.jl
+julia -t auto programs/cmaes.jl
 
-# 30 candidates per generation (the value in config.toml); 0 gives the textbook 13
-julia -t auto cmaes.jl --cmaes.population_size=30
+# 30 candidates per generation (the value in config/ga/cmaes.toml); 0 gives the textbook 13
+julia -t auto programs/cmaes.jl --cmaes.population_size=30
 
 # search the whole box from its centre instead, in its own folder
-julia -t auto cmaes.jl --cmaes.start= --cmaes.sigma0=0.3 --cmaes.out_dir=CMAES_centre
+julia -t auto programs/cmaes.jl --cmaes.start= --cmaes.sigma0=0.3 --cmaes.out_dir=CMAES_centre
 
 # start from a chosen phenotype instead
-julia -t auto cmaes.jl --cmaes.start=GA_data/generations/Gen40/Phenotype3/phenotype3.json --cmaes.sigma0=0.1
+julia -t auto programs/cmaes.jl --cmaes.start=GA_data/generations/Gen40/Phenotype3/phenotype3.json --cmaes.sigma0=0.1
 
 # a second, separate run (fresh start, another folder and seed)
-julia -t auto cmaes.jl --cmaes.out_dir=CMAES_run2 --cmaes.seed=2
+julia -t auto programs/cmaes.jl --cmaes.out_dir=CMAES_run2 --cmaes.seed=2
 
 # go back and rerun from generation 12 (uses the state saved after generation 11)
-julia -t auto cmaes.jl 12
+julia -t auto programs/cmaes.jl 12
 
 # fewer trials per phenotype than the GA uses
-julia -t auto cmaes.jl --cmaes.num_trials=20
+julia -t auto programs/cmaes.jl --cmaes.num_trials=20
 ```
 
 ## Comparing runs
@@ -178,11 +178,11 @@ python scripts/plot_fitness.py GA CMAES --x evals --out fitness.pdf   # GA vs CM
 
 ```bash
 # sweep across the bounds (rerun to carry on)
-julia -t auto sweep.jl
-julia -t auto sweep.jl --sweep.n_samples=500 --sweep.num_trials=5
+julia -t auto programs/sweep.jl
+julia -t auto programs/sweep.jl --sweep.n_samples=500 --sweep.num_trials=5
 
 # a box around one phenotype, in its own folder
-julia -t auto sweep.jl --sweep.out_dir=Sweep_local \
+julia -t auto programs/sweep.jl --sweep.out_dir=Sweep_local \
     --sweep.center=GA_data/generations/Gen50/Phenotype3/phenotype3.json --sweep.width=0.2
 
 # then the analysis
@@ -209,22 +209,22 @@ folder and log (`<out_dir>/ga_log.txt`).
 ```bash
 # all recordings at once, from one Julia process (threads split between the runs);
 # run it again after a stop and each run carries on from its latest generation
-julia per_recording.jl
-julia per_recording.jl 10 --ga.num_trials=20     # 10 threads per run, options for every run
+julia programs/per_recording.jl
+julia programs/per_recording.jl 10 --ga.num_trials=20     # 10 threads per run, options for every run
 tail -f GA_data_rec1/console.txt
 # stop all: Ctrl-C, or kill the PID it prints (also in per_recording_pid.txt)
 # keep it going after logging out: tmux/screen, or
-nohup julia per_recording.jl > per_recording.txt 2>&1 &
+nohup julia programs/per_recording.jl > per_recording.txt 2>&1 &
 
 # or one at a time
 cat meg_data/real_data_files.txt            # which recording is 1, 2, 3
 
-./run main.jl --fitness.recording=1 --output.out_dir=GA_data_rec1
-./run main.jl --fitness.recording=2 --output.out_dir=GA_data_rec2
-./run main.jl --fitness.recording=3 --output.out_dir=GA_data_rec3
+./run programs/main.jl --fitness.recording=1 --output.out_dir=GA_data_rec1
+./run programs/main.jl --fitness.recording=2 --output.out_dir=GA_data_rec2
+./run programs/main.jl --fitness.recording=3 --output.out_dir=GA_data_rec3
 
 # carry on after a stop: the same two options
-./run restart.jl 41 --fitness.recording=1 --output.out_dir=GA_data_rec1
+./run programs/restart.jl 41 --fitness.recording=1 --output.out_dir=GA_data_rec1
 
 python3 scripts/plot_fitness.py GA_data_rec1 --recording 1
 ```
@@ -252,8 +252,8 @@ Runs saved before this have `GA_data/Gen1` etc. directly: they are still read
 
 ```bash
 julia scripts/download_connectome.jl                 # once
-julia -t auto network.jl
-julia -t auto network.jl --coupling.global_coupling=2.5
+julia -t auto programs/network.jl
+julia -t auto programs/network.jl --coupling.global_coupling=2.5
 julia -t auto scripts/network_sweep.jl
 # where the coupling starts to move the regions of a phenotype (silent_regions, rate_vs_input_weight)
 julia -t auto scripts/network_sweep.jl --model.phenotype=GA_data/pipeline_start_phenotype.json --sweep.bursts=true --sweep.conduction_velocity=[10.0] --sweep.global_coupling=[0.0,1.0,2.0,4.0,8.0,12.0,16.0,20.0]
@@ -261,20 +261,20 @@ julia -t auto scripts/meg_functional_connectivity.jl data
 
 # fit one MEG recording (person) at a time: [fitness] recording = k compares with row k of
 # meg_data/real_data_*.txt (names in real_data_files.txt); refine the pooled GA best with CMA-ES
-julia -t auto cmaes.jl --fitness.recording=1 --cmaes.start=GA_data/pipeline_start_phenotype.json --cmaes.sigma0=0.05 --cmaes.out_dir=CMAES_rec1
+julia -t auto programs/cmaes.jl --fitness.recording=1 --cmaes.start=GA_data/pipeline_start_phenotype.json --cmaes.sigma0=0.05 --cmaes.out_dir=CMAES_rec1
 python scripts/plot_fitness.py CMAES_rec1 --recording 1
-# (network_fit.jl reads [fitness] from config.toml: put recording = k in config.local.toml for a network fit)
+# (network_fit.jl reads [fitness] from config/ga/fitness.toml: put recording = k in config.local.toml for a network fit)
 
 # the fitness also fits the spread of each statistic: [fitness] width_weight (1 by default) adds
 # |IQR(model) - IQR(MEG)| / IQR(MEG) per statistic (columns dur_w, pow_w, rate_w); 0 gives the old fitness.
 # restart.jl keeps the value the run started with (0 for runs from before width terms)
-./run main.jl --fitness.width_weight=0 --output.out_dir=GA_data_no_width
+./run programs/main.jl --fitness.width_weight=0 --output.out_dir=GA_data_no_width
 python scripts/plot_fitness.py GA_data_no_width
 
 # fit the network to the MEG burst statistics (CMA-ES), starting from GA generation 70
-julia -t auto network_fit.jl --model.phenotype=GA_data/generations/Gen70
-julia -t auto network_fit.jl --model.phenotype=GA_data/generations/Gen70 --fit.out_dir=Network_fit_G2 --fit.start_global_coupling=2
-julia -t auto network_fit.jl --fit.local_parameters=[] --fit.spread_parameters=[]   # only G and v
+julia -t auto programs/network_fit.jl --model.phenotype=GA_data/generations/Gen70
+julia -t auto programs/network_fit.jl --model.phenotype=GA_data/generations/Gen70 --fit.out_dir=Network_fit_G2 --fit.start_global_coupling=2
+julia -t auto programs/network_fit.jl --fit.local_parameters=[] --fit.spread_parameters=[]   # only G and v
 python scripts/plot_violins.py 5 --ga-data Network_fit                              # violins of generation 5
 python scripts/plot_fitness.py Pipeline_network_fit                               # fitness per generation of a network fit
 python scripts/plot_fc.py 5                                                          # beta FC of the best phenotype of generation 5

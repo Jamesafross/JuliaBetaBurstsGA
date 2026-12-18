@@ -3,9 +3,9 @@
 # violins), but the next generation comes from the CMA-ES update
 # (src/ga/cmaes.jl) instead of selection and breeding.
 #
-#   julia -t auto cmaes.jl [GEN] [--cmaes.key=value ...]
+#   julia -t auto programs/cmaes.jl [GEN] [--cmaes.key=value ...]
 #
-# Output goes to CMAES_from_ga/ (settings in [cmaes] of config.toml):
+# Output goes to CMAES_from_ga/ (settings in [cmaes] in config/ga/cmaes.toml):
 #   Gen<g>/Phenotype<i>/       one folder per phenotype, as in the GA
 #                              (Phenotype1 is the distribution mean when
 #                              [cmaes] evaluate_mean = true)
@@ -17,7 +17,7 @@
 """
     cmaes_settings_from_config(cfg; project_root) -> NamedTuple
 
-Everything `run_cmaes!` needs, from `[cmaes]` (see config.toml) plus the
+Everything `run_cmaes!` needs, from `[cmaes]` (see config/ga/cmaes.toml) plus the
 solver, early-stopping and output settings shared with the GA.
 `population_size = 0` means Hansen's default `4 + ⌊3 ln n⌋`, and
 `num_trials = 0` means `[ga] num_trials`.
@@ -28,7 +28,7 @@ function cmaes_settings_from_config(cfg::AbstractDict; project_root::AbstractStr
     num_trials = section["num_trials"] > 0 ? section["num_trials"] : cfg["ga"]["num_trials"]
     solver_cfg = deepcopy(cfg)
     solver_cfg["ga"]["num_trials"] = num_trials
-    out_dir = isabspath(section["out_dir"]) ? section["out_dir"] : joinpath(project_root, section["out_dir"])
+    out_dir = path_in_project(project_root, section["out_dir"])
     start_file = section["start"]
     if start_file == "ga_best"
         start_file = try
@@ -41,7 +41,7 @@ function cmaes_settings_from_config(cfg::AbstractDict; project_root::AbstractStr
         end
     end
     if !isempty(start_file)
-        full_start = find_generation_path(isabspath(start_file) ? start_file : joinpath(project_root, start_file))
+        full_start = find_generation_path(path_in_project(project_root, start_file))
         start_file = isdir(full_start) ? best_phenotype_file_in_generation(full_start) : full_start
     end
     start = isempty(start_file) ? fill(0.5, n_genes) : chromosome_from_json(start_file, project_root)
@@ -74,7 +74,7 @@ CMA-ES), rebuilt from its parameter values so the current gene coding is
 used. `path` may be relative to the project folder.
 """
 function chromosome_from_json(path::AbstractString, project_root::AbstractString)
-    full_path = isabspath(path) ? path : joinpath(project_root, path)
+    full_path = path_in_project(project_root, path)
     isfile(full_path) || throw(ArgumentError("no phenotype file $full_path"))
     saved = JSON3.read(read(full_path, String))
     haskey(saved, :param_vec) || return Float64.(saved.chromosome)
@@ -171,13 +171,13 @@ end
 
 """Short description of a CMA-ES run, printed once at the start."""
 function cmaes_run_header(settings, params::CMAESParameters, first_gen::Integer)
-    sp = settings.solver_parameters
+    solver = settings.solver_parameters
     start = isempty(settings.start_file) ? "centre of the gene box" : settings.start_file
     # no elites in CMA-ES: the early-stop reference is everything scored so far this generation
-    early_stop = replace(fmt_early_stop(settings.early_stop, sp.num_trials), "the elites'" => "this generation's scores")
+    early_stop = replace(fmt_early_stop(settings.early_stop, solver.num_trials), "the elites'" => "this generation's scores")
     return """
     JuliaBetaBurstsGA CMA-ES  ·  generations $first_gen-$(settings.num_generations)  ·  λ = $(params.λ) candidates, μ = $(params.μ) parents$(settings.evaluate_mean ? " (+ the mean)" : "")  ·  $(Threads.nthreads()) threads
-    trials $(sp.num_trials) × $(fmt(trial_seconds(sp))) s at $(settings.sampling_rate) Hz  ·  seed $(settings.seed)  ·  fitness $(fmt_fitness_options())
+    trials $(solver.num_trials) × $(fmt(trial_seconds(solver))) s at $(settings.sampling_rate) Hz  ·  seed $(settings.seed)  ·  fitness $(fmt_fitness_options())
     start $start, sigma0 $(settings.sigma0)  ·  $early_stop  ·  log10-coded: $(fmt_log_scaled())
     output $(settings.out_dir)  ·  details in cmaes_log.txt"""
 end
@@ -230,13 +230,8 @@ function run_cmaes!(settings; restart_gen = nothing, io::IO = stdout)
         mean_fitness_now = settings.evaluate_mean ? fitnesses[1] : NaN
         n_scored = count(<(PENALTY_FITNESS), fitnesses[is_candidate])
         old_mean = copy(state.mean)
-        if n_scored == 0
-            # nothing to learn from: stay put and search closer to the mean
-            state.sigma /= 2
-            log_info("CMA-ES generation $gen: no candidate fully scored; halved sigma, mean unchanged")
-        else
-            update_cmaes!(state, candidates, ranking, params; n_scored, max_sigma = CMAES_MAX_SIGMA)
-        end
+        updated = update_or_shrink!(state, candidates, ranking, params; n_scored, max_sigma = CMAES_MAX_SIGMA)
+        updated || log_info("CMA-ES generation $gen: no candidate fully scored; halved sigma, mean unchanged")
         n_parents = n_scored == 0 ? 0 : min(n_scored, params.μ)
         mean_step = norm(reflect_into_unit.(state.mean) .- reflect_into_unit.(old_mean))
 
@@ -253,27 +248,12 @@ function run_cmaes!(settings; restart_gen = nothing, io::IO = stdout)
         log_info("\n" * report)
         settings.plots && save_violin_plot(gen, gen_dir, population, settings.n_top, settings)
 
-        evaluated = fitnesses .< PENALTY_FITNESS
-        append_progress_csv(joinpath(settings.out_dir, "progress.csv"), (
-            generation = gen,
-            mean_fitness = mean_fitness_now,
-            best_this_gen = any(evaluated) ? minimum(fitnesses[evaluated]) : NaN,
-            median_this_gen = any(evaluated) ? median(fitnesses[evaluated]) : NaN,
-            best_phenotype = idx_min,
-            n_phenotypes = length(population),
-            n_failed = count(!, evaluated) - count(stopped),
-            n_early_stopped = count(stopped),
-            n_parents = n_parents,
-            mean_step = mean_step,
-            sigma = state.sigma,
-            spread = spread_in_genes(state),
-            axis_ratio = axis_ratio(state),
-            minutes = round(elapsed / 60; digits = 2),
-        ))
+        append_progress_csv(joinpath(settings.out_dir, "progress.csv"),
+                            cmaes_progress_row(gen, state, fitnesses, stopped; mean_fitness = mean_fitness_now,
+                                               best_phenotype = idx_min, n_parents, mean_step, elapsed))
 
-        settings_id = cmaes_settings_id()
-        save_cmaes_state(joinpath(gen_dir, "cmaes_state.json"), state; generation = gen, settings_id)
-        save_cmaes_state(joinpath(settings.out_dir, "cmaes_state.json"), state; generation = gen, settings_id)
+        save_cmaes_state_files("cmaes_state.json", settings.out_dir, gen_dir, state;
+                               generation = gen, settings_id = cmaes_settings_id())
 
         if spread_in_genes(state) < settings.stop_spread
             println(io, "CMA-ES converged: spread $(fmt(spread_in_genes(state))) < stop_spread $(settings.stop_spread)")
@@ -283,6 +263,36 @@ function run_cmaes!(settings; restart_gen = nothing, io::IO = stdout)
     end
     println(io, "Final distribution mean: ", fmt_params(decode_params(reflect_into_unit.(state.mean))))
     return state
+end
+
+"""
+    cmaes_progress_row(gen, state, fitnesses, stopped; mean_fitness, best_phenotype,
+                       n_parents, mean_step, elapsed) -> NamedTuple
+
+One row of the CMA-ES `progress.csv`: the generation's fitnesses (best and
+median of the scored ones, failures and early stops counted), the
+distribution mean's fitness, and the state of the search after the update.
+"""
+function cmaes_progress_row(gen::Integer, state::CMAESState, fitnesses::AbstractVector,
+                            stopped::AbstractVector{Bool}; mean_fitness::Real, best_phenotype::Integer,
+                            n_parents::Integer, mean_step::Real, elapsed::Real)
+    scored = fitnesses[fitnesses .< PENALTY_FITNESS]
+    return (
+        generation = gen,
+        mean_fitness = mean_fitness,
+        best_this_gen = isempty(scored) ? NaN : minimum(scored),
+        median_this_gen = isempty(scored) ? NaN : median(scored),
+        best_phenotype = best_phenotype,
+        n_phenotypes = length(fitnesses),
+        n_failed = length(fitnesses) - length(scored) - count(stopped),
+        n_early_stopped = count(stopped),
+        n_parents = n_parents,
+        mean_step = mean_step,
+        sigma = state.sigma,
+        spread = spread_in_genes(state),
+        axis_ratio = axis_ratio(state),
+        minutes = round(elapsed / 60; digits = 2),
+    )
 end
 
 """Parameters as `name=value` pairs to 4 significant digits, on one line."""

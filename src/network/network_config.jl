@@ -1,5 +1,5 @@
-# network.toml: the settings of the network simulations and the functional
-# connectivity analysis. It is checked the same way as config.toml (see
+# config/network: the settings of the network simulations and the functional
+# connectivity analysis. It is checked the same way as the GA settings in config/ga (see
 # src/io/load_config.jl): unknown keys, wrong types and out-of-range values
 # stop the run with a list of every problem, and any key can be overridden
 # on the command line with --section.key=value.
@@ -130,7 +130,7 @@ const NETWORK_CONFIG_SCHEMA = Dict{String,Vector{ConfigKey}}(
 """
     check_network_config(raw) -> Dict
 
-Check a parsed network.toml against `NETWORK_CONFIG_SCHEMA`, fill in
+Check the parsed network settings against `NETWORK_CONFIG_SCHEMA`, fill in
 defaults, and throw a `ConfigError` listing every problem.
 """
 function check_network_config(raw::AbstractDict)
@@ -184,14 +184,15 @@ function check_network_config(raw::AbstractDict)
 end
 
 """
-    load_network_config(path; args = String[], use_local = true) -> Dict
+    load_network_config(path = NETWORK_CONFIG_DIR; args = String[], use_local = true) -> Dict
 
-Read network.toml, then `network.local.toml` next to it if it exists (its
-keys win; see `merge_local_config!`), apply `--section.key=value` overrides
-from `args` and check it.
+Read the network settings (the files in config/network, or one TOML file
+such as the `network.toml` a run saved; see `read_config_files`), then
+`network.local.toml` if it exists (its keys win; see `merge_local_config!`),
+apply `--section.key=value` overrides from `args` and check the result.
 """
-function load_network_config(path::AbstractString; args = String[], use_local::Bool = true)
-    raw = TOML.parsefile(path)
+function load_network_config(path::AbstractString = NETWORK_CONFIG_DIR; args = String[], use_local::Bool = true)
+    raw = read_config_files(path)
     use_local && merge_local_config!(raw, path)
     apply_overrides!(raw, args)
     return check_network_config(raw)

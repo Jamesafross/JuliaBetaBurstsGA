@@ -17,18 +17,18 @@ Julia 1.11 or later. HMMMAR.jl is installed from GitHub automatically.
     julia --project=. -e 'using Pkg; Pkg.resolve(); Pkg.instantiate()'
 
 Every script switches to this folder's packages by itself
-(`activate_project.jl`), so `julia cmaes.jl` is enough: no `--project=.`
+(`src/setup/activate_project.jl`), so `julia programs/cmaes.jl` is enough: no `--project=.`
 needed. Julia's thread count is fixed when it starts, so either add `-t auto`
-(`julia -t auto cmaes.jl`) or set it once in `~/.bashrc`:
+(`julia -t auto programs/cmaes.jl`) or set it once in `~/.bashrc`:
 
     export JULIA_NUM_THREADS=auto
 
-after which plain `julia main.jl`, `julia cmaes.jl` etc. use every core. A
+after which plain `julia programs/main.jl`, `julia programs/cmaes.jl` etc. use every core. A
 script started on one thread prints a warning.
 
 Simplest of all: the `./run` script in this folder does it for you
 (`julia -t auto --project=. ...`), so the commands below are written as
-`./run main.jl`. Plain `julia -t auto main.jl` works just the same.
+`./run programs/main.jl`. Plain `julia -t auto programs/main.jl` works just the same.
 
 ### The `ga` command
 
@@ -38,7 +38,7 @@ To run things by short name from any folder, install the `ga` command once:
 
 Then, from anywhere:
 
-    ga run main                        # new GA run (main.jl)
+    ga run main                        # new GA run (programs/main.jl)
     ga run main 70                     # carry on the GA from GA_data/generations/Gen70 (restart.jl 71)
     ga run main latest                 # carry on from the last finished generation
     ga run main --ga.mode=nsga2        # overrides work as before
@@ -65,12 +65,12 @@ global one. The link points at this clone, so `git pull` updates `ga` too.
 
 ## Run
 
-    ./run main.jl                                # GA from a random population
-    ./run restart.jl GEN                         # restart from GA_data/generations/Gen<GEN-1>
-    ./run pipeline.jl                            # GA, then the network fit once [pipeline] says (see docs: running.md)
-    ./run cmaes.jl                               # CMA-ES instead of the GA (rerun to resume)
-    ./run scripts/make_meg_reference.jl          # recompute meg_data/real_data_*.txt
-    ./run test/runtests.jl                       # tests
+    ./run programs/main.jl                                # GA from a random population
+    ./run programs/restart.jl GEN                         # restart from GA_data/generations/Gen<GEN-1>
+    ./run programs/pipeline.jl                            # GA, then the network fit once [pipeline] says (see docs: running.md)
+    ./run programs/cmaes.jl                               # CMA-ES instead of the GA (rerun to resume)
+    ./run scripts/make_meg_reference.jl                   # recompute meg_data/real_data_*.txt
+    ./run test/runtests.jl                                # tests
 
 Other scripts in `scripts/`: `generation_report.jl GEN`, `convert_meg_to_jld2.jl`,
 `fitness_of_phenotype.jl GEN PH`, `population_diversity.jl GEN`, `threshold_test_data.jl`,
@@ -78,22 +78,26 @@ Other scripts in `scripts/`: `generation_report.jl GEN`, `convert_meg_to_jld2.jl
 
 ## Config
 
-All settings are in `config.toml`. It is checked when a run starts: an
-unknown section or key (a typo), a missing required key, a wrong type or an
-out-of-range value stops the run with a list of every problem. Optional keys
-get their defaults (see `CONFIG_SCHEMA` in `src/io/load_config.jl`).
+All settings are in the `config/` folder, one small file per topic:
+`config/ga/` for the GA (and CMA-ES, the sweep and the pipeline) and
+`config/network/` for the network model. `config/README.md` lists which
+section is in which file. The files of a folder are read as one config. It
+is checked when a run starts: an unknown section or key (a typo), a missing
+required key, a wrong type or an out-of-range value stops the run with a
+list of every problem. Optional keys get their defaults (see
+`CONFIG_SCHEMA` in `src/io/load_config.jl`).
 
 Any setting can be overridden on the command line without editing the file:
 
-    ./run main.jl --ga.population_size=200 --solver.trial_duration_ms=80000
+    ./run programs/main.jl --ga.population_size=200 --solver.trial_duration_ms=80000
 
 Each run saves the config it actually used (overrides and defaults included)
 to `GA_data/config_<timestamp>.toml` and `GA_data/config_latest.toml`.
 
 Settings for one machine (email addresses, run sizes on a server) go in
-`config.local.toml` next to `config.toml`, not in `config.toml` itself. It
+`config.local.toml` in the repository folder, not in `config/` itself. It
 is gitignored, so `git pull` never conflicts with it. It only needs the keys
-that differ; they replace the values in `config.toml`, everything else is
+that differ; they replace the values in `config/ga`, everything else is
 kept, and the result is checked the same way (command-line overrides still
 win). For example:
 
@@ -105,7 +109,7 @@ win). For example:
     [ga]
     population_size = 200
 
-`network.toml` works the same way with `network.local.toml`.
+`config/network` works the same way with `network.local.toml`.
 
 ## Early stopping
 
@@ -136,7 +140,7 @@ close contenders get more trials. See docs/src/running.md.
 ## Mutation and diversity
 
 How children are made and how spread out the population stays are set in
-`[mutation]` and `[diversity]`; the values in `config.toml` are the GA's
+`[mutation]` and `[diversity]`; the values in `config/ga/ga.toml` are the GA's
 original settings, so an old run restarts unchanged. Distances are in gene
 units: the root mean square gene difference, where 0.1 is about 10% of each
 parameter's range and uniformly random phenotypes are about 0.41 apart.
@@ -161,7 +165,7 @@ Each generation's summary and `progress.csv` (`gene_spread_population`,
 
 Settings to escape a plateau, e.g. when restarting at generation 41:
 
-    ./run restart.jl 41 --mutation.rate=0.1 --mutation.strength=0.1 --mutation.rate_max=0.3 --mutation.strength_max=0.25 --mutation.stagnation_soft=3 --mutation.stagnation_hard=20 --mutation.improvement_tol=0.03 --mutation.min_genes_mutated=1 --mutation.tournament_size=2 --diversity.elite_min_distance=0.03 --diversity.n_local_random=10
+    ./run programs/restart.jl 41 --mutation.rate=0.1 --mutation.strength=0.1 --mutation.rate_max=0.3 --mutation.strength_max=0.25 --mutation.stagnation_soft=3 --mutation.stagnation_hard=20 --mutation.improvement_tol=0.03 --mutation.min_genes_mutated=1 --mutation.tournament_size=2 --diversity.elite_min_distance=0.03 --diversity.n_local_random=10
 
 ## Genotype coding
 
@@ -180,7 +184,7 @@ generation saved with another coding restarts with the same parameters.
 
 `cmaes.jl` fits the same model with CMA-ES instead of the GA; the GA is
 unchanged. CMA-ES still runs in generations: each one draws `λ` candidates
-(30 in config.toml; the textbook default for 25 genes is 13) from a multivariate normal over the genes, scores them with
+(30 in `config/ga/cmaes.toml`; the textbook default for 25 genes is 13) from a multivariate normal over the genes, scores them with
 the GA's pipeline (same trials, fitness, common noise per generation,
 early stopping, reports and violins), and moves the distribution towards
 the better half. The distribution mean is scored too (`Phenotype1`) and is
@@ -192,7 +196,7 @@ bounds.
 
 CMA-ES is best at refining a good region, so by default it starts from the
 GA's best phenotype with small steps (`start = "ga_best"`, `sigma0 = 0.1`,
-output in `CMAES_from_ga/`): just `./run cmaes.jl`. With no GA run
+output in `CMAES_from_ga/`): just `./run programs/cmaes.jl`. With no GA run
 yet it starts from the centre of the box and warns. Started from the centre
 with `sigma0 = 0.3` it wanders in this rugged landscape.
 
@@ -211,7 +215,7 @@ the docs page "CMA-ES optimiser".
 - `src/bursts/hmm_bursts.jl` imports `HMMMAR.hmm_burst_detect_and_stats` and
   wraps it as `hmm_burst_stats(data, fs)` (rows × time → per-row burst
   duration, power, rate and interval). Settings come from `[hmm]` in
-  config.toml.
+  `config/ga/bursts.toml`.
 - GA: `src/ga/evaluate_generation.jl` simulates each phenotype's trials and
   calls `run_hmm_on_phenotype`, which runs `hmm_burst_stats` on the trials
   (one HMM per trial, threaded) and writes `pop_current_burst_*.txt`.
@@ -223,25 +227,38 @@ To use a newer HMMMAR after it changes: `julia --project=. -e 'using Pkg; Pkg.up
 
 ## Layout
 
-    main.jl, restart.jl    entry points (GA)
-    pipeline.jl            entry point (GA, then the network fit)
-    cmaes.jl               entry point (CMA-ES)
-    sweep.jl               entry point (parameter sweep)
-    init.jl                loads the code, config.toml and the log
-    config.toml            all settings: [ga] [solver] [hmm] [meg] [fitness] [output] [cmaes] [sweep]
+    README.md, Project.toml
+    run                    ./run X.jl = julia -t auto --project=. X.jl
+    install.sh, bin/ga     the `ga` command (ga run main, ga test, ...)
+    config/                every setting, one small file per topic (see config/README.md)
+      ga/                  GA, CMA-ES, sweep and pipeline settings
+      network/             network model and network fit settings
+    programs/              what you start (each has its usage at the top)
+      main.jl              GA from a random population
+      restart.jl           carry on a GA from a saved generation
+      per_recording.jl     one GA per MEG recording, side by side
+      pipeline.jl          GA, then the network fit
+      cmaes.jl             CMA-ES
+      sweep.jl             parameter sweep
+      network.jl           one network run
+      network_fit.jl       fit the network to the MEG burst statistics
+      fc_fit.jl            fit the network's functional connectivity
+    scripts/               tools and plots (make_meg_reference, plot_violins, ...)
     src/
-      load_code.jl         includes everything below (used by init.jl and the tests)
+      setup/               what every program includes first: activate_project.jl,
+                           init.jl (GA code, settings, log), init_network.jl (network)
+      load_code.jl         includes the folders below (used by init.jl and the tests)
       types.jl             MassModelParameters, Phenotype, SolverParameters, bounds
       model/               neural mass model, Euler-Maruyama, parameter bounds
-      ga/                  run_ga!, evaluation, fitness, selection, operators
+      ga/                  run_ga!, evaluation, fitness, selection, operators, CMA-ES
       bursts/              HMM burst statistics, MEG reference, threshold method
-      io/                  config, logging, JSON output, restart, .mat conversion
-    scripts/               one-off tools
-    test/runtests.jl
-    meg_data/              MEG reference statistics (raw_data/ is not tracked)
-    GA_data/               GA output (not tracked)
-    CMAES_from_ga/            CMA-ES output (not tracked)
-    Sweep_data/            sweep output (not tracked)
+      network/             78-region network model, connectome, network fits
+      io/                  settings, logging, JSON output, reports, plots, email
+    test/                  runtests.jl (and test_network.jl)
+    docs/                  the documentation site
+    dynamics/              drive-plane bifurcation analysis (its own environment)
+    meg_data/              MEG reference statistics (not tracked)
+    GA_data/, CMAES_from_ga/, Sweep_data/, Network_fit/, ...   run output (not tracked)
 
 ## Tracking a run
 
@@ -290,14 +307,14 @@ interval, and whether a phenotype bursts or blows up at all.
 **Sweep** (no optimisation): `sweep.jl` evaluates many phenotypes sampled
 across the parameter bounds with a Latin hypercube, through the same
 simulation and HMM pipeline as the GA, with no selection. Settings are in
-`[sweep]` of config.toml (sample count, trials per phenotype, trial length,
+`[sweep]` in `config/ga/sweep.toml` (sample count, trials per phenotype, trial length,
 design, seed, a box around one phenotype). Shorter and fewer trials than the
 GA are fine here: the noise averages out over many phenotypes.
 
-    ./run sweep.jl
-    ./run sweep.jl --sweep.n_samples=500 --sweep.num_trials=5
+    ./run programs/sweep.jl
+    ./run programs/sweep.jl --sweep.n_samples=500 --sweep.num_trials=5
     # local sweep: ±10% of each range around a GA phenotype
-    ./run sweep.jl --sweep.out_dir=Sweep_local \
+    ./run programs/sweep.jl --sweep.out_dir=Sweep_local \
         --sweep.center=GA_data/generations/Gen50/Phenotype3/phenotype3.json --sweep.width=0.2
 
 Output goes to `Sweep_data/` in the same layout as a GA generation
@@ -356,12 +373,12 @@ velocity (m/s). See `src/network/network_model.jl`.
 
     julia scripts/download_connectome.jl                       # once: data/connectome/
     ./run scripts/meg_functional_connectivity.jl data          # once: MEG FC from your .mat files
-    ./run network.jl --model.phenotype=GA_data/generations/Gen40           # one network run
+    ./run programs/network.jl --model.phenotype=GA_data/generations/Gen40           # one network run
     ./run scripts/network_sweep.jl                             # coupling × velocity sweep
 
-Settings are in `network.toml` (checked like config.toml; override any key
+Settings are in `config/network/` (checked like the GA settings; override any key
 with `--section.key=value`). The HMM settings come from `[hmm]` in
-config.toml. `model.phenotype` takes a `phenotype<i>.json` file or a
+`config/ga/bursts.toml`. `model.phenotype` takes a `phenotype<i>.json` file or a
 `GA_data/generations/Gen<g>` folder (its best phenotype by mean fitness).
 
 - The MEG script prints how well the structure matches the MEG AEC for both
@@ -410,4 +427,4 @@ analyse (the HMM per region). A 60 s sweep point without bursts takes about
 Code: `src/network/` (`connectome.jl`, `network_model.jl`,
 `regional_heterogeneity.jl`, `functional_connectivity.jl`,
 `network_analysis.jl`, `network_config.jl`, `network_plots.jl`), loaded by
-`init_network.jl`. Connectome source and licence: `data/connectome/README.md`.
+`src/setup/init_network.jl`. Connectome source and licence: `data/connectome/README.md`.

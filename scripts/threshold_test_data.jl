@@ -3,7 +3,7 @@
 #
 #   julia -t auto scripts/threshold_test_data.jl
 
-include(joinpath(@__DIR__, "..", "init.jl"))
+include(joinpath(@__DIR__, "..", "src", "setup", "init.jl"))
 
 """
     generate_threshold_test_data(n_phenotypes; solver_parameters, num_trials, sampling_rate, q)

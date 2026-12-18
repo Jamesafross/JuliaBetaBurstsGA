@@ -41,7 +41,7 @@ do, the one written to most recently.
 
 The figure is saved in the phenotype's folder as beta_fc.png unless --out
 is given. Region names come from region_labels.txt and the MEG AEC from
-meg_beta_aec.csv in the fit folder, both written when network_fit.jl starts. Remember the MEG region order is not confirmed (network.toml
+meg_beta_aec.csv in the fit folder, both written when network_fit.jl starts. Remember the MEG region order is not confirmed (config/network
 connectome.region_order).
 """
 

@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Run a Julia script of this project on every core, from anywhere:
 #
-#   ./run main.jl --ga.mode=nsga2
-#   ./run restart.jl 25
+#   ./run programs/main.jl --ga.mode=nsga2
+#   ./run programs/restart.jl 25
 #   ./run test/runtests.jl
 #
 # The same as `julia -t auto --project=<this folder> ...`.

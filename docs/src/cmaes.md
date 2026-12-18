@@ -7,7 +7,7 @@ selection and breeding. The GA is unchanged: `main.jl` still runs the GA,
 (`GA_data/` and `CMAES_from_ga/`), so both can be run and compared.
 
 ```
-julia -t auto cmaes.jl
+julia -t auto programs/cmaes.jl
 ```
 
 ## How it works
@@ -45,7 +45,7 @@ save its state as a readable JSON file.
 - the reports: `Gen<g>/summary.txt`, `Gen<g>/violins.png`,
   `Gen<g>/gen_info.json`, `progress.csv` and a log (`cmaes_log.txt`).
 
-## Settings (`[cmaes]` in config.toml)
+## Settings (`[cmaes]` in `config/ga/cmaes.toml`)
 
 | key | default | meaning |
 |---|---|---|
@@ -61,7 +61,7 @@ save its state as a readable JSON file.
 
 Overrides work as for the GA:
 
-    julia -t auto cmaes.jl --cmaes.population_size=40 --cmaes.start=GA_data/generations/Gen50/Phenotype3/phenotype3.json
+    julia -t auto programs/cmaes.jl --cmaes.population_size=40 --cmaes.start=GA_data/generations/Gen50/Phenotype3/phenotype3.json
 
 ## Noisy fitness
 
@@ -74,7 +74,7 @@ The fitness of a phenotype changes from one set of trials to the next
 - **averaging over the best half**: the mean moves to a weighted average of
   `μ` candidates, which smooths out the noise in any one score. A larger
   `population_size` averages more and gives steadier progress for more
-  evaluations per generation. config.toml uses 30 (`μ` = 15 parents)
+  evaluations per generation. `config/ga/cmaes.toml` uses 30 (`μ` = 15 parents)
   rather than the textbook 13 (`μ` = 6), because with a fitness noise of a
   few % six parents let lucky scores pull the mean around, and the cost
   per generation is still under a quarter of a GA generation; use
@@ -147,11 +147,11 @@ spread over the whole box, is better at finding the right region.
 So by default CMA-ES starts from the GA's best phenotype with small first
 steps (`start = "ga_best"`, `sigma0 = 0.1`, output in `CMAES_from_ga/`):
 
-    julia -t auto cmaes.jl
+    julia -t auto programs/cmaes.jl
 
 For a search of the whole box from its centre instead:
 
-    julia -t auto cmaes.jl --cmaes.start= --cmaes.sigma0=0.3 --cmaes.out_dir=CMAES_centre
+    julia -t auto programs/cmaes.jl --cmaes.start= --cmaes.sigma0=0.3 --cmaes.out_dir=CMAES_centre
 
 Watch `mean_fitness`, `sigma` and `mean_step` in `progress.csv`: the mean's
 fitness should fall and stay near the best, σ should shrink slowly, and
@@ -165,8 +165,8 @@ The state (mean, σ, C and the two evolution paths) is saved as JSON after
 every generation. Rerun the same command and it carries on after the last
 finished generation:
 
-    julia -t auto cmaes.jl                # carries on from CMAES_from_ga/cmaes_state.json
-    julia -t auto cmaes.jl 12             # reruns from the state after generation 11
+    julia -t auto programs/cmaes.jl                # carries on from CMAES_from_ga/cmaes_state.json
+    julia -t auto programs/cmaes.jl 12             # reruns from the state after generation 11
 
 Generation `g` always draws the same candidates from the same state, so a
 restart repeats a generation exactly. A state saved with a different gene

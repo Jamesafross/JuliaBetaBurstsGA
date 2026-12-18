@@ -33,7 +33,7 @@
 # (defaults: 6 × 6 × 80 = 2880), about one GA generation per length.
 
 const LOG_NAME = "trial_noise_log.txt"
-include(joinpath(@__DIR__, "..", "init.jl"))
+include(joinpath(@__DIR__, "..", "src", "setup", "init.jl"))
 
 """
     best_phenotypes(gen_dir, n) -> Vector{Phenotype}

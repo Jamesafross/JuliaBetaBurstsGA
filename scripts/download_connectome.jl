@@ -11,7 +11,7 @@
 # The files are fetched from a fixed commit, so the result is always the same.
 # See data/connectome/README.md.
 
-include(joinpath(@__DIR__, "..", "activate_project.jl"))
+include(joinpath(@__DIR__, "..", "src", "setup", "activate_project.jl"))
 
 using MAT, DelimitedFiles, LinearAlgebra, Statistics
 include(joinpath(@__DIR__, "..", "src", "network", "connectome.jl"))
@@ -37,7 +37,7 @@ save_connectome(OUTPUT_DIR, aal78)
 
 connected = aal78.weights .> 0
 println("Saved $(number_of_regions(aal78)) regions to $(normpath(OUTPUT_DIR)) (standard AAL order;")
-println("network.toml's connectome.region_order picks the order the model uses).")
+println("config/network's connectome.region_order picks the order the model uses).")
 println("  connections: $(round(100 * mean(connected[.!I(78)]); digits = 1))% of pairs")
 println("  tract length: median $(round(median(aal78.tract_lengths_mm[connected]); digits = 1)) mm, " *
         "max $(round(maximum(aal78.tract_lengths_mm); digits = 1)) mm")

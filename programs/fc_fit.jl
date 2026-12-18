@@ -1,16 +1,16 @@
 # Fit the 78-region network's beta functional connectivity to the
 # structural connectome (or to the MEG FC) with CMA-ES.
 #
-#   julia -t auto fc_fit.jl [--section.key=value ...]
+#   julia -t auto programs/fc_fit.jl [--section.key=value ...]
 #
 # e.g. starting from the best phenotype of the GA's generation 70, or from
 # the burst fit's latest mean:
-#   julia -t auto fc_fit.jl --model.phenotype=GA_data/generations/Gen70
-#   julia -t auto fc_fit.jl --model.phenotype=Network_fit/generations/Gen30/Phenotype1/phenotype1.json
+#   julia -t auto programs/fc_fit.jl --model.phenotype=GA_data/generations/Gen70
+#   julia -t auto programs/fc_fit.jl --model.phenotype=Network_fit/generations/Gen30/Phenotype1/phenotype1.json
 #
 # A separate optimisation from network_fit.jl (which fits the burst
 # statistics): each candidate's score is 1 - similarity of its beta AEC to
-# the target, so no HMM is run. Settings in [fc_fit] of network.toml:
+# the target, so no HMM is run. Settings in [fc_fit] in config/network/fc_fit.toml:
 #
 #   target    "structure" (the connectome weights, as scaled in [connectome])
 #             or "meg" (the MEG beta AEC, [analysis] meg_fc)
@@ -44,10 +44,10 @@
 #   python scripts/plot_fc.py 5 --fit-dir FC_fit
 
 const LOG_NAME = "fc_fit_log.txt"
-include(joinpath(@__DIR__, "init_network.jl"))
+include(joinpath(@__DIR__, "..", "src", "setup", "init_network.jl"))
 
 const PENALTY_FITNESS = 1e9
-const ga_config = load_config(joinpath(project_root, "config.toml"))
+const ga_config = load_config()
 set_log_scaled!(ga_config["genotype"]["log_scale"])   # local parameters coded as in the GA
 
 config = network_config

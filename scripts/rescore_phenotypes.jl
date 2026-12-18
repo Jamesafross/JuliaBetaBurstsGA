@@ -14,7 +14,7 @@
 # Each phenotype's burst statistics go to Rescore_data/<k>/.
 
 const LOG_NAME = "rescore_log.txt"
-include(joinpath(@__DIR__, "..", "init.jl"))
+include(joinpath(@__DIR__, "..", "src", "setup", "init.jl"))
 
 paths = script_args()
 isempty(paths) && error("usage: julia -t auto scripts/rescore_phenotypes.jl FILE.json [FILE.json ...]")

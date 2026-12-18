@@ -9,7 +9,7 @@
 # and its distance to the best and to its nearest better phenotype. Distances
 # are in gene units (genes run 0-1 between each parameter's bounds).
 
-include(joinpath(@__DIR__, "..", "init.jl"))
+include(joinpath(@__DIR__, "..", "src", "setup", "init.jl"))
 
 args = script_args()
 isempty(args) && error("usage: julia scripts/population_diversity.jl GEN [N_TOP]")

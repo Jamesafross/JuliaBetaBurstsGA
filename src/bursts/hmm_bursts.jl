@@ -22,7 +22,7 @@ const BURST_STAT_SUFFIXES = (
     hmm_options_from_config(cfg) -> NamedTuple
 
 Keyword arguments for `hmm_burst_detect_and_stats` from the optional `[hmm]`
-section of config.toml. Missing keys fall back to the HMMMAR defaults
+section of config/ga. Missing keys fall back to the HMMMAR defaults
 (100 Hz, 4 s dummy trials, lags 11, K = 3, Gamma threshold 2/3, 13-30 Hz,
 5 random initialisations, tolerance 1e-5).
 

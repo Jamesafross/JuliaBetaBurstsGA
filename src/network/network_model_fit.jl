@@ -25,7 +25,7 @@
 # how the coupling shapes the network's connectivity.
 #
 # CMA-ES itself is the code in src/ga/cmaes.jl, used unchanged. Run with
-# network_fit.jl; settings in [fit] of network.toml.
+# network_fit.jl; settings in [fit] in config/network/fit.toml.
 
 """
 One fitted quantity: its `name`, its range (`low`, `high`) and whether its
@@ -53,33 +53,44 @@ function value_to_gene(gene::FitGene, value::Real)
 end
 
 """
+    shared_fit_settings(section, config; project_root) -> NamedTuple
+
+The settings that the burst fit (`[fit]`) and the FC fit (`[fc_fit]`) in
+config/network have in common: what is fitted and its ranges, where the
+search starts, how long CMA-ES runs and where the output goes.
+"""
+function shared_fit_settings(section::AbstractDict, config::AbstractDict; project_root::AbstractString)
+    return (
+        local_parameters          = Symbol.(section["local_parameters"]),
+        spread_parameters         = Symbol.(section["spread_parameters"]),
+        global_coupling_range     = Tuple(section["global_coupling_range"]),
+        conduction_velocity_range = Tuple(section["conduction_velocity_range"]),
+        max_spread                = section["max_spread"],
+        start_spread              = section["start_spread"],
+        start_conduction_velocity = config["coupling"]["conduction_velocity"],
+        num_generations           = section["num_generations"],
+        population_size           = section["population_size"],
+        start_sigma               = section["start_sigma"],
+        num_trials                = section["num_trials"],
+        evaluate_mean             = section["evaluate_mean"],
+        seed                      = section["seed"],
+        out_dir                   = path_in_project(project_root, section["out_dir"]),
+        heterogeneity             = heterogeneity_settings_from_config(config),
+    )
+end
+
+"""
     network_fit_settings_from_config(config; project_root) -> NamedTuple
 
-Everything the network fit needs, from the `[fit]` section of network.toml
-plus the simulation, coupling and heterogeneity settings it starts from.
+Everything the network fit needs: the settings it shares with the FC fit
+(`shared_fit_settings` of `[fit]`), plus where the global coupling starts
+(`[fit] start_global_coupling`) and whether each candidate's functional
+connectivity is saved (`[fit] save_fc`).
 """
 function network_fit_settings_from_config(config::AbstractDict; project_root::AbstractString)
     fit = config["fit"]
-    out_dir = isabspath(fit["out_dir"]) ? fit["out_dir"] : joinpath(project_root, fit["out_dir"])
-    return (
-        local_parameters          = Symbol.(fit["local_parameters"]),
-        spread_parameters         = Symbol.(fit["spread_parameters"]),
-        global_coupling_range     = Tuple(fit["global_coupling_range"]),
-        conduction_velocity_range = Tuple(fit["conduction_velocity_range"]),
-        max_spread                = fit["max_spread"],
-        start_spread              = fit["start_spread"],
-        start_global_coupling     = fit["start_global_coupling"],
-        start_conduction_velocity = config["coupling"]["conduction_velocity"],
-        num_generations           = fit["num_generations"],
-        population_size           = fit["population_size"],
-        start_sigma               = fit["start_sigma"],
-        num_trials                = fit["num_trials"],
-        evaluate_mean             = fit["evaluate_mean"],
-        save_fc                   = fit["save_fc"],
-        seed                      = fit["seed"],
-        out_dir                   = out_dir,
-        heterogeneity             = heterogeneity_settings_from_config(config),
-    )
+    return merge(shared_fit_settings(fit, config; project_root),
+                 (start_global_coupling = fit["start_global_coupling"], save_fc = fit["save_fc"]))
 end
 
 """
@@ -228,7 +239,7 @@ function score_candidate(output, candidate_dir::AbstractString, sampling_rate::R
         terms = fitness_terms(meg_data_dir, candidate_dir; fitness_options...)
         return (fitness = sum(terms), terms, n_without_bursts, err = nothing)
     catch e
-        e isa ArgumentError && occursin("no finite values", e.msg) || rethrow()
+        is_no_bursts_error(e) || rethrow()
         return (fitness = PENALTY_FITNESS, terms = nothing, n_without_bursts, err = "no bursts in any region")
     end
 end
@@ -237,7 +248,7 @@ end
     fc_settings_from_config(config, n_regions; meg_fc_path) -> NamedTuple
 
 How the network fit computes each candidate's functional connectivity: the
-envelope correlation settings of [analysis] in network.toml (`band`,
+envelope correlation settings of [analysis] in config/network/analysis.toml (`band`,
 `orthogonalisation`, `window_s`) and the MEG beta AEC to compare with
 (`meg_aec`, `nothing` if scripts/meg_functional_connectivity.jl has not been
 run or its region count differs from the network's).
@@ -281,7 +292,7 @@ end
     save_candidate_fc(candidate_dir, aec, aec_vs_meg, fc_settings)
 
 Save a candidate's beta AEC as `beta_aec.csv` (the plain matrix, regions in
-network.toml's region order) and `functional_connectivity.jld2` (the matrix,
+config/network's region order) and `functional_connectivity.jld2` (the matrix,
 its correlation with the MEG AEC and the settings used).
 """
 function save_candidate_fc(candidate_dir::AbstractString, aec::AbstractMatrix, aec_vs_meg::Real, fc_settings)
@@ -448,22 +459,75 @@ fit_settings_id(genes::Vector{FitGene}) =
     Dict{String,Any}("genes" => join(("$(g.name)[$(g.low),$(g.high)$(g.log_scale ? ",log" : "")]" for g in genes), " "))
 
 """
-    start_network_fit_state(setup) -> (state, first_gen)
+    fit_cmaes_parameters(settings, n_genes) -> CMAESParameters
 
-The latest saved state in the output folder if there is one (a stopped run
-carries on), otherwise a fresh CMA-ES state at the starting genes.
+The CMA-ES constants of a network fit: `settings.population_size`
+candidates per generation, or Hansen's default for `n_genes` genes when it
+is 0.
 """
-function start_network_fit_state(setup)
+function fit_cmaes_parameters(settings, n_genes::Integer)
+    population_size = settings.population_size > 0 ? settings.population_size : default_cmaes_population(n_genes)
+    return cmaes_parameters(n_genes, population_size)
+end
+
+"""
+    resume_or_start_fit(setup, settings_id; name, other_settings_message) -> (state, first_gen)
+
+Where a network fit (`name`, e.g. "network fit") starts: the latest state
+saved in its output folder (`fit_state.json`) if there is one, so a stopped
+fit carries on, otherwise a fresh CMA-ES state at the starting genes
+(`starting_genes`) with step size `[fit] start_sigma`. A saved state made
+with other genes (another `settings_id`) is refused with
+`other_settings_message`.
+"""
+function resume_or_start_fit(setup, settings_id::AbstractDict; name::AbstractString,
+                             other_settings_message::AbstractString)
     path = joinpath(setup.settings.out_dir, "fit_state.json")
     if isfile(path)
-        state, generation, settings_id = load_cmaes_state(path)
-        settings_id == fit_settings_id(setup.genes) || throw(ArgumentError(
-            "$path was saved with other fitted genes ($(settings_id["genes"])); use a new --fit.out_dir"))
-        log_info("Resuming the network fit from $path (generation $generation)")
+        state, generation, saved_settings_id = load_cmaes_state(path)
+        saved_settings_id == settings_id ||
+            throw(ArgumentError("$path $other_settings_message (saved with $(saved_settings_id))"))
+        log_info("Resuming the $name from $path (generation $generation)")
         return state, generation + 1
     end
     return initial_cmaes_state(starting_genes(setup.genes, setup.settings, setup.start_params),
                                setup.settings.start_sigma), 1
+end
+
+"""
+    draw_fit_candidates(state, params, settings, gen, label) -> (sampled, candidates_x)
+
+The candidates of generation `gen` of a network fit. The `λ` draws are
+seeded from `(settings.seed, gen, label)`, so a rerun draws the same ones.
+`sampled` holds the raw draws (one column each), which the CMA-ES update
+needs; `candidates_x` holds the gene vectors that are evaluated: each draw
+reflected into [0, 1], with the distribution mean first when
+`settings.evaluate_mean`.
+"""
+function draw_fit_candidates(state::CMAESState, params::CMAESParameters, settings, gen::Integer,
+                             label::AbstractString)
+    rng = Xoshiro(hash((settings.seed, gen, label)))
+    sampled = sample_candidates(state, params.λ, rng)
+    candidates_x = [reflect_into_unit.(column) for column in eachcol(sampled)]
+    settings.evaluate_mean && pushfirst!(candidates_x, reflect_into_unit.(state.mean))
+    return sampled, candidates_x
+end
+
+"""
+    update_fit_distribution!(state, sampled, fitnesses, params; evaluate_mean) -> n_scored
+
+Move the CMA-ES distribution of a network fit after one generation. Only
+the sampled candidates count (the distribution mean, evaluated first with
+`evaluate_mean`, is left out); they are ranked by fitness, failures last,
+and passed to `update_or_shrink!`. Returns how many of them were scored.
+"""
+function update_fit_distribution!(state::CMAESState, sampled::AbstractMatrix, fitnesses::AbstractVector,
+                                  params::CMAESParameters; evaluate_mean::Bool)
+    sampled_fitnesses = fitnesses[(evaluate_mean ? 2 : 1):end]
+    n_scored = count(<(PENALTY_FITNESS), sampled_fitnesses)
+    ranking = cmaes_ranking(sampled_fitnesses, fill(NaN, params.λ), falses(params.λ))
+    update_or_shrink!(state, sampled, ranking, params; n_scored, max_sigma = CMAES_MAX_SIGMA)
+    return n_scored
 end
 
 """
@@ -497,13 +561,12 @@ parameters, connectome and MEG folder (see network_fit.jl). Each generation:
 """
 function run_network_fit!(setup; io::IO = stdout)
     settings, genes = setup.settings, setup.genes
-    n_genes = length(genes)
-    population_size = settings.population_size > 0 ? settings.population_size : default_cmaes_population(n_genes)
-    params = cmaes_parameters(n_genes, population_size)
-    state, first_gen = start_network_fit_state(setup)
+    params = fit_cmaes_parameters(settings, length(genes))
+    settings_id = fit_settings_id(genes)
+    state, first_gen = resume_or_start_fit(setup, settings_id; name = "network fit",
+        other_settings_message = "was saved with other fitted genes; use a new --fit.out_dir")
     fc_settings = get(setup, :fc, nothing)
     fc_settings === nothing || save_fc_reference(settings.out_dir, setup.connectome, fc_settings)
-    offset = settings.evaluate_mean ? 1 : 0
 
     for gen in first_gen:settings.num_generations
         gen_dir = generation_dir(settings.out_dir, gen)
@@ -511,33 +574,23 @@ function run_network_fit!(setup; io::IO = stdout)
         println(io, "Generation $gen of $(settings.num_generations): $(fmt_cmaes_state(state))"); flush(io)
         start_time = time()
 
-        rng = Xoshiro(hash((settings.seed, gen, "network fit candidates")))
-        sampled = sample_candidates(state, params.λ, rng)
-        candidates_x = [reflect_into_unit.(column) for column in eachcol(sampled)]
-        settings.evaluate_mean && pushfirst!(candidates_x, reflect_into_unit.(state.mean))
+        sampled, candidates_x = draw_fit_candidates(state, params, settings, gen, "network fit candidates")
         fitnesses, aec_vs_meg = evaluate_network_generation(candidates_x, gen_dir, setup;
                                                             seed = generation_seed(settings.seed, gen), gen, io)
-
-        sampled_fitnesses = fitnesses[(1 + offset):end]
-        n_scored = count(<(PENALTY_FITNESS), sampled_fitnesses)
-        if n_scored == 0
-            state.sigma /= 2     # nothing to learn from: search closer to the mean
-        else
-            ranking = cmaes_ranking(sampled_fitnesses, fill(NaN, params.λ), falses(params.λ))
-            update_cmaes!(state, sampled, ranking, params; n_scored, max_sigma = CMAES_MAX_SIGMA)
-        end
+        n_scored = update_fit_distribution!(state, sampled, fitnesses, params;
+                                            evaluate_mean = settings.evaluate_mean)
 
         best = argmin(fitnesses)
         mean_fitness = settings.evaluate_mean ? fitnesses[1] : NaN
         mean_candidate = decode_candidate(reflect_into_unit.(state.mean), genes, setup.start_params, settings)
-        best_aec_vs_meg = isempty(filter(isfinite, aec_vs_meg)) ? NaN : maximum(filter(isfinite, aec_vs_meg))
+        highest_aec_vs_meg = isempty(filter(isfinite, aec_vs_meg)) ? NaN : maximum(filter(isfinite, aec_vs_meg))
         elapsed = time() - start_time
         summary = """
             Network fit, generation $gen ($(round(elapsed / 60; digits = 1)) min)
             best this generation: Phenotype$best, fitness $(fmt(fitnesses[best]))
             $(settings.evaluate_mean ? "distribution mean (Phenotype1): fitness $(fmt(mean_fitness))\n" : "")\
             $n_scored of $(params.λ) sampled candidates scored
-            $(aec_summary(aec_vs_meg, best, best_aec_vs_meg, fc_settings, settings.evaluate_mean))
+            $(aec_summary(aec_vs_meg, best, highest_aec_vs_meg, fc_settings, settings.evaluate_mean))
             new mean: $(fmt_candidate(mean_candidate))
             CMA-ES: $(fmt_cmaes_state(state))
             """
@@ -556,13 +609,11 @@ function run_network_fit!(setup; io::IO = stdout)
             n_failed = length(fitnesses) - length(scored),
             aec_vs_meg_best = aec_vs_meg[best],
             aec_vs_meg_mean = settings.evaluate_mean ? aec_vs_meg[1] : NaN,
-            aec_vs_meg_highest = best_aec_vs_meg,
+            aec_vs_meg_highest = highest_aec_vs_meg,
             sigma = state.sigma,
             minutes = round(elapsed / 60; digits = 2),
         ))
-        settings_id = fit_settings_id(genes)
-        save_cmaes_state(joinpath(gen_dir, "fit_state.json"), state; generation = gen, settings_id)
-        save_cmaes_state(joinpath(settings.out_dir, "fit_state.json"), state; generation = gen, settings_id)
+        save_cmaes_state_files("fit_state.json", settings.out_dir, gen_dir, state; generation = gen, settings_id)
     end
     return state
 end

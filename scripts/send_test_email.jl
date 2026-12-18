@@ -1,4 +1,4 @@
-# Send one test email with the [email] settings of config.toml, to check the
+# Send one test email with the [email] settings in config/ga/output.toml, to check the
 # SMTP login before a long GA run. It is sent even if [email] enabled = false.
 #
 #   export GA_EMAIL_USER="you@example.com"
@@ -9,7 +9,7 @@
 # If GA_data/progress.csv exists, the fitness plot of that run is attached.
 
 LOG_NAME = "email_test_log.txt"   # keep ga_log.txt of a running GA untouched
-include(joinpath(@__DIR__, "..", "init.jl"))
+include(joinpath(@__DIR__, "..", "src", "setup", "init.jl"))
 
 email = ga_settings.email
 problems = email_setup_problems(email)

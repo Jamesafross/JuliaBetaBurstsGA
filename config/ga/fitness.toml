@@ -1,0 +1,15 @@
+# How the model's burst statistics are scored against the MEG.
+
+[fitness]
+# Burst statistics compared between model and MEG, and how each
+# Wasserstein distance is made unit-free before summing:
+# "meg_std" divides by the statistic's std across MEG regions,
+# "meg_mean" by its MEG mean, "none" keeps raw distances (ms dominate).
+stats = ["duration", "power", "num_bursts"]
+scale = "meg_std"
+weights = [1.0, 1.0, 1.0]
+recording = 0              # 0: all MEG recordings pooled; k: recording k only (row k of
+                           # meg_data/real_data_*.txt, named in real_data_files.txt), to fit one person
+width_weight = 1.0         # > 0 adds a width term per stat, |IQR(model) - IQR(MEG)| / IQR(MEG), times
+                           # this weight (and the stat's weight); shown as dur_w, pow_w, rate_w. 0: off
+                           # (the old fitness). restart.jl keeps the value the run started with.

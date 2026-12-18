@@ -1,4 +1,4 @@
-# Loads the GA code (without reading config.toml or starting the GA log)
+# Loads the GA code (without reading config/ga or starting the GA log)
 # and the drive-plane analysis code in dynamics/src. Included by the
 # dynamics scripts and tests; run them with --project=dynamics.
 

@@ -1,12 +1,14 @@
 # Lets every script run as plain `julia script.jl` from anywhere: it switches
-# to this folder's Project.toml (the same as `julia --project=.`) and warns
+# to the repository's Project.toml (the same as `julia --project=.`) and warns
 # if Julia was started on one thread. Included first by init.jl,
 # init_network.jl and the scripts that don't use them.
 
 import Pkg
 
-if Base.active_project() != joinpath(@__DIR__, "Project.toml")
-    Pkg.activate(@__DIR__; io = devnull)
+let repository = normpath(joinpath(@__DIR__, "..", ".."))
+    if Base.active_project() != joinpath(repository, "Project.toml")
+        Pkg.activate(repository; io = devnull)
+    end
 end
 
 # The thread count is fixed when Julia starts, so it can't be set here.

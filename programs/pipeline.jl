@@ -2,12 +2,12 @@
 # whole-brain network fit (network_fit.jl, CMA-ES) from the GA's best
 # phenotype.
 #
-#   julia -t auto pipeline.jl [--section.key=value ...]          new run, or carry on a stopped one
-#   julia -t auto pipeline.jl GEN [--section.key=value ...]      take over an existing GA run at GEN
-#   julia -t auto pipeline.jl network [GEN]                       switch now: network fit from the best
+#   julia -t auto programs/pipeline.jl [--section.key=value ...]          new run, or carry on a stopped one
+#   julia -t auto programs/pipeline.jl GEN [--section.key=value ...]      take over an existing GA run at GEN
+#   julia -t auto programs/pipeline.jl network [GEN]                       switch now: network fit from the best
 #                                                                 elite of GA_data/generations/Gen<GEN> (default: latest)
 #
-# The GA hands over when the first [pipeline] condition in config.toml is
+# The GA hands over when the first [pipeline] condition in config/ga/pipeline.toml is
 # met: a target fitness, a plateau, or a maximum number of generations
 # (see src/ga/pipeline.jl). The check uses the best elite's mean fitness over
 # all its scores, not one lucky score. The switch is logged (ga_log.txt),
@@ -23,12 +23,12 @@
 # state) if the switch has already happened. Delete pipeline_state.json for a
 # fresh run.
 #
-# The network fit runs as its own Julia process with network.toml (and
+# The network fit runs as its own Julia process with config/network (and
 # network.local.toml), plus --model.phenotype set to the GA's best phenotype
 # (saved as GA_data/pipeline_start_phenotype.json) and --fit.out_dir set to
 # [pipeline] network_out_dir. Its log is network_fit_log.txt.
 
-include("init.jl")
+include(joinpath(@__DIR__, "..", "src", "setup", "init.jl"))
 
 const STATE_PATH = joinpath(ga_data_dir, "pipeline_state.json")
 const START_PHENOTYPE_PATH = joinpath(ga_data_dir, "pipeline_start_phenotype.json")
@@ -118,7 +118,7 @@ it on.
 """
 function network_stage!(state)
     threads = pipeline_settings.network_threads == 0 ? Threads.nthreads() : pipeline_settings.network_threads
-    command = `$(Base.julia_cmd()) -t $threads --project=$project_root $(joinpath(project_root, "network_fit.jl"))
+    command = `$(Base.julia_cmd()) -t $threads --project=$project_root $(joinpath(project_root, "programs", "network_fit.jl"))
                --model.phenotype=$(state["switch"]["start_phenotype"])
                --fit.out_dir=$(pipeline_settings.network_out_dir)`
     announce("Pipeline: running the network fit: $command")

@@ -1,5 +1,5 @@
 # Multi-objective selection in the style of NSGA-II (Deb et al. 2002), used
-# when config.toml has `[ga] mode = "nsga2"`.
+# when config/ga has `[ga] mode = "nsga2"`.
 #
 # The usual GA adds the fitness terms (duration, amplitude, rate, ...) into
 # one number. Here each term is kept as its own objective, and phenotypes are
@@ -242,7 +242,7 @@ function next_generation_nsga2(population::Vector{Phenotype}, gen::Integer, sett
     children = Phenotype[]
     if length(survivors) > 1 && settings.n_elite_offspring > 0
         append!(children, make_children(survivors, gen, settings.n_elite_offspring;
-                                        pc = mutation.crossover_probability,
+                                        crossover_probability = mutation.crossover_probability,
                                         mutation_rate = mutation.elite_offspring_rate,
                                         mutation_strength = mutation.elite_offspring_strength,
                                         min_genes_mutated = mutation.min_genes_mutated,
@@ -251,7 +251,7 @@ function next_generation_nsga2(population::Vector{Phenotype}, gen::Integer, sett
     parents = nsga2_tournament_select(population, front_number, crowding, settings.n_selected;
                                       k = mutation.tournament_size)
     append!(children, make_children(parents, gen, settings.n_children - length(children);
-                                    pc = mutation.crossover_probability,
+                                    crossover_probability = mutation.crossover_probability,
                                     mutation_rate = Float64(mutation_rate),
                                     mutation_strength = Float64(mutation_strength),
                                     min_genes_mutated = mutation.min_genes_mutated,

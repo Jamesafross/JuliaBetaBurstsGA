@@ -43,7 +43,7 @@ n_grid = parse(Int, get(options, "grid", "41"))
 n_std = parse(Float64, get(options, "window", "4"))
 n_trials = parse(Int, get(options, "trials", "4"))
 seconds = parse(Float64, get(options, "seconds", "60"))
-hmm_settings = (seed = 1,)   # HMMMAR defaults, as in config.toml [hmm]
+hmm_settings = (seed = 1,)   # HMMMAR defaults, as in config/ga/bursts.toml [hmm]
 
 params = load_phenotype_params(phenotype_path)
 spread = drive_noise_std(params)

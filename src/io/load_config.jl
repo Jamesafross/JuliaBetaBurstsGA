@@ -1,11 +1,11 @@
-# Reading config.toml: the schema of every setting, checking a config against
+# Reading the GA settings (config/ga): the schema of every setting, checking a config against
 # it, command-line overrides, and turning the config into the settings the
 # GA uses.
 
 using TOML
 
 # ---------------------------------------------------------------------------
-# config.toml schema: every section and key the code knows, with its type,
+# Settings schema: every section and key the code knows, with its type,
 # its default (or REQUIRED) and a range check. Unknown sections or keys
 # (typos), missing required keys, wrong types and out-of-range values all
 # fail when the config is loaded, before any simulation starts.
@@ -31,7 +31,7 @@ ConfigKey(name, type, default; check = _ -> true, rule = "") = ConfigKey(name, t
 """Burst statistics the fitness can compare."""
 const FITNESS_STAT_NAMES = ("duration", "power", "num_bursts", "interval")
 
-"""Every section of config.toml and the keys it may contain."""
+"""Every section of the GA settings (config/ga) and the keys it may contain."""
 const CONFIG_SCHEMA = Dict{String,Vector{ConfigKey}}(
     # stage each phenotype's trials and drop clearly bad ones early (evaluate_generation.jl)
     "early_stop" => [
@@ -375,16 +375,53 @@ function apply_overrides!(raw::AbstractDict, args)
     return other_args
 end
 
+"""Folder of the GA settings: one small TOML file per topic (see config/README.md)."""
+const GA_CONFIG_DIR = normpath(joinpath(@__DIR__, "..", "..", "config", "ga"))
+
+"""Folder of the network settings (network.jl, network_fit.jl, fc_fit.jl, the network scripts)."""
+const NETWORK_CONFIG_DIR = normpath(joinpath(@__DIR__, "..", "..", "config", "network"))
+
+"""
+    read_config_files(path) -> Dict
+
+The raw settings at `path`: a folder of TOML files (such as config/ga), read
+in name order and merged into one Dict, or a single TOML file (such as a
+run's saved `config_latest.toml`). A section may appear in only one file of
+a folder, so no setting is silently set twice.
+"""
+function read_config_files(path::AbstractString)
+    isdir(path) || return TOML.parsefile(path)
+    raw = Dict{String,Any}()
+    section_file = Dict{String,String}()
+    for file in sort(filter(name -> endswith(name, ".toml"), readdir(path)))
+        for (section, value) in TOML.parsefile(joinpath(path, file))
+            haskey(section_file, section) && throw(ConfigError(
+                ["[$section] is in both $(section_file[section]) and $file in $path: keep it in one file"]))
+            section_file[section] = file
+            raw[section] = value
+        end
+    end
+    isempty(raw) && throw(ConfigError(["no settings (.toml files) in $path"]))
+    return raw
+end
+
 """
     local_config_path(path) -> String
 
-The per-machine override file for a config file: `config.toml` ->
-`config.local.toml`, `network.toml` -> `network.local.toml`, in the same
-folder. It is gitignored, so edits there (email addresses, run sizes) never
-block a `git pull`.
+The per-machine override file for a config: `config.local.toml` in the
+project folder for config/ga, `network.local.toml` for config/network, and
+for a single file `name.toml` the file `name.local.toml` next to it. It is
+gitignored, so edits there (email addresses, run sizes) never block a
+`git pull`.
 """
-local_config_path(path::AbstractString) =
-    joinpath(dirname(path), replace(basename(path), r"\.toml$" => "") * ".local.toml")
+function local_config_path(path::AbstractString)
+    if !endswith(path, ".toml")     # a folder of settings, such as config/ga
+        folder = basename(normpath(path))
+        project_folder = dirname(dirname(normpath(path)))
+        return joinpath(project_folder, (folder == "ga" ? "config" : folder) * ".local.toml")
+    end
+    return joinpath(dirname(path), replace(basename(path), r"\.toml$" => "") * ".local.toml")
+end
 
 """
     merge_local_config!(raw, path) -> raw
@@ -407,16 +444,17 @@ function merge_local_config!(raw::AbstractDict, path::AbstractString)
 end
 
 """
-    load_config(path = <project>/config.toml; args = String[], use_local = true) -> Dict
+    load_config(path = GA_CONFIG_DIR; args = String[], use_local = true) -> Dict
 
-Read config.toml, then `config.local.toml` next to it if it exists (its keys
-win; see `merge_local_config!`), apply `--section.key=value` overrides from
-`args`, and check it (see `check_config`). The result has every key, with
-defaults filled in. `use_local = false` reads the tracked file only.
+Read the GA settings (the files in config/ga, or one TOML file such as a
+run's `config_latest.toml`; see `read_config_files`), then
+`config.local.toml` if it exists (its keys win; see `merge_local_config!`),
+apply `--section.key=value` overrides from `args`, and check the result (see
+`check_config`). The result has every key, with defaults filled in.
+`use_local = false` reads the tracked settings only.
 """
-function load_config(path::AbstractString = normpath(joinpath(@__DIR__, "..", "..", "config.toml"));
-                     args = String[], use_local::Bool = true)
-    raw = TOML.parsefile(path)
+function load_config(path::AbstractString = GA_CONFIG_DIR; args = String[], use_local::Bool = true)
+    raw = read_config_files(path)
     use_local && merge_local_config!(raw, path)
     apply_overrides!(raw, args)
     return check_config(raw)

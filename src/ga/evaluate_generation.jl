@@ -11,6 +11,35 @@ function save_pop_current_jld2(phenotype_dir::AbstractString, pop_current)
 end
 
 """
+    is_no_bursts_error(e) -> Bool
+
+Whether the exception `e` from `fitness_terms` means that a statistic had no
+finite value at all: no bursts were found in any trial. That is a result
+(the phenotype scores the penalty), not a bug.
+"""
+is_no_bursts_error(e) = e isa ArgumentError && occursin("no finite values", e.msg)
+
+"""
+    record_evaluation!(phenotype, phenotype_file, fitness, terms, n_terms)
+
+Add one evaluation to `phenotype`: `fitness` to its `fitness_history` and
+the separate fitness `terms` to its `objective_history` (`n_terms` copies
+of `PENALTY_FITNESS` when `terms` is `nothing`: failed or stopped), then
+save it as `phenotype_file`. A failed save is logged and never stops the run.
+"""
+function record_evaluation!(phenotype::Phenotype, phenotype_file::AbstractString, fitness::Real, terms,
+                            n_terms::Integer)
+    push!(phenotype.fitness_history, fitness)
+    push!(phenotype.objective_history, terms === nothing ? fill(PENALTY_FITNESS, n_terms) : collect(Float64, terms))
+    try
+        save_phenotype_json(phenotype, phenotype_file)
+    catch e
+        log_info("$(basename(phenotype_file)): JSON save FAILED: $(e)")
+    end
+    return phenotype
+end
+
+"""
     simulate_trials(phenotype, solver_parameters, trials; seed) -> Matrix
 
 Simulate the trials numbered `trials` (a range such as `11:20`) of one
@@ -88,7 +117,7 @@ function evaluate_phenotype(phenotype::Phenotype, phenotype_dir::AbstractString,
                 partial = try
                     sum(fitness_terms(meg_data_dir, phenotype_dir; fitness_options...))
                 catch e
-                    e isa ArgumentError && occursin("no finite values", e.msg) || rethrow()
+                    is_no_bursts_error(e) || rethrow()
                     Inf     # no bursts in any trial of the first batch
                 end
                 if !(partial <= cutoff)
@@ -106,7 +135,7 @@ function evaluate_phenotype(phenotype::Phenotype, phenotype_dir::AbstractString,
     catch e
         log_info("$(phenotype_dir): $stage FAILED: $(sprint(showerror, e))")
         log_info("stacktrace: $(sprint(Base.show_backtrace, catch_backtrace()))")
-        no_bursts = stage == "fitness" && e isa ArgumentError && occursin("no finite values", e.msg)
+        no_bursts = stage == "fitness" && is_no_bursts_error(e)
         message = no_bursts ? "no bursts found in any trial" :
                               "$stage failed: $(first(sprint(showerror, e), 120))"
         return result(PENALTY_FITNESS, nothing, message)
@@ -116,7 +145,7 @@ end
 """
     early_stop_from_config(cfg) -> NamedTuple
 
-Early-stopping settings from `[early_stop]` (see config.toml).
+Early-stopping settings from `[early_stop]` (see config/ga/trials.toml).
 """
 function early_stop_from_config(cfg::AbstractDict)
     section = get(cfg, "early_stop", Dict{String,Any}())
@@ -256,22 +285,13 @@ function evaluate_generation!(
         stopped[i] = outcome.stopped
         partials[i] = outcome.partial
         isfinite(outcome.partial) && push!(phenotype.elite ? elite_partials : other_partials, outcome.partial)
-        push!(phenotype.fitness_history, outcome.fitness)
-        push!(phenotype.objective_history, outcome.terms === nothing ?
-                                    fill(PENALTY_FITNESS, length(stats)) : collect(Float64, outcome.terms))
-        try
-            save_phenotype_json(phenotype, joinpath(phenotype_dir, "phenotype$(i).json"))
-        catch e
-            log_info("Phenotype$(i): JSON save FAILED: $(e)")
-        end
+        record_evaluation!(phenotype, joinpath(phenotype_dir, "phenotype$(i).json"), outcome.fitness,
+                           outcome.terms, length(stats))
         best = minimum(fitnesses)
         time_taken, elapsed = time() - phenotype_start, time() - start_time
-        println(io, progress_row(i, n, phenotype, outcome.fitness, outcome.terms, outcome.err, best,
-                                 time_taken, elapsed, stats; done = n_done, stopped = outcome.stopped))
-        flush(io)
-        log_info(progress_line(gen, i, n, phenotype, outcome.fitness, outcome.terms, outcome.err, best,
-                               time_taken, elapsed; done = n_done, stopped = outcome.stopped,
-                               partial = outcome.partial))
+        print_phenotype_result(io, gen, i, n, phenotype, outcome.fitness, outcome.terms, outcome.err, best,
+                               time_taken, elapsed, stats; done = n_done, stopped = outcome.stopped,
+                               partial = outcome.partial)
     end
     staged && log_info("Generation $gen: $(count(stopped)) of $n phenotypes stopped early")
     return fitnesses, stopped, partials

@@ -1,0 +1,8 @@
+# scripts
+# network_sweep.jl: a grid over coupling and conduction velocity.
+
+[sweep]
+global_coupling = [0.0, 0.5, 1.0, 2.0, 4.0, 8.0]
+conduction_velocity = [2.0, 4.0, 6.0, 10.0, 20.0]
+duration_ms = 60000             # shorter runs per grid point
+bursts = false                  # the HMM per region per point is slow; turn on for a final, finer sweep

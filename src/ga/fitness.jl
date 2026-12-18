@@ -42,7 +42,7 @@ const FITNESS_SCALES = (:meg_std, :meg_mean, :none)
 """
     fitness_options_from_config(cfg) -> NamedTuple
 
-Fitness settings from the optional `[fitness]` section of config.toml:
+Fitness settings from the optional `[fitness]` section in config/ga/fitness.toml:
 
 - `stats`: which burst statistics to compare (names from
   `BURST_STAT_SUFFIXES`: duration, power, num_bursts, interval).
@@ -59,7 +59,7 @@ Fitness settings from the optional `[fitness]` section of config.toml:
   statistic, `|IQR(model) - IQR(MEG)| / IQR(MEG)` (`width_term`), times the
   statistic's weight. The width terms show up as their own fitness terms,
   named `<stat>_width` (`fitness_term_names`). 0 turns them off (the old
-  fitness). config.toml sets 1; without a `[fitness]` section it is 0.
+  fitness). config/ga sets 1; without a `[fitness]` section it is 0.
 """
 function fitness_options_from_config(cfg::AbstractDict)
     section = get(cfg, "fitness", Dict{String,Any}())

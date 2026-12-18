@@ -23,7 +23,7 @@
 #   ga where                          print the repository folder
 #
 # Every command runs inside the repository folder, whatever folder you type it
-# in, so GA_data/, config.toml and paths like GA_data/Gen40 mean the same as
+# in, so GA_data/, config/ and paths like GA_data/Gen40 mean the same as
 # with ./run. Give your own files as absolute paths (or ~/...).
 #
 # Julia scripts run as `julia -t auto --project=<repo>`: the packages come
@@ -96,11 +96,11 @@ is_generation() {
     [[ "${1:-}" =~ ^[0-9]+$ || "${1:-}" == "latest" ]]
 }
 
-# Find the file for a short name: main -> main.jl, plot_violins -> scripts/plot_violins.py.
+# Find the file for a short name: main -> programs/main.jl, plot_violins -> scripts/plot_violins.py.
 find_script() {
     local name="$1"
     local candidate
-    for candidate in "$name" "$name.jl" "scripts/$name" "scripts/$name.jl" "scripts/$name.py"; do
+    for candidate in "$name" "programs/$name" "programs/$name.jl" "scripts/$name" "scripts/$name.jl" "scripts/$name.py"; do
         if [[ -f "$repo_dir/$candidate" ]]; then
             echo "$candidate"
             return 0
@@ -109,13 +109,12 @@ find_script() {
     return 1
 }
 
-# Every name `ga run` accepts: top-level .jl scripts and everything in scripts/.
+# Every name `ga run` accepts: the programs in programs/ and everything in scripts/.
 list_scripts() {
     local file
-    echo "Top level:"
-    for file in "$repo_dir"/*.jl; do
+    echo "programs/:"
+    for file in "$repo_dir"/programs/*.jl; do
         case "$(basename "$file")" in
-            init.jl | init_network.jl | activate_project.jl) ;;   # helpers, not commands
             network.jl)      echo "  network_single" ;;            # ga run network = network_fit
             network_fit.jl)  echo "  network (= network_fit)" ;;
             *) echo "  $(basename "$file" .jl)" ;;
@@ -148,24 +147,24 @@ case "$command" in
         case "$name" in
             main)
                 if [[ -z "$generation_arg" ]]; then
-                    run_julia main.jl "$@"
+                    run_julia programs/main.jl "$@"
                 fi
                 gen="$(resolve_generation "$generation_arg")"
                 echo "ga: carrying on the GA from GA_data/Gen$gen (restart.jl $((gen + 1)))"
-                run_julia restart.jl "$((gen + 1))" "$@"
+                run_julia programs/restart.jl "$((gen + 1))" "$@"
                 ;;
             cmaes)
-                # With no GEN, config.toml's [cmaes] start = "ga_best" already means the
+                # With no GEN, config/ga/cmaes.toml's [cmaes] start = "ga_best" already means the
                 # last finished generation (or the centre of the gene box with no GA run).
-                [[ -z "$generation_arg" ]] && run_julia cmaes.jl "$@"
+                [[ -z "$generation_arg" ]] && run_julia programs/cmaes.jl "$@"
                 ;;&
             network | network_fit | network_single | cmaes | fc_fit)
                 gen="$(resolve_generation "$generation_arg")"
                 case "$name" in
-                    fc_fit)                script=fc_fit.jl;      option="--model.phenotype" ;;
-                    network | network_fit) script=network_fit.jl; option="--model.phenotype" ;;
-                    network_single)        script=network.jl;     option="--model.phenotype" ;;
-                    cmaes)                 script=cmaes.jl;       option="--cmaes.start" ;;
+                    fc_fit)                script=programs/fc_fit.jl;      option="--model.phenotype" ;;
+                    network | network_fit) script=programs/network_fit.jl; option="--model.phenotype" ;;
+                    network_single)        script=programs/network.jl;     option="--model.phenotype" ;;
+                    cmaes)                 script=programs/cmaes.jl;       option="--cmaes.start" ;;
                 esac
                 echo "ga: $script from the best phenotype of GA_data/Gen$gen"
                 run_julia "$script" "$option=GA_data/Gen$gen" "$@"
