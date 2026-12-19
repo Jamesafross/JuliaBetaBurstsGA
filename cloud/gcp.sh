@@ -8,7 +8,7 @@
 #   cloud/gcp.sh status        is the VM running, was it pre-empted, which generation each run is at
 #   cloud/gcp.sh log [K]       follow per_recording.txt, or GA_data_rec<K>/console.txt
 #   cloud/gcp.sh pull          copy GA_data_rec*/ back here (only what changed)
-#   cloud/gcp.sh start         start the VM again after a pre-emption: the runs carry on by themselves
+#   cloud/gcp.sh start         start the VM again (after a pre-emption, stop or budget stop): the runs carry on
 #   cloud/gcp.sh halt          stop the runs and keep the VM (still billed while it is on)
 #   cloud/gcp.sh stop          switch the VM off (only the disk is billed, about $5 a month)
 #   cloud/gcp.sh delete        delete the VM and its disk: nothing is billed any more. Pull first!
@@ -16,6 +16,7 @@
 #   cloud/gcp.sh budget-guard AMOUNT   stop every VM once this month's spend reaches AMOUNT
 #                                      (in your billing currency, e.g. 100); run again to change it
 #   cloud/gcp.sh budget-guard test     check the guard works (stops any VM that is running!)
+#   cloud/gcp.sh auto-restart on|off|log   start the VM again by itself after a pre-emption
 #
 # Settings (zone, machine type, ...) are in cloud/gcp.env; see cloud/gcp.env.example.
 # Needs the gcloud command (Google Cloud CLI), logged in with `gcloud init`.
@@ -160,30 +161,23 @@ pull_results() {
 GUARD_NAME="ga-budget-guard"
 GUARD_TOPIC="ga-budget"
 
-install_budget_guard() {
-    local amount="$1"
-    local region="${GCP_ZONE%-*}"
-    local billing_account project_number guard_account
-    billing_account="$(gcloud billing projects describe "$GCP_PROJECT" --format='value(billingAccountName)')"
-    billing_account="${billing_account#billingAccounts/}"
-    [ -n "$billing_account" ] || { echo "Project $GCP_PROJECT has no billing account"; exit 1; }
+# The services, the Pub/Sub topic and the service account that the budget
+# guard and the auto-restart functions share. Safe to run again.
+make_function_basics() {
+    local project_number
     project_number="$(gcloud projects describe "$GCP_PROJECT" --format='value(projectNumber)')"
     guard_account="$GUARD_NAME@$GCP_PROJECT.iam.gserviceaccount.com"
 
-    echo "== Turning on the services the guard uses (a minute or two)"
+    echo "== Turning on the services the functions use (a minute or two)"
     gcloud services enable --project="$GCP_PROJECT" \
         billingbudgets.googleapis.com cloudbilling.googleapis.com pubsub.googleapis.com \
         cloudfunctions.googleapis.com run.googleapis.com cloudbuild.googleapis.com \
-        eventarc.googleapis.com artifactregistry.googleapis.com
+        eventarc.googleapis.com artifactregistry.googleapis.com cloudscheduler.googleapis.com
 
-    echo "== Pub/Sub topic $GUARD_TOPIC"
-    gcloud pubsub topics describe "$GUARD_TOPIC" --project="$GCP_PROJECT" > /dev/null 2>&1 ||
-        gcloud pubsub topics create "$GUARD_TOPIC" --project="$GCP_PROJECT"
-
-    echo "== Service account $guard_account (may stop VMs, nothing else)"
+    echo "== Service account $guard_account (may start and stop VMs, nothing else)"
     gcloud iam service-accounts describe "$guard_account" --project="$GCP_PROJECT" > /dev/null 2>&1 ||
         gcloud iam service-accounts create "$GUARD_NAME" --project="$GCP_PROJECT" \
-            --display-name="Stops VMs when over budget"
+            --display-name="Starts and stops the GA VMs"
     for role in roles/compute.instanceAdmin.v1 roles/run.invoker; do
         gcloud projects add-iam-policy-binding "$GCP_PROJECT" --condition=None --quiet \
             --member="serviceAccount:$guard_account" --role="$role" > /dev/null
@@ -192,13 +186,35 @@ install_budget_guard() {
     gcloud projects add-iam-policy-binding "$GCP_PROJECT" --condition=None --quiet \
         --member="serviceAccount:$project_number-compute@developer.gserviceaccount.com" \
         --role="roles/cloudbuild.builds.builder" > /dev/null
+}
 
-    echo "== Cloud Function $GUARD_NAME in $region (a few minutes the first time)"
-    gcloud functions deploy "$GUARD_NAME" --project="$GCP_PROJECT" --region="$region" \
-        --gen2 --runtime=python312 --source="$cloud_dir/budget_guard" \
-        --entry-point=stop_vms_over_budget --trigger-topic="$GUARD_TOPIC" \
+# Make a Pub/Sub topic unless it exists.
+make_topic() {
+    gcloud pubsub topics describe "$1" --project="$GCP_PROJECT" > /dev/null 2>&1 ||
+        gcloud pubsub topics create "$1" --project="$GCP_PROJECT"
+}
+
+# Deploy a Cloud Function from cloud/<folder>/main.py, run on messages to a topic.
+deploy_function() {
+    local name="$1" folder="$2" entry_point="$3" topic="$4"
+    echo "== Cloud Function $name in ${GCP_ZONE%-*} (a few minutes the first time)"
+    gcloud functions deploy "$name" --project="$GCP_PROJECT" --region="${GCP_ZONE%-*}" \
+        --gen2 --runtime=python312 --source="$cloud_dir/$folder" \
+        --entry-point="$entry_point" --trigger-topic="$topic" \
         --service-account="$guard_account" --trigger-service-account="$guard_account" \
         --set-env-vars="GCP_PROJECT_ID=$GCP_PROJECT" --memory=256Mi --max-instances=1 --quiet
+}
+
+install_budget_guard() {
+    local amount="$1"
+    local billing_account
+    billing_account="$(gcloud billing projects describe "$GCP_PROJECT" --format='value(billingAccountName)')"
+    billing_account="${billing_account#billingAccounts/}"
+    [ -n "$billing_account" ] || { echo "Project $GCP_PROJECT has no billing account"; exit 1; }
+
+    make_function_basics
+    make_topic "$GUARD_TOPIC"
+    deploy_function "$GUARD_NAME" budget_guard stop_vms_over_budget "$GUARD_TOPIC"
 
     echo "== Budget of $amount a month for project $GCP_PROJECT"
     # Spend before credits, so the free credit counts too: the guard caps what
@@ -232,6 +248,43 @@ test_budget_guard() {
     gcloud functions logs read "$GUARD_NAME" --project="$GCP_PROJECT" --region="$region" --limit=10
 }
 
+# ---- Auto-restart after pre-emption -----------------------------------------
+# Cloud Scheduler sends a message to RESTART_TOPIC every 10 minutes; the Cloud
+# Function in cloud/auto_restart/ starts every VM whose last switch-off was a
+# pre-emption (not a stop, not the runs finishing, not the budget guard).
+RESTART_NAME="ga-auto-restart"
+RESTART_TOPIC="ga-restart"
+
+install_auto_restart() {
+    make_function_basics
+    make_topic "$RESTART_TOPIC"
+    deploy_function "$RESTART_NAME" auto_restart restart_preempted_vms "$RESTART_TOPIC"
+
+    echo "== Cloud Scheduler job $RESTART_NAME: every 10 minutes"
+    local region="${GCP_ZONE%-*}"
+    if gcloud scheduler jobs describe "$RESTART_NAME" --project="$GCP_PROJECT" --location="$region" > /dev/null 2>&1; then
+        gcloud scheduler jobs resume "$RESTART_NAME" --project="$GCP_PROJECT" --location="$region"
+    else
+        gcloud scheduler jobs create pubsub "$RESTART_NAME" --project="$GCP_PROJECT" --location="$region" \
+            --schedule="*/10 * * * *" --topic="$RESTART_TOPIC" --message-body="check"
+    fi
+    echo
+    echo "Done. A pre-empted VM is started again within about 10 minutes, and the runs carry on."
+    echo "A VM you stop, one whose runs finished, and one the budget guard stopped stay off."
+    echo "See what it did: cloud/gcp.sh auto-restart log      Turn it off: cloud/gcp.sh auto-restart off"
+}
+
+auto_restart_command() {
+    local region="${GCP_ZONE%-*}"
+    case "${1:-}" in
+        on)  install_auto_restart ;;
+        off) gcloud scheduler jobs pause "$RESTART_NAME" --project="$GCP_PROJECT" --location="$region" &&
+                 echo "Auto-restart paused. Turn it on again with: cloud/gcp.sh auto-restart on" ;;
+        log) gcloud functions logs read "$RESTART_NAME" --project="$GCP_PROJECT" --region="$region" --limit=20 ;;
+        *)   echo "Usage: cloud/gcp.sh auto-restart on|off|log"; exit 1 ;;
+    esac
+}
+
 case "${1:-}" in
     create) create_vm ;;
     setup)  setup_vm ;;
@@ -240,13 +293,15 @@ case "${1:-}" in
     status) show_status ;;
     log)    shift; follow_log "$@" ;;
     pull)   pull_results ;;
-    start)  gcloud_vm start "$GCP_VM" && echo "Started: the runs carry on by themselves in a minute or two." ;;
+    start)  gcloud_vm remove-labels "$GCP_VM" --labels=ga-budget-stopped > /dev/null 2>&1 || true
+            gcloud_vm start "$GCP_VM" && echo "Started: the runs carry on by themselves in a minute or two." ;;
     halt)   require_running_vm; on_vm "sudo systemctl disable --now ga-runs.service" && echo "Runs stopped; the VM is still on (and billed)." ;;
     stop)   gcloud_vm stop "$GCP_VM" ;;
     delete) gcloud_vm delete "$GCP_VM" ;;
+    auto-restart) shift; auto_restart_command "$@" ;;
     budget-guard)
             [ -n "${2:-}" ] || { echo "Usage: cloud/gcp.sh budget-guard AMOUNT   (or: budget-guard test)"; exit 1; }
             if [ "$2" = "test" ]; then test_budget_guard; else install_budget_guard "$2"; fi ;;
     ssh)    require_running_vm; gcloud compute ssh "$GCP_VM" --project="$GCP_PROJECT" --zone="$GCP_ZONE" ;;
-    *)      sed -n '2,23p' "$0"; exit 1 ;;
+    *)      sed -n '2,24p' "$0"; exit 1 ;;
 esac

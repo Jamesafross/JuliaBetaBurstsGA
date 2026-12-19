@@ -142,8 +142,10 @@ itself. Google can refuse to start it while it is short of that machine type
 in the zone; try again later, or move to another zone (`pull`, `delete`,
 change `GCP_ZONE`, then `create`, `setup`, `push`, `run`).
 
-Nothing restarts a pre-empted VM automatically: check `status` once or twice
-a day, or turn on the summary emails and start it when they stop coming.
+To have that done for you, turn on the auto-restart (section 11) once:
+then a pre-empted VM is started again within about 10 minutes. Without it,
+check `status` once or twice a day, or turn on the summary emails and start
+it when they stop coming.
 For emails, put the `[email]` settings in `config.local.toml` (pushed by
 `push`) and the login on the VM:
 
@@ -189,7 +191,9 @@ again with another amount to change the limit.
   not only on what reaches your card.
 - **It resets each month.** A VM you start while the month is still over the
   limit is stopped again at the next update. To carry on, raise the limit
-  first (`budget-guard 150`).
+  first (`budget-guard 150`), then `cloud/gcp.sh start`.
+- It also labels every VM `ga-budget-stopped`, so the auto-restart leaves
+  them off; `cloud/gcp.sh start` removes the label.
 - `test` sends a pretend over-budget message and shows the guard's log:
   every running VM is stopped, so run it before `create` or when you don't
   mind. The log should end with "Over budget, but no VM is running" (or
@@ -197,3 +201,28 @@ again with another amount to change the limit.
 - The function itself costs nothing in practice (a few calls a day, well
   inside the free tier). To remove the guard: delete the function in Cloud
   Functions and the budget in Billing, Budgets & alerts.
+
+## 11. Auto-restart after pre-emption
+
+    cloud/gcp.sh auto-restart on       # once
+    cloud/gcp.sh auto-restart log      # what it did lately
+    cloud/gcp.sh auto-restart off      # pause it (on again resumes it)
+
+A Cloud Scheduler job (`ga-auto-restart`) wakes a small Cloud Function
+(`cloud/auto_restart/main.py`) every 10 minutes. It looks at every
+switched-off VM in the project and starts it again **only if the last thing
+that switched it off was a pre-emption**. Once the VM is up, the `ga-runs`
+service carries the runs on from their latest generation, as with `start`.
+
+It leaves a VM off when:
+
+- you stopped it (`cloud/gcp.sh stop`, or in the console),
+- its runs finished and it switched itself off,
+- the budget guard stopped it or marked it over budget.
+
+If Google has no spare machine of that type at that moment, the start fails
+and is tried again 10 minutes later, so the VM comes back when capacity does.
+It uses the same service account as the budget guard (it may only start and
+stop VMs), and costs nothing in practice (the free tier covers 3 scheduler
+jobs and the function's calls). Running it with the budget guard is the
+safe combination: the guard has the last word.
