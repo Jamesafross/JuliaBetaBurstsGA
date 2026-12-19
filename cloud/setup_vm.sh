@@ -40,7 +40,13 @@ fi
 
 echo "== Packages (the first time takes 15-20 minutes)"
 cd "$repo_dir"
-"$julia_bin" --project=. -e 'using Pkg; Pkg.resolve(); Pkg.instantiate(); Pkg.precompile()'
+# A fresh Julia has no package registry yet, and Pkg.resolve does not add one
+# by itself. HMMMAR comes straight from its public GitHub repository ([sources]
+# in Project.toml), so it needs no registry entry.
+"$julia_bin" --project=. -e '
+    using Pkg
+    isempty(Pkg.Registry.reachable_registries()) && Pkg.Registry.add("General")
+    Pkg.resolve(); Pkg.instantiate(); Pkg.precompile()'
 
 echo "== ga-runs service"
 # cloud/gcp.sh setup copies run_on_vm.sh next to this file; otherwise take the repository's.
