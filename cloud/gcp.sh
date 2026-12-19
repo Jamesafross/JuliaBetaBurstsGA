@@ -222,16 +222,17 @@ install_budget_guard() {
     local budget_flags=(--budget-amount="$amount" --calendar-period=month
         --credit-types-treatment=exclude-all-credits
         --filter-projects="projects/$GCP_PROJECT"
-        --notifications-rule-pubsub-topic="projects/$GCP_PROJECT/topics/$GUARD_TOPIC"
-        --threshold-rule=percent=0.5 --threshold-rule=percent=0.9 --threshold-rule=percent=1.0)
+        --notifications-rule-pubsub-topic="projects/$GCP_PROJECT/topics/$GUARD_TOPIC")
     local existing
     existing="$(gcloud billing budgets list --billing-account="$billing_account" \
         --filter="displayName=$GUARD_NAME" --format='value(name)' | head -n 1)"
     if [ -n "$existing" ]; then
+        # The thresholds were set when it was made (update has no --threshold-rule).
         gcloud billing budgets update "$existing" --billing-account="$billing_account" "${budget_flags[@]}"
     else
         gcloud billing budgets create --billing-account="$billing_account" \
-            --display-name="$GUARD_NAME" "${budget_flags[@]}"
+            --display-name="$GUARD_NAME" "${budget_flags[@]}" \
+            --threshold-rule=percent=0.5 --threshold-rule=percent=0.9 --threshold-rule=percent=1.0
     fi
     echo
     echo "Done. Every running VM is stopped once this month's spend reaches $amount."
