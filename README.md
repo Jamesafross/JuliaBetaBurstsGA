@@ -76,6 +76,17 @@ Other scripts in `scripts/`: `generation_report.jl GEN`, `convert_meg_to_jld2.jl
 `fitness_of_phenotype.jl GEN PH`, `population_diversity.jl GEN`, `threshold_test_data.jl`,
 `rescore_phenotypes.jl FILE.json ...`; `python scripts/compare_optimisers.py`.
 
+## On a cloud spot VM
+
+`cloud/gcp.sh` runs `programs/per_recording.jl` on a Google Cloud spot VM
+(56 cores for about $1/hour or less) and does the setup, data copy, restarts
+after pre-emption, results copy and shutdown for you:
+
+    cloud/gcp.sh create && cloud/gcp.sh setup && cloud/gcp.sh push && cloud/gcp.sh run
+    cloud/gcp.sh status / pull / start / delete
+
+The account setup and every step: docs/src/cloud.md.
+
 ## Config
 
 All settings are in the `config/` folder, one small file per topic:
@@ -233,6 +244,7 @@ To use a newer HMMMAR after it changes: `julia --project=. -e 'using Pkg; Pkg.up
     config/                every setting, one small file per topic (see config/README.md)
       ga/                  GA, CMA-ES, sweep and pipeline settings
       network/             network model and network fit settings
+    cloud/                 run per_recording.jl on a Google Cloud spot VM (docs/src/cloud.md)
     programs/              what you start (each has its usage at the top)
       main.jl              GA from a random population
       restart.jl           carry on a GA from a saved generation
