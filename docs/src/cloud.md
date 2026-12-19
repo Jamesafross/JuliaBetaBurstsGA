@@ -1,0 +1,161 @@
+# Running on a cloud spot VM
+
+The per-recording GA (`programs/per_recording.jl`) can run on a rented
+Google Cloud machine instead of your own computer. `cloud/gcp.sh`, run on
+your computer, does every step after the account setup: make the VM, install
+Julia and the packages, copy the MEG reference up, start the runs, check on
+them, copy the results back and switch the VM off.
+
+## Which machine and what it costs
+
+A **spot VM** is a normal VM at 60-90% off, which Google may take back
+("pre-empt") at any time with 30 seconds' notice. The GA saves every
+generation, and `per_recording.jl` carries each run on from its latest
+finished generation, so a pre-emption costs at most the generation that was
+running.
+
+The default is `c2d-highcpu-56`: 56 vCPUs (28 AMD EPYC cores) and 112 GB of
+memory, plenty for three runs of about 18 threads each. In December 2026 its
+spot price was about **$1.03 an hour in London** (`europe-west2`) and roughly
+a quarter to half of that in some US regions; on demand it is about $2.70.
+Spot prices change at most once a month: see
+<https://cloud.google.com/spot-vms/pricing>. The MEG reference
+(`meg_data/real_data_*.txt`) is only summary statistics, so a cheaper region
+is fine if you want it; set `GCP_ZONE` in `cloud/gcp.env`.
+
+While the VM is switched off only its 50 GB disk is billed (about $5 a month);
+after `delete` nothing is.
+
+Why Google Cloud rather than AWS: new accounts get **$300 of free credit**
+(for 90 days, and it can be spent on spot VMs once the account is upgraded to
+a paid one), a pre-empted spot VM is stopped with its disk kept rather than
+deleted, and `gcloud compute ssh` handles the SSH keys. AWS (`c7a.16xlarge`,
+64 cores, about $1/hour spot) works just as well, but needs a key pair, a
+security group and a spot vCPU quota request first; these scripts are for
+Google Cloud only.
+
+## 1. Account (once, about 15 minutes)
+
+1. Sign up at <https://cloud.google.com/free> with a Google account and a
+   card. You get the $300 credit.
+2. In the console (<https://console.cloud.google.com>) **upgrade to a paid
+   account** (the "Activate full account" / "Upgrade" banner). Free-trial
+   accounts can't ask for more CPUs, and the credit is kept.
+3. Make a project (top bar, project menu, "New project"), e.g. `ga-bursts`.
+4. Open **Compute Engine** once in that project and click **Enable** for the
+   Compute Engine API.
+5. **Budget alert** (Billing, Budgets & alerts, Create budget): e.g. $100 a
+   month with emails at 50%, 90% and 100%. It only emails you; it does not
+   stop anything.
+6. **CPU quota**: IAM & Admin, Quotas & system limits. Filter on your region
+   (e.g. `europe-west2`) and look at **CPUs** and **C2D CPUs**
+   (and **Preemptible CPUs** if it is listed: spot VMs use it when it is
+   above 0). Each needs to be at least 56. If not, tick it, "Edit quotas",
+   ask for 64 and say "batch scientific computing". This is usually granted
+   within minutes, sometimes a day.
+
+## 2. The gcloud command on your computer (once)
+
+Install the Google Cloud CLI: <https://cloud.google.com/sdk/docs/install>
+(on Ubuntu/Debian there is an apt package; on a Mac `brew install
+--cask google-cloud-sdk`). Then
+
+    gcloud init                  # log in, pick the project, pick a default region
+    cp cloud/gcp.env.example cloud/gcp.env     # then edit zone / machine if you want
+
+`cloud/gcp.env` is gitignored. Check the machine type is offered in your
+zone (it prints a line if it is):
+
+    gcloud compute machine-types list --zones=europe-west2-b --filter="name=c2d-highcpu-56"
+
+## 3. Make and set up the VM
+
+    cloud/gcp.sh create          # the spot VM, Ubuntu 24.04; it starts at once and is billed from now
+    cloud/gcp.sh setup           # Julia 1.12, the repository, the packages (15-20 min, once)
+
+The first `gcloud compute ssh` asks to make an SSH key: press Enter.
+`setup` clones the `main` branch from GitHub; set `GCP_BRANCH` in
+`cloud/gcp.env` to try another branch. To update the code on the VM later,
+run `cloud/gcp.sh setup` again (it pulls and reinstalls only what changed).
+
+## 4. Copy the data up
+
+    cloud/gcp.sh push
+
+copies, from this repository folder on your computer:
+
+- `meg_data/` (the MEG reference, `real_data_*.txt` and
+  `real_data_files.txt`; the raw MEG `.mat` files are not needed),
+- every `GA_data_rec*/` folder, so those runs carry on from their latest
+  generation instead of starting again (leave them out of the folder, or
+  delete them on the VM, for fresh runs),
+- `config.local.toml` if you have one (e.g. the email settings: summary
+  emails are the easiest way to notice a pre-emption; the email login is in
+  environment variables, which the VM does not have; see below).
+
+## 5. Start the runs
+
+    cloud/gcp.sh run                               # as julia programs/per_recording.jl
+    cloud/gcp.sh run 18 --ga.num_generations=200   # threads per run and overrides, as usual
+
+The runs are a system service (`ga-runs`) on the VM, not tied to your SSH
+session, so you can switch your computer off. They start again whenever the
+VM boots, until you `halt` them. Output on the VM goes to
+`~/juliabetaburstsga/per_recording.txt` and `GA_data_rec<k>/console.txt` as
+on your own machine.
+
+When `per_recording.jl` ends by itself (every run finished, after more than
+half an hour), the VM **switches itself off** so it stops costing money.
+To keep it on, `cloud/gcp.sh ssh` and `touch ~/ga_keep_on`.
+
+## 6. Check on it
+
+    cloud/gcp.sh status          # VM state, last pre-emptions, latest Gen of each run
+    cloud/gcp.sh log             # follow per_recording.txt (Ctrl-C to stop watching)
+    cloud/gcp.sh log 2           # follow GA_data_rec2/console.txt
+
+## 7. Get the results
+
+    cloud/gcp.sh pull
+
+copies `GA_data_rec*/` from the VM into this folder, only the files that
+changed, so it is quick to run often. The plotting scripts then work as
+usual (`python3 scripts/plot_fitness.py GA_data_rec1`, ...). Your local
+`GA_data_rec*/` are overwritten with the VM's newer files, so don't run the
+same recordings on both machines at once.
+
+## 8. Pre-emption
+
+When Google takes the VM back, it is **stopped** with its disk kept, and the
+runs stop. `status` then says `TERMINATED` and lists the pre-emption time.
+Start it again with
+
+    cloud/gcp.sh start
+
+and the service carries every run on from its latest finished generation by
+itself. Google can refuse to start it while it is short of that machine type
+in the zone; try again later, or move to another zone (`pull`, `delete`,
+change `GCP_ZONE`, then `create`, `setup`, `push`, `run`).
+
+Nothing restarts a pre-empted VM automatically: check `status` once or twice
+a day, or turn on the summary emails and start it when they stop coming.
+For emails, put the `[email]` settings in `config.local.toml` (pushed by
+`push`) and the login on the VM:
+
+    cloud/gcp.sh ssh
+    sudo systemctl edit ga-runs      # add these three lines, save, exit:
+    [Service]
+    Environment=GA_EMAIL_USER=you@gmail.com GA_EMAIL_PASSWORD=app-password GA_EMAIL_TO=you@gmail.com
+
+## 9. Stopping and deleting
+
+    cloud/gcp.sh halt            # stop the runs, keep the VM on (still billed by the hour)
+    cloud/gcp.sh stop            # switch the VM off: only the disk is billed (~$5/month)
+    cloud/gcp.sh delete          # delete VM and disk: nothing is billed. Run pull first!
+
+When you are done for a while: `pull`, check the results are here, then
+`delete`. Making it again later is `create`, `setup`, `push`, `run`
+(about 25 minutes, mostly the package install).
+
+Check in the console (Compute Engine, VM instances, and Disks) that nothing
+is left over if you are unsure; the billing page shows what you have spent.

@@ -76,6 +76,7 @@ makedocs(
         "Home"                          => "index.md",
         "Command examples"              => "commands.md",
         "Running the GA"                => "running.md",
+        "Running on a cloud spot VM"    => "cloud.md",
         "CMA-ES optimiser"              => "cmaes.md",
         "Tracking a run and plotting"   => "tracking.md",
         "Parameter sweep and analysis"  => "sweep.md",
