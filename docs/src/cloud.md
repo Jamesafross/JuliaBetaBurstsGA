@@ -45,14 +45,19 @@ Google Cloud only.
 4. Open **Compute Engine** once in that project and click **Enable** for the
    Compute Engine API.
 5. **Budget alert** (Billing, Budgets & alerts, Create budget): e.g. $100 a
-   month with emails at 50%, 90% and 100%. It only emails you; it does not
-   stop anything.
+   month with emails at 50%, 90% and 100%. A budget made here only emails
+   you; to have the VMs **stopped** at the limit, use the budget guard
+   (section 10) once `gcloud` is installed.
 6. **CPU quota**: IAM & Admin, Quotas & system limits. Filter on your region
-   (e.g. `europe-west2`) and look at **CPUs** and **C2D CPUs**
+   (e.g. `europe-west2`) and look at **CPUs** and **C2D CPUs**, and also
+   at the global **CPUs (all regions)** (`CPUS_ALL_REGIONS`, 32 on a new
+   account)
    (and **Preemptible CPUs** if it is listed: spot VMs use it when it is
    above 0). Each needs to be at least 56. If not, tick it, "Edit quotas",
    ask for 64 and say "batch scientific computing". This is usually granted
-   within minutes, sometimes a day.
+   within minutes, sometimes a day. While you wait, a 32-vCPU machine fits
+   the default quota: set `GCP_MACHINE="c2d-highcpu-32"` in `cloud/gcp.env`
+   (about 10 threads per recording).
 
 ## 2. The gcloud command on your computer (once)
 
@@ -159,3 +164,36 @@ When you are done for a while: `pull`, check the results are here, then
 
 Check in the console (Compute Engine, VM instances, and Disks) that nothing
 is left over if you are unsure; the billing page shows what you have spent.
+
+## 10. Budget guard: stop the VMs at a spending limit
+
+A budget on its own only sends emails. To have the VMs switched off when the
+month's spend reaches a limit:
+
+    cloud/gcp.sh budget-guard 100      # 100 in your billing currency (GBP or USD), per calendar month
+    cloud/gcp.sh budget-guard test     # check it works
+
+This makes a budget called `ga-budget-guard` for the project, which
+publishes the spend to a Pub/Sub topic (`ga-budget`), and a small Cloud
+Function (`cloud/budget_guard/main.py`, also `ga-budget-guard`) that
+**stops every running VM in the project** once the spend reaches the amount.
+Stopped, not deleted: the disk and the GA output stay, and only the disk is
+billed. It runs as its own service account that can only manage VMs. Run it
+again with another amount to change the limit.
+
+- **It lags.** Google's billing data is a few hours behind, and the budget
+  sends its update a few times a day, so the spend can go somewhat over the
+  limit before the VMs stop (at about $1/hour, a few dollars). Set the limit
+  a little under what you are prepared to pay.
+- **It counts the free credit as spend**, so the limit is on what you use,
+  not only on what reaches your card.
+- **It resets each month.** A VM you start while the month is still over the
+  limit is stopped again at the next update. To carry on, raise the limit
+  first (`budget-guard 150`).
+- `test` sends a pretend over-budget message and shows the guard's log:
+  every running VM is stopped, so run it before `create` or when you don't
+  mind. The log should end with "Over budget, but no VM is running" (or
+  "Stopped 1 VM(s)").
+- The function itself costs nothing in practice (a few calls a day, well
+  inside the free tier). To remove the guard: delete the function in Cloud
+  Functions and the budget in Billing, Budgets & alerts.
