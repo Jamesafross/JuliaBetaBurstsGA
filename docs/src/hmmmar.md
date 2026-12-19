@@ -7,7 +7,7 @@
 - `src/bursts/hmm_bursts.jl` imports `HMMMAR.hmm_burst_detect_and_stats` and
   wraps it as `hmm_burst_stats(data, fs)` (rows × time → per-row burst
   duration, power, rate and interval). Settings come from `[hmm]` in
-  config.toml.
+  `config/ga/bursts.toml`.
 - GA: `src/ga/evaluate_generation.jl` simulates each phenotype's trials and
   calls `run_hmm_on_phenotype`, which runs `hmm_burst_stats` on the trials
   (one HMM per trial, threaded) and writes `pop_current_burst_*.txt`.
@@ -28,7 +28,7 @@ the simulation is the rest). Two things make them faster:
   threads). Nothing to set: it comes with the newer HMMMAR.
 - **`init_repeats` and `tolerance` in `[hmm]`** set how hard each fit works.
   The HMM-MAR defaults are 5 and 1e-5 (used when the keys are left out);
-  config.toml sets `tolerance = 1e-4` (chosen 2026-12-12). Measured on 40 random phenotypes (good, poor and odd ones,
+  `config/ga/bursts.toml` sets `tolerance = 1e-4` (chosen 2026-12-12). Measured on 40 random phenotypes (good, poor and odd ones,
   8 trials × 240 s each) against the defaults:
 
   | Setting | Speed | Per-trial correlation (duration / power / rate) | Mean change in fitness [95% CI] | Same top 10 |

@@ -59,7 +59,7 @@ docs/src/api/bursts.md
 docs/src/api/io.md
 docs/src/api/network.md
 
-# per-machine settings, merged over config.toml / network.toml (see README, Config)
+# per-machine settings, merged over config/ga / config/network (see README, Config)
 config.local.toml
 network.local.toml
 

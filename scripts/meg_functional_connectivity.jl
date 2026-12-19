@@ -4,18 +4,18 @@
 #
 # Reads every .mat/.jld2 file in DATA_DIR (regions × time, as for
 # make_meg_reference.jl; sampling rate and variable name from [meg] in
-# config.toml), computes the same measures as network.jl (beta AEC with the
-# orthogonalisation in network.toml, and HMM burst coincidence), averages
+# config/ga), computes the same measures as network.jl (beta AEC with the
+# orthogonalisation in config/network, and HMM burst coincidence), averages
 # them over the files and saves meg_data/meg_functional_connectivity.jld2
-# (or the path in network.toml's analysis.meg_fc).
+# (or the path in config/network's analysis.meg_fc).
 #
 # The regions must be in the same order as the network's connectome
-# (network.toml connectome.region_order).
+# (config/network connectome.region_order).
 
-include(joinpath(@__DIR__, "..", "init_network.jl"))
+include(joinpath(@__DIR__, "..", "src", "setup", "init_network.jl"))
 
 data_dir = abspath(get(script_args(), 1, joinpath(meg_data_dir, "raw_data")))
-meg_settings = load_config(joinpath(project_root, "config.toml"))["meg"]
+meg_settings = load_config()["meg"]
 meg_fs = meg_settings["sampling_rate"]
 variable = isempty(meg_settings["variable"]) ? nothing : meg_settings["variable"]
 
@@ -52,6 +52,6 @@ if isfile(joinpath(connectome_dir, "weights.csv")) && size(fc.aec, 1) == 78
         weights = scale_weights(connectome.weights)
         println("  ", rpad(order, 12), round(connectivity_similarity(weights, fc.aec); digits = 3))
     end
-    println("  (the order with the clearly higher value is probably the MEG's; set it in network.toml)")
+    println("  (the order with the clearly higher value is probably the MEG's; set it in config/network)")
 end
 println("Saved to $output_path")

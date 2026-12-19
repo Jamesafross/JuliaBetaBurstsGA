@@ -4,7 +4,7 @@
 #
 #   julia scripts/generation_report.jl GEN [N_TOP]
 
-include(joinpath(@__DIR__, "..", "init.jl"))
+include(joinpath(@__DIR__, "..", "src", "setup", "init.jl"))
 
 gen   = parse(Int, script_args()[1])
 n_top = parse(Int, get(script_args(), 2, string(ga_settings.n_top)))

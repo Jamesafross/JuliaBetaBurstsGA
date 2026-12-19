@@ -2,7 +2,7 @@
 #
 #   julia scripts/convert_meg_to_jld2.jl
 
-include(joinpath(@__DIR__, "..", "init.jl"))
+include(joinpath(@__DIR__, "..", "src", "setup", "init.jl"))
 
 raw_dir = joinpath(meg_data_dir, "raw_data")
 matdir_to_jld2(raw_dir; outdir = raw_dir)

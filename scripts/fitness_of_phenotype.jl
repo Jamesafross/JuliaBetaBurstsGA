@@ -2,7 +2,7 @@
 #
 #   julia scripts/fitness_of_phenotype.jl GEN PHENOTYPE
 
-include(joinpath(@__DIR__, "..", "init.jl"))
+include(joinpath(@__DIR__, "..", "src", "setup", "init.jl"))
 
 gen = parse(Int, get(script_args(), 1, "1"))
 phenotype  = parse(Int, get(script_args(), 2, "1"))

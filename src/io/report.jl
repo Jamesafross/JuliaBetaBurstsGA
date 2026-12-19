@@ -13,11 +13,11 @@ function fmt_duration(seconds::Real)
 end
 
 """Simulated length of one trial, in seconds."""
-trial_seconds(sp::SolverParameters) =
-    round(length(sp.time_range) * (sp.time_range[2] - sp.time_range[1]) / 1000; digits = 1)
+trial_seconds(solver::SolverParameters) =
+    round(length(solver.time_range) * (solver.time_range[2] - solver.time_range[1]) / 1000; digits = 1)
 
 """
-    progress_line(gen, i, n, ph, fitness, terms, err, best, dt, elapsed;
+    progress_line(gen, i, n, phenotype, fitness, terms, err, best, seconds, elapsed;
                   done = i, stopped = false, partial = NaN) -> String
 
 One line per evaluated phenotype, e.g.
@@ -28,7 +28,7 @@ One line per evaluated phenotype, e.g.
 marks an early stop, and `partial` is the fitness on the first batch of
 trials (shown when known).
 """
-function progress_line(gen, i, n, ph, fitness, terms, err, best, dt, elapsed;
+function progress_line(gen, i, n, phenotype, fitness, terms, err, best, seconds, elapsed;
                        done = i, stopped = false, partial = NaN)
     line = "[Gen $gen] $i/$n Phenotype$i  "
     if err === nothing
@@ -40,12 +40,12 @@ function progress_line(gen, i, n, ph, fitness, terms, err, best, dt, elapsed;
     else
         line *= stopped ? "EARLY STOP ($err)" : "FAILED ($err)"
     end
-    n_evals = length(ph.fitness_history)
+    n_evals = length(phenotype.fitness_history)
     if n_evals > 1
-        line *= "  ($(ph.elite ? "elite, " : "")mean $(fmt(mean_fitness(ph))) over $n_evals)"
+        line *= "  ($(phenotype.elite ? "elite, " : "")mean $(fmt(mean_fitness(phenotype))) over $n_evals)"
     end
     eta = elapsed / done * (n - done)
-    line *= "  best $(fmt(best))  $(fmt_duration(dt))  ETA $(fmt_duration(eta))"
+    line *= "  best $(fmt(best))  $(fmt_duration(seconds))  ETA $(fmt_duration(eta))"
     return line
 end
 
@@ -53,10 +53,10 @@ end
 const ROW_STATS_W = 7
 
 """Column header printed at the start of each generation; `note` (e.g. the racing settings) is added to the title."""
-function progress_header(gen, n, sp::SolverParameters, stats; ngens = nothing, first_trials = 0,
+function progress_header(gen, n, solver::SolverParameters, stats; ngens = nothing, first_trials = 0,
                          note::AbstractString = "")
     gen_label = ngens === nothing ? "$gen" : "$gen/$ngens"
-    title = "Generation $gen_label  ·  $n phenotypes × $(sp.num_trials) trials × $(fmt(trial_seconds(sp))) s"
+    title = "Generation $gen_label  ·  $n phenotypes × $(solver.num_trials) trials × $(fmt(trial_seconds(solver))) s"
     first_trials > 0 && (title *= "  ·  early stop after $first_trials trials")
     isempty(note) || (title *= "  ·  " * note)
     columns = lpad("#", 5) * lpad("fitness", 10) * join(lpad.(short_stat.(stats), ROW_STATS_W)) *
@@ -71,21 +71,37 @@ best fitness so far this generation, time taken and ETA. Failed phenotypes
 show `failed`, early-stopped ones `stopped`, with the reason. `done` is how
 many phenotypes have been evaluated (for the ETA).
 """
-function progress_row(i, n, ph, fitness, terms, err, best, dt, elapsed, stats;
+function progress_row(i, n, phenotype, fitness, terms, err, best, seconds, elapsed, stats;
                       done = i, stopped = false)
     eta = fmt_duration(elapsed / done * (n - done))
     if err !== nothing
         width = length(stats) * ROW_STATS_W + 3 + 12   # the term and mean columns
         message = length(err) > width - 2 ? first(err, width - 3) * "…" : err
         return lpad(i, 5) * lpad(stopped ? "stopped" : "failed", 10) * "   " * rpad(message, width - 3) *
-               lpad(fmt(best), 8) * lpad(fmt_duration(dt), 8) * lpad(eta, 9)
+               lpad(fmt(best), 8) * lpad(fmt_duration(seconds), 8) * lpad(eta, 9)
     end
     term_columns = terms === nothing ? fill("-", length(stats)) :
                    [fmt(get(terms, name, NaN)) for name in stats]
-    n_evals = length(ph.fitness_history)
-    mean_column = n_evals > 1 ? "$(fmt(mean_fitness(ph))) ($n_evals)$(ph.elite ? "*" : "")" : ""
+    n_evals = length(phenotype.fitness_history)
+    mean_column = n_evals > 1 ? "$(fmt(mean_fitness(phenotype))) ($n_evals)$(phenotype.elite ? "*" : "")" : ""
     return lpad(i, 5) * lpad(fmt(fitness), 10) * join(lpad.(term_columns, ROW_STATS_W)) * "   " *
-           rpad(mean_column, 12) * lpad(fmt(best), 8) * lpad(fmt_duration(dt), 8) * lpad(eta, 9)
+           rpad(mean_column, 12) * lpad(fmt(best), 8) * lpad(fmt_duration(seconds), 8) * lpad(eta, 9)
+end
+
+"""
+    print_phenotype_result(io, gen, i, n, phenotype, fitness, terms, err, best, seconds, elapsed, stats;
+                           done, stopped, partial = NaN)
+
+Report a phenotype once it is evaluated: its aligned row on `io`
+(`progress_row`) and its longer line in the log (`progress_line`).
+"""
+function print_phenotype_result(io::IO, gen, i, n, phenotype, fitness, terms, err, best, seconds, elapsed, stats;
+                                done, stopped, partial = NaN)
+    println(io, progress_row(i, n, phenotype, fitness, terms, err, best, seconds, elapsed, stats; done, stopped))
+    flush(io)
+    log_info(progress_line(gen, i, n, phenotype, fitness, terms, err, best, seconds, elapsed;
+                           done, stopped, partial))
+    return nothing
 end
 
 """Short description of a run, printed once at the start."""
@@ -105,13 +121,13 @@ function fmt_trial_saving(settings)
     return fmt_early_stop(get(settings, :early_stop, nothing), settings.solver_parameters.num_trials)
 end
 
-"""One-line description of the early-stopping settings `es`."""
-function fmt_early_stop(es, num_trials)
-    (es === nothing || !es.enabled || !(0 < es.first_trials < num_trials)) && return "early stop off"
-    limit = get(es, :rule, :margin) === :noise ?
-            "(1 + $(es.n_sigmas) × fitness noise × √($num_trials/$(es.first_trials)))" : "$(es.margin)"
-    return "early stop after $(es.first_trials) trials if partial fitness > $limit × " *
-           "q$(round(Int, 100 * es.quantile)) of the elites'"
+"""One-line description of the early-stopping settings `early_stop`."""
+function fmt_early_stop(early_stop, num_trials)
+    (early_stop === nothing || !early_stop.enabled || !(0 < early_stop.first_trials < num_trials)) && return "early stop off"
+    limit = get(early_stop, :rule, :margin) === :noise ?
+            "(1 + $(early_stop.n_sigmas) × fitness noise × √($num_trials/$(early_stop.first_trials)))" : "$(early_stop.margin)"
+    return "early stop after $(early_stop.first_trials) trials if partial fitness > $limit × " *
+           "q$(round(Int, 100 * early_stop.quantile)) of the elites'"
 end
 
 """How the next generation is selected: summed fitness, or NSGA-II Pareto fronts."""

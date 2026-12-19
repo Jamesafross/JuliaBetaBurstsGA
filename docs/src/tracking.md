@@ -49,14 +49,14 @@ fitness and the generation report, with the fitness plot
 (`GA_data/fitness.png`, drawn from `progress.csv`) and `Gen<g>/violins.png`
 attached. It is sent with the `curl` command over SMTP, using your own email
 account. The login is read from environment variables, so no password is
-stored in `config.toml`:
+stored in `config/`:
 
 ```bash
 export GA_EMAIL_USER="you@gmail.com"
 export GA_EMAIL_PASSWORD="app password"   # Gmail: an app password, not the account password
 export GA_EMAIL_TO="you@gmail.com"        # or [email] to = "..."
 ./run scripts/send_test_email.jl          # check the login first
-./run main.jl --email.enabled=true --email.every_n_generations=5
+./run programs/main.jl --email.enabled=true --email.every_n_generations=5
 ```
 
 `smtp_url` defaults to Gmail (`smtps://smtp.gmail.com:465`), which needs

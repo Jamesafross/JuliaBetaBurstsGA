@@ -123,22 +123,22 @@ end
 end
 
 @testset "network.toml" begin
-    config = load_network_config(joinpath(@__DIR__, "..", "network.toml"))
+    config = load_network_config(NETWORK_CONFIG_DIR)
     @test config["coupling"]["global_coupling"] isa Float64
     @test network_settings_from_config(config) isa NetworkSettings
     @test !is_heterogeneous(heterogeneity_settings_from_config(config))
-    overridden = load_network_config(joinpath(@__DIR__, "..", "network.toml");
+    overridden = load_network_config(NETWORK_CONFIG_DIR;
                                      args = ["--coupling.global_coupling=2.5", "--coupling.conduction_velocity=inf"])
     @test overridden["coupling"]["global_coupling"] == 2.5
     @test network_settings_from_config(overridden).conduction_velocity == Inf
-    @test_throws ConfigError load_network_config(joinpath(@__DIR__, "..", "network.toml");
+    @test_throws ConfigError load_network_config(NETWORK_CONFIG_DIR;
                                                  args = ["--coupling.global_coupplng=1"])
-    @test_throws ConfigError load_network_config(joinpath(@__DIR__, "..", "network.toml");
+    @test_throws ConfigError load_network_config(NETWORK_CONFIG_DIR;
                                                  args = ["--heterogeneity.spread_parameters=[\"η_0E\"]"])
 end
 
 @testset "network fit" begin
-    config = load_network_config(joinpath(@__DIR__, "..", "network.toml"))
+    config = load_network_config(NETWORK_CONFIG_DIR)
     settings = merge(network_fit_settings_from_config(config; project_root = mktempdir()),
                      (local_parameters = [:η_0E, :σE], spread_parameters = [:η_0I]))
     genes = fit_genes(settings)
@@ -166,9 +166,9 @@ end
     inside = [low < params.η_0I + o < high for o in offsets(large)]     # not clamped at a bound
     @test offsets(large)[inside] ≈ 2 .* offsets(small)[inside]
 
-    @test_throws ConfigError load_network_config(joinpath(@__DIR__, "..", "network.toml");
+    @test_throws ConfigError load_network_config(NETWORK_CONFIG_DIR;
                                                  args = ["--fit.local_parameters=[\"nope\"]"])
-    @test_throws ConfigError load_network_config(joinpath(@__DIR__, "..", "network.toml");
+    @test_throws ConfigError load_network_config(NETWORK_CONFIG_DIR;
                                                  args = ["--fit.start_spread=0.5"])
 
     # a region whose HMM collapsed (no bursts) counts as a rate of 0, not as missing
@@ -243,13 +243,13 @@ end
 
 @testset "FC fit" begin
     uneven = Connectome(["a", "b", "c"], [0 2 1; 2 0 0.5; 1 0.5 0.0], fill(50.0, 3, 3) - 50I)
-    config = load_network_config(joinpath(@__DIR__, "..", "network.toml"))
+    config = load_network_config(NETWORK_CONFIG_DIR)
     settings = fc_fit_settings_from_config(config; project_root = mktempdir())
     @test settings.target == "structure" && settings.measure == "pearson"
     @test [g.name for g in fit_genes(settings)] == ["global_coupling", "conduction_velocity"]
-    @test_throws ConfigError load_network_config(joinpath(@__DIR__, "..", "network.toml");
+    @test_throws ConfigError load_network_config(NETWORK_CONFIG_DIR;
                                                  args = ["--fc_fit.measure=\"cosine\""])
-    @test_throws ConfigError load_network_config(joinpath(@__DIR__, "..", "network.toml");
+    @test_throws ConfigError load_network_config(NETWORK_CONFIG_DIR;
                                                  args = ["--fc_fit.measure=\"eigenmodes\"", "--fc_fit.target=\"meg\""])
     @test_throws ArgumentError fc_targets(merge(settings, (target = "meg",)), uneven.weights, nothing)
 

@@ -1,10 +1,10 @@
 # Run the GA-fitted model as a 78-region network and analyse its functional
 # connectivity.
 #
-#   julia -t auto network.jl [--section.key=value ...]
+#   julia -t auto programs/network.jl [--section.key=value ...]
 #
-# Settings are in network.toml, e.g.
-#   julia -t auto network.jl --model.phenotype=GA_data/generations/Gen40 --coupling.global_coupling=2
+# Settings are in config/network, e.g.
+#   julia -t auto programs/network.jl --model.phenotype=GA_data/generations/Gen40 --coupling.global_coupling=2
 #
 # Writes Network_data/run_<timestamp>/:
 #   simulation.jld2            regions × time output, labels, parameters
@@ -14,7 +14,7 @@
 #   connectivity.png           structure, model and MEG connectivity side by side
 #   network.toml               the settings used
 
-include(joinpath(@__DIR__, "init_network.jl"))
+include(joinpath(@__DIR__, "..", "src", "setup", "init_network.jl"))
 
 config = network_config
 base_params, phenotype_file = load_phenotype_parameters(project_path(config["model"]["phenotype"]))

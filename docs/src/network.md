@@ -25,12 +25,12 @@ velocity (m/s). See `src/network/network_model.jl`.
 
     julia scripts/download_connectome.jl                       # once: data/connectome/
     julia -t auto scripts/meg_functional_connectivity.jl data  # once: MEG FC from your .mat files
-    julia -t auto network.jl --model.phenotype=GA_data/generations/Gen40   # one network run
+    julia -t auto programs/network.jl --model.phenotype=GA_data/generations/Gen40   # one network run
     julia -t auto scripts/network_sweep.jl                     # coupling × velocity sweep
 
-Settings are in `network.toml` (checked like config.toml; override any key
+Settings are in `config/network/` (checked like the GA settings; override any key
 with `--section.key=value`). The HMM settings come from `[hmm]` in
-config.toml. `model.phenotype` takes a `phenotype<i>.json` file or a
+`config/ga/bursts.toml`. `model.phenotype` takes a `phenotype<i>.json` file or a
 `GA_data/generations/Gen<g>` folder (its best phenotype by mean fitness).
 
 - The MEG script prints how well the structure matches the MEG AEC for both
@@ -78,7 +78,7 @@ analyse (the HMM per region). A 60 s sweep point without bursts takes about
 
 ## Fitting the network to the burst statistics
 
-    julia -t auto network_fit.jl --model.phenotype=GA_data/generations/Gen70
+    julia -t auto programs/network_fit.jl --model.phenotype=GA_data/generations/Gen70
 
 The single-region GA scores a parameter set by trials that are all copies of
 the same region, so its burst statistics can't spread as widely as the
@@ -86,11 +86,11 @@ MEG's, which pool 78 different regions × 3 recordings. `network_fit.jl`
 instead treats the 78 regions of one network run as the "trials": each gets
 its own long-range input from the connectome (and, optionally, its own
 randomly shifted parameters). Their burst statistics are pooled and scored
-with the GA's fitness (`[fitness]` in config.toml), so the numbers are
+with the GA's fitness (`[fitness]` in `config/ga/fitness.toml`), so the numbers are
 directly comparable with the GA's.
 
 The optimiser is CMA-ES (the same code as `cmaes.jl`). What it fits is set
-in `[fit]` of network.toml:
+in `[fit]` in `config/network/fit.toml`:
 
 - the global coupling G (`global_coupling_range`, default 0-4) and the
   conduction velocity v (`conduction_velocity_range`, 2-20 m/s);
@@ -162,15 +162,15 @@ Code: `src/network/network_model_fit.jl`.
 `fc_fit.jl` is a separate optimisation (CMA-ES again) that fits the
 network's beta functional connectivity rather than its burst statistics:
 
-    julia -t auto fc_fit.jl --model.phenotype=GA_data/generations/Gen70
-    julia -t auto fc_fit.jl --fc_fit.measure="eigenmodes"
-    julia -t auto fc_fit.jl --fc_fit.target="meg"
+    julia -t auto programs/fc_fit.jl --model.phenotype=GA_data/generations/Gen70
+    julia -t auto programs/fc_fit.jl --fc_fit.measure="eigenmodes"
+    julia -t auto programs/fc_fit.jl --fc_fit.target="meg"
 
 Each candidate's beta AEC is computed as in the burst fit (`[analysis]`
 settings, resampled to the HMM rate) and scored as
 `fitness = 1 - similarity(model AEC, target)`, so 0 is a perfect match. No
 HMM is run, so a candidate costs about one network simulation. Settings are
-in `[fc_fit]` of network.toml:
+in `[fc_fit]` in `config/network/fc_fit.toml`:
 
 - `target`: `"structure"` (the connectome weights as the network uses them,
   i.e. after `[connectome]` weight_transform) or `"meg"` (the MEG beta AEC,
@@ -216,4 +216,4 @@ Code: `src/network/structure_fc_fit.jl`, `src/network/structure_function.jl`.
 Code: `src/network/` (`connectome.jl`, `network_model.jl`,
 `regional_heterogeneity.jl`, `functional_connectivity.jl`,
 `network_analysis.jl`, `network_config.jl`, `network_plots.jl`), loaded by
-`init_network.jl`. Connectome source and licence: `data/connectome/README.md`.
+`src/setup/init_network.jl`. Connectome source and licence: `data/connectome/README.md`.

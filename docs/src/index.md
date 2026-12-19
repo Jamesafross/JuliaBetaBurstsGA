@@ -12,20 +12,20 @@ Julia 1.11 or later. HMMMAR.jl is installed from GitHub automatically.
     julia --project=. -e 'using Pkg; Pkg.resolve(); Pkg.instantiate()'
 
 Every script switches to this folder's packages by itself
-(`activate_project.jl`), so `julia cmaes.jl` is enough: no `--project=.`
+(`src/setup/activate_project.jl`), so `julia programs/cmaes.jl` is enough: no `--project=.`
 needed. Julia's thread count is fixed when it starts, so either add `-t auto`
-(`julia -t auto cmaes.jl`) or set it once in `~/.bashrc`:
+(`julia -t auto programs/cmaes.jl`) or set it once in `~/.bashrc`:
 
     export JULIA_NUM_THREADS=auto
 
-after which plain `julia main.jl`, `julia cmaes.jl` etc. use every core. A
+after which plain `julia programs/main.jl`, `julia programs/cmaes.jl` etc. use every core. A
 script started on one thread prints a warning.
 
 ## The main commands
 
-    julia -t auto main.jl                        # GA from a random population
-    julia -t auto restart.jl GEN                 # restart from GA_data/generations/Gen<GEN-1>
-    julia -t auto cmaes.jl                       # CMA-ES instead of the GA (resumable)
+    julia -t auto programs/main.jl                        # GA from a random population
+    julia -t auto programs/restart.jl GEN                 # restart from GA_data/generations/Gen<GEN-1>
+    julia -t auto programs/cmaes.jl                       # CMA-ES instead of the GA (resumable)
     julia -t auto scripts/make_meg_reference.jl  # recompute meg_data/real_data_*.txt
     julia -t auto test/runtests.jl               # tests
 
@@ -54,24 +54,38 @@ Copyable examples of every command are in [Command examples](@ref); the other to
 
 ## Layout
 
-    main.jl, restart.jl    entry points (GA)
-    cmaes.jl               entry point (CMA-ES)
-    sweep.jl               entry point (parameter sweep)
-    init.jl                loads the code, config.toml and the log
-    config.toml            all settings: [ga] [solver] [hmm] [meg] [fitness] [output] [cmaes] [sweep]
+    README.md, Project.toml
+    run                    ./run X.jl = julia -t auto --project=. X.jl
+    install.sh, bin/ga     the `ga` command (ga run main, ga test, ...)
+    config/                every setting, one small file per topic (see config/README.md)
+      ga/                  GA, CMA-ES, sweep and pipeline settings
+      network/             network model and network fit settings
+    programs/              what you start (each has its usage at the top)
+      main.jl              GA from a random population
+      restart.jl           carry on a GA from a saved generation
+      per_recording.jl     one GA per MEG recording, side by side
+      pipeline.jl          GA, then the network fit
+      cmaes.jl             CMA-ES
+      sweep.jl             parameter sweep
+      network.jl           one network run
+      network_fit.jl       fit the network to the MEG burst statistics
+      fc_fit.jl            fit the network's functional connectivity
+    scripts/               tools and plots (make_meg_reference, plot_violins, ...)
     src/
-      load_code.jl         includes everything below (used by init.jl and the tests)
+      setup/               what every program includes first: activate_project.jl,
+                           init.jl (GA code, settings, log), init_network.jl (network)
+      load_code.jl         includes the folders below (used by init.jl and the tests)
       types.jl             MassModelParameters, Phenotype, SolverParameters, bounds
       model/               neural mass model, Euler-Maruyama, parameter bounds
-      ga/                  run_ga!, evaluation, fitness, selection, operators
+      ga/                  run_ga!, evaluation, fitness, selection, operators, CMA-ES
       bursts/              HMM burst statistics, MEG reference, threshold method
-      io/                  config, logging, JSON output, restart, .mat conversion
-    scripts/               one-off tools
-    test/runtests.jl
-    meg_data/              MEG reference statistics (raw_data/ is not tracked)
-    GA_data/               GA output (not tracked)
-    CMAES_from_ga/            CMA-ES output (not tracked)
-    Sweep_data/            sweep output (not tracked)
+      network/             78-region network model, connectome, network fits
+      io/                  settings, logging, JSON output, reports, plots, email
+    test/                  runtests.jl (and test_network.jl)
+    docs/                  the documentation site
+    dynamics/              drive-plane bifurcation analysis (its own environment)
+    meg_data/              MEG reference statistics (not tracked)
+    GA_data/, CMAES_from_ga/, Sweep_data/, Network_fit/, ...   run output (not tracked)
 
 ## Building these docs
 

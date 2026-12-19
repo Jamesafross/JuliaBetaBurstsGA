@@ -1,6 +1,6 @@
 # Fit the GA to each MEG recording separately, all at the same time.
 #
-#   julia per_recording.jl [THREADS_PER_RUN] [--section.key=value ...]
+#   julia programs/per_recording.jl [THREADS_PER_RUN] [--section.key=value ...]
 #
 # Recording k (row k of meg_data/real_data_files.txt) is fitted with
 # --fitness.recording=k into GA_data_rec<k>/, which also holds its log
@@ -15,11 +15,11 @@
 # log file) are global to a Julia session.
 #
 # Keep it going after logging out with tmux/screen, or:
-#   nohup julia per_recording.jl > per_recording.txt 2>&1 &
+#   nohup julia programs/per_recording.jl > per_recording.txt 2>&1 &
 
 const LOG_NAME = "per_recording_log.txt"
 const SINGLE_THREAD_OK = true   # the runs get the threads, not this process
-include(joinpath(@__DIR__, "init.jl"))
+include(joinpath(@__DIR__, "..", "src", "setup", "init.jl"))
 
 """How often (seconds) the generation each run has reached is printed."""
 const STATUS_EVERY = 600
@@ -45,7 +45,8 @@ stops the GA itself.
 """
 function recording_run_command(k::Integer, out_dir::AbstractString, threads::Integer, overrides)
     done = finished_generations(out_dir)
-    script = isempty(done) ? ["main.jl"] : ["restart.jl", string(last(done) + 1)]
+    programs = joinpath(project_root, "programs")
+    script = isempty(done) ? [joinpath(programs, "main.jl")] : [joinpath(programs, "restart.jl"), string(last(done) + 1)]
     return `$(Base.julia_cmd()) -t $threads --project=$project_root $script
             --fitness.recording=$k --output.out_dir=$(relpath(out_dir, project_root)) $overrides`
 end

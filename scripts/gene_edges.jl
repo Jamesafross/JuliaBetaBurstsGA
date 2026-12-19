@@ -12,7 +12,7 @@
 # within `edge` (0.05) of that bound. A parameter flagged in the best
 # phenotypes is one whose range may be worth widening.
 
-include(joinpath(@__DIR__, "..", "init.jl"))
+include(joinpath(@__DIR__, "..", "src", "setup", "init.jl"))
 
 args = script_args()
 isempty(args) && error("usage: julia scripts/gene_edges.jl GEN [N_TOP]")

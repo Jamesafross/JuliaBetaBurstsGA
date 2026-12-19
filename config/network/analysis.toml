@@ -1,0 +1,8 @@
+# Functional connectivity and burst analysis of network runs.
+
+[analysis]
+band = [13, 30]                 # Hz, for the envelope correlation
+orthogonalisation = "pairwise"  # "pairwise", "symmetric" or "none" (leakage correction, as for MEG)
+envelope_window_s = 1.0         # envelopes averaged in windows of this length before correlating
+bursts = true                   # run the HMM per region: burst statistics and burst coincidence
+meg_fc = "meg_data/meg_functional_connectivity.jld2"   # made by scripts/meg_functional_connectivity.jl

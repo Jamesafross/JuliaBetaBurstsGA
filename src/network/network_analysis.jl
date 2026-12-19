@@ -18,7 +18,7 @@ Burst statistics and functional connectivity of one recording, `data`
   `interval` (ms) and `fraction_bursting`, or `nothing` without bursts.
 
 Bursts come from the same HMM pipeline the GA uses (`hmm_options` are the
-`[hmm]` settings of config.toml). The envelope correlation is computed on
+`[hmm]` settings in config/ga/bursts.toml). The envelope correlation is computed on
 the data resampled to the HMM rate (`hmm_options.new_fs`, 100 Hz by
 default), so the model and MEG go through identical steps.
 """

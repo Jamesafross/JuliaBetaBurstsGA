@@ -16,7 +16,7 @@
 """
     racing_from_config(cfg) -> NamedTuple
 
-Racing settings from `[racing]` (see config.toml). `enabled` is false when
+Racing settings from `[racing]` (see config/ga/trials.toml). `enabled` is false when
 the section is missing.
 """
 function racing_from_config(cfg::AbstractDict)
@@ -158,7 +158,7 @@ function race_generation!(
     n = length(population)
     stat_names = fitness_options_term_names()
     solver = SolverParameters(solver_parameters.dt, solver_parameters.time_span,
-                          solver_parameters.time_range, racing.max_trials)
+                              solver_parameters.time_range, racing.max_trials)
     batches = racing_batches(racing.first_trials, racing.batch_trials, racing.max_trials)
     println(io, progress_header(gen, n, solver, stat_names; ngens, note = fmt_racing(racing))); flush(io)
     meg = meg_reference(meg_data_dir; fitness_options...)
@@ -181,21 +181,12 @@ function race_generation!(
         n_done += 1
         fitnesses[i] = fitness
         phenotype = population[i]
-        push!(phenotype.fitness_history, fitness)
-        push!(phenotype.objective_history, terms === nothing ? fill(PENALTY_FITNESS, length(stat_names)) :
-                                                        collect(Float64, terms))
-        try
-            save_phenotype_json(phenotype, joinpath(phenotype_dirs[i], "phenotype$(i).json"))
-        catch e
-            log_info("Phenotype$(i): JSON save FAILED: $(e)")
-        end
+        record_evaluation!(phenotype, joinpath(phenotype_dirs[i], "phenotype$(i).json"), fitness, terms,
+                           length(stat_names))
         best = minimum(fitnesses)
         elapsed = time() - start_time
-        println(io, progress_row(i, n, phenotype, fitness, terms, errors[i], best, seconds_spent[i], elapsed,
-                                 stat_names; done = n_done, stopped = stopped[i]))
-        flush(io)
-        log_info(progress_line(gen, i, n, phenotype, fitness, terms, errors[i], best, seconds_spent[i], elapsed;
-                               done = n_done, stopped = stopped[i], partial = partials[i]))
+        print_phenotype_result(io, gen, i, n, phenotype, fitness, terms, errors[i], best, seconds_spent[i],
+                               elapsed, stat_names; done = n_done, stopped = stopped[i], partial = partials[i])
     end
 
     for (round, trials) in enumerate(batches)
@@ -268,7 +259,7 @@ function saved_fitness_terms(meg_data_dir::AbstractString, phenotype_dir::Abstra
         return fitness_terms(meg_data_dir, phenotype_dir; fitness_options...), nothing
     catch e
         log_info("$(phenotype_dir): fitness FAILED: $(sprint(showerror, e))")
-        no_bursts = e isa ArgumentError && occursin("no finite values", e.msg)
+        no_bursts = is_no_bursts_error(e)
         message = no_bursts ? "no bursts found in any trial" :
                               "fitness failed: $(first(sprint(showerror, e), 120))"
         return nothing, message

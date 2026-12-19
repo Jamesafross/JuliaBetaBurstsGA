@@ -58,14 +58,14 @@ function next_generation(population::Vector{Phenotype}, gen::Integer, settings;
     children = Phenotype[]
     if length(elites_mean) > 1
         append!(children, make_children(elites_mean, gen, settings.n_elite_offspring;
-                                        pc = mutation.crossover_probability,
+                                        crossover_probability = mutation.crossover_probability,
                                         mutation_rate = mutation.elite_offspring_rate,
                                         mutation_strength = mutation.elite_offspring_strength,
                                         min_genes_mutated = mutation.min_genes_mutated,
                                         existing = elites))
     end
     append!(children, make_children(parents, gen, settings.n_children - length(children);
-                                    pc = mutation.crossover_probability,
+                                    crossover_probability = mutation.crossover_probability,
                                     mutation_rate = Float64(mutation_rate),
                                     mutation_strength = Float64(mutation_strength),
                                     min_genes_mutated = mutation.min_genes_mutated,
@@ -133,6 +133,7 @@ population instead of breeding the next one.
 function run_ga!(population::Vector{Phenotype}, generations, settings;
                  progress_state::ProgressState = ProgressState(Inf, 0), io::IO = stdout,
                  stop_after = (gen, population) -> false)
+    check_meg_reference(settings.meg_data_dir; stats = fitness_options_stats())
     println(io, run_header(settings, generations)); flush(io)
     n_top = get(settings, :n_top, 5)
     for gen in generations
@@ -141,19 +142,7 @@ function run_ga!(population::Vector{Phenotype}, generations, settings;
         mkpath(gen_dir)
         start_time = time()
 
-        racing = get(settings, :racing, nothing)
-        fitnesses, stopped = if racing !== nothing && racing.enabled
-            race_generation!(population, gen_dir, settings.solver_parameters,
-                             settings.meg_data_dir, settings.sampling_rate;
-                             seed = generation_seed(settings.seed, gen), gen,
-                             ngens = last(generations), racing, io)
-        else
-            evaluate_generation!(population, gen_dir, settings.solver_parameters,
-                                 settings.meg_data_dir, settings.sampling_rate;
-                                 seed = generation_seed(settings.seed, gen), gen,
-                                 ngens = last(generations),
-                                 early_stop = get(settings, :early_stop, nothing), io)
-        end
+        fitnesses, stopped = evaluate_ga_generation!(population, gen_dir, settings, gen, last(generations); io)
         elapsed = time() - start_time
 
         top_min,  idx_min  = select_top_best(population)
@@ -167,15 +156,10 @@ function run_ga!(population::Vector{Phenotype}, generations, settings;
         save_generation_info(gen, gen_dir, top_min, idx_min, top_mean, idx_mean)
 
         evaluated = fitnesses .< PENALTY_FITNESS
-        spread_population, spread_top10 = population_gene_spreads(population, evaluated)
+        spreads = population_gene_spreads(population, evaluated)
         report = generation_report(gen, gen_dir, population, fitnesses, settings.meg_data_dir;
                                    n_top, elapsed, stopped)
-        report *= "Gene spread (mean RMS gene distance; random phenotypes ≈ 0.41): " *
-                  "population $(round(spread_population; digits = 3)), " *
-                  "top 10 $(round(spread_top10; digits = 3)); " *
-                  "mutation rate $(round(mutation_rate; digits = 3)), " *
-                  "strength $(round(mutation_strength; digits = 3)), " *
-                  "stagnation $(progress_state.stagnation)\n"
+        report *= gene_spread_line(spreads, mutation_rate, mutation_strength, progress_state.stagnation)
         nsga2 = get(settings, :mode, :single) === :nsga2
         pareto = nsga2 ? record_pareto_front(population, gen_dir, settings) : nothing
         nsga2 && (report *= pareto.report)
@@ -184,26 +168,9 @@ function run_ga!(population::Vector{Phenotype}, generations, settings;
         log_info("\n" * report)
         get(settings, :plots, true) && save_violin_plot(gen, gen_dir, population, n_top, settings)
 
-        progress_row = (
-            generation = gen,
-            best_mean_fitness = mean_fitness(top_min),
-            best_this_gen = any(evaluated) ? minimum(fitnesses[evaluated]) : NaN,
-            median_this_gen = any(evaluated) ? median(fitnesses[evaluated]) : NaN,
-            n_failed = count(!, evaluated) - count(stopped),
-            best_phenotype = idx_min,
-            stagnation = progress_state.stagnation,
-            mutation_rate = mutation_rate,
-            mutation_strength = mutation_strength,
-            minutes = round(elapsed / 60; digits = 2),
-            n_early_stopped = count(stopped),
-            gene_spread_population = round(spread_population; digits = 4),
-            gene_spread_top10 = round(spread_top10; digits = 4),
-        )
-        if nsga2
-            progress_row = merge(progress_row, (pareto_front_size = pareto.front_size,
-                                                picked_phenotype = pareto.picked,
-                                                picked_mean_fitness = round(pareto.picked_sum; digits = 5)))
-        end
+        progress_row = ga_progress_row(gen, fitnesses, stopped; best = top_min, best_phenotype = idx_min,
+                                       stagnation = progress_state.stagnation, mutation_rate,
+                                       mutation_strength, elapsed, spreads, pareto)
         append_progress_csv(joinpath(settings.ga_data_dir, "progress.csv"), progress_row)
         send_generation_email(get(settings, :email, DEFAULT_EMAIL_SETTINGS), gen, last(generations),
                               population, fitnesses, report, gen_dir, settings.ga_data_dir)
@@ -214,6 +181,81 @@ function run_ga!(population::Vector{Phenotype}, generations, settings;
             next_generation(population, gen, settings; mutation_rate, mutation_strength)
     end
     return population
+end
+
+"""
+    evaluate_ga_generation!(population, gen_dir, settings, gen, last_gen; io) -> (fitnesses, stopped)
+
+Evaluate one GA generation, all phenotypes on the same noise (seeded from
+`(settings.seed, gen)`): by racing (`race_generation!`) when `[racing]` is
+on, otherwise with early stopping (`evaluate_generation!`). `last_gen` is
+only shown in the progress header.
+"""
+function evaluate_ga_generation!(population::Vector{Phenotype}, gen_dir::AbstractString, settings,
+                                 gen::Integer, last_gen::Integer; io::IO = stdout)
+    seed = generation_seed(settings.seed, gen)
+    racing = get(settings, :racing, nothing)
+    if racing !== nothing && racing.enabled
+        fitnesses, stopped, _ = race_generation!(population, gen_dir, settings.solver_parameters,
+                                                 settings.meg_data_dir, settings.sampling_rate;
+                                                 seed, gen, ngens = last_gen, racing, io)
+    else
+        fitnesses, stopped, _ = evaluate_generation!(population, gen_dir, settings.solver_parameters,
+                                                     settings.meg_data_dir, settings.sampling_rate;
+                                                     seed, gen, ngens = last_gen,
+                                                     early_stop = get(settings, :early_stop, nothing), io)
+    end
+    return fitnesses, stopped
+end
+
+"""
+    gene_spread_line(spreads, mutation_rate, mutation_strength, stagnation) -> String
+
+The report line on how spread out the population is (see
+`population_gene_spreads`) and how hard it is being mutated.
+"""
+function gene_spread_line(spreads, mutation_rate::Real, mutation_strength::Real, stagnation::Integer)
+    return "Gene spread (mean RMS gene distance; random phenotypes ≈ 0.41): " *
+           "population $(round(spreads.population; digits = 3)), " *
+           "top 10 $(round(spreads.top10; digits = 3)); " *
+           "mutation rate $(round(mutation_rate; digits = 3)), " *
+           "strength $(round(mutation_strength; digits = 3)), " *
+           "stagnation $stagnation\n"
+end
+
+"""
+    ga_progress_row(gen, fitnesses, stopped; best, best_phenotype, stagnation, mutation_rate,
+                    mutation_strength, elapsed, spreads, pareto) -> NamedTuple
+
+One row of the GA's `progress.csv`: the best phenotype's mean fitness, the
+best and median score of this generation (scored phenotypes only), how
+many failed or were stopped early, the mutation and stagnation state, and
+the gene spread. In NSGA-II mode (`pareto` not `nothing`) the size of the
+first Pareto front and the fit picked from it are added.
+"""
+function ga_progress_row(gen::Integer, fitnesses::AbstractVector, stopped::AbstractVector{Bool};
+                         best::Phenotype, best_phenotype::Integer, stagnation::Integer, mutation_rate::Real,
+                         mutation_strength::Real, elapsed::Real, spreads, pareto = nothing)
+    scored = fitnesses[fitnesses .< PENALTY_FITNESS]
+    row = (
+        generation = gen,
+        best_mean_fitness = mean_fitness(best),
+        best_this_gen = isempty(scored) ? NaN : minimum(scored),
+        median_this_gen = isempty(scored) ? NaN : median(scored),
+        n_failed = length(fitnesses) - length(scored) - count(stopped),
+        best_phenotype = best_phenotype,
+        stagnation = stagnation,
+        mutation_rate = mutation_rate,
+        mutation_strength = mutation_strength,
+        minutes = round(elapsed / 60; digits = 2),
+        n_early_stopped = count(stopped),
+        gene_spread_population = round(spreads.population; digits = 4),
+        gene_spread_top10 = round(spreads.top10; digits = 4),
+    )
+    pareto === nothing && return row
+    return merge(row, (pareto_front_size = pareto.front_size,
+                       picked_phenotype = pareto.picked,
+                       picked_mean_fitness = round(pareto.picked_sum; digits = 5)))
 end
 
 """
@@ -234,7 +276,7 @@ function save_violin_plot(gen, gen_dir, population, n_top, settings)
 end
 
 """
-    population_gene_spreads(population, evaluated) -> (spread_population, spread_top10)
+    population_gene_spreads(population, evaluated) -> (; population, top10)
 
 How spread out the generation is (see `gene_spread`): over every phenotype
 that was evaluated (`evaluated[i]` true, i.e. not failed or early-stopped),
@@ -245,7 +287,7 @@ function population_gene_spreads(population::Vector{Phenotype}, evaluated::Abstr
     scored = population[evaluated]
     best_first = sort(population; by = mean_fitness)
     top10 = best_first[1:min(10, length(best_first))]
-    return gene_spread(scored), gene_spread(top10)
+    return (population = gene_spread(scored), top10 = gene_spread(top10))
 end
 
 """Seed shared by all phenotypes of generation `gen`."""

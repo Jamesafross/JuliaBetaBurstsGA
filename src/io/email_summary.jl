@@ -1,18 +1,18 @@
 # Email summaries of a GA run: every few generations, a short email with the
 # best and median fitness, the elites' mean fitness, the generation report
 # and the fitness and violin plots attached. Off by default ([email] in
-# config.toml).
+# config/ga).
 #
 # The email is sent with the `curl` command line tool over SMTP, so nothing
 # extra needs installing in Julia. The SMTP user name and password are read
-# from environment variables, never from config.toml. Sending an email can
+# from environment variables, never from config/ga. Sending an email can
 # fail (no network, wrong password), but it never stops the GA: a failure is
 # only written to the log.
 
 using Base64, CairoMakie
 
 """
-Email settings when `[email]` is missing: off. See config.toml for each key.
+Email settings when `[email]` is missing: off. See config/ga for each key.
 """
 const DEFAULT_EMAIL_SETTINGS = (
     enabled = false,
@@ -166,7 +166,7 @@ function generation_email_body(gen::Integer, population, fitnesses::AbstractVect
     io = IOBuffer()
     scored = filter(<(PENALTY_FITNESS), fitnesses)
     long_run_means = mean_fitness.(population)
-    elite_means = mean_fitness.(filter(ph -> ph.elite, population))
+    elite_means = mean_fitness.(filter(phenotype -> phenotype.elite, population))
     rounded(x) = round(x; digits = 4)
     println(io, "Generation $gen")
     if !isempty(scored)

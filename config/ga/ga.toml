@@ -1,0 +1,65 @@
+# How the GA breeds each generation: sizes, mutation, diversity,
+# multi-objective selection and how parameters are coded as genes.
+
+[ga]
+num_generations = 150
+population_size = 140
+# mutation_rate and crossover_rate are not used: see [mutation] below
+mutation_rate = 0.05
+crossover_rate = 0.8
+num_trials = 60            # trials per phenotype (elites included); early stopping drops clearly bad ones after [early_stop] first_trials
+seed = 1                   # base seed; all phenotypes in a generation share the noise
+mode = "single"            # "single": select by summed fitness; "nsga2": by Pareto front of the fitness terms (see [nsga2])
+n_elites_min = 15          # elites by mean fitness over all evaluations
+n_elites_mean = 10
+n_selected = 30
+n_children = 100
+n_elite_offspring = 30
+
+[mutation]
+# How children are made and how hard selection pushes. Genes run 0-1, so a
+# strength of 0.1 moves a gene by about 10% of its parameter's range.
+# Mutation adapts to stagnation: it stays at rate/strength while the best
+# mean fitness keeps improving, starts rising after stagnation_soft
+# generations without improvement and reaches rate_max/strength_max at
+# stagnation_hard. The values below are the GA's original settings.
+rate = 0.05                     # chance each gene of a child is mutated
+strength = 0.05                 # std of the change to a mutated gene
+rate_max = 0.2
+strength_max = 0.08
+stagnation_soft = 8
+stagnation_hard = 50
+improvement_tol = 0.0           # the best must improve by more than this to count (fitness units; ~noise, e.g. 0.03, stops lucky re-scores resetting stagnation)
+min_genes_mutated = 1           # every child gets at least this many mutated genes (1: no child is just a blend of its parents; was 0)
+crossover_probability = 0.9     # chance two parents are blended rather than copied
+tournament_size = 3             # phenotypes per tournament when picking parents (2: gentler selection, more diversity)
+elite_offspring_rate = 0.1      # mutation of the n_elite_offspring children of the long-run elites
+elite_offspring_strength = 0.1
+
+[diversity]
+# Keeping the population spread out (src/ga/diversity.jl). Distances are the
+# root mean square gene difference: 0.1 ≈ 10% of each range, and uniformly
+# random phenotypes are about 0.41 apart. Each generation's summary and
+# GA_data/progress.csv log the gene spread of the population and of the top 10.
+# On by default since 2026-12-13 (a run had collapsed to gene spread 0.02 with
+# elites 0.006 apart); set elite_min_distance = 0 and n_local_random = 0 for
+# the old behaviour.
+elite_min_distance = 0.03       # elites must be at least this far from every better elite (0: off); near copies of the best are skipped
+elite_fitness_ratio = 1.2       # only phenotypes with fitness ≤ this × the best's take a spaced elite slot; the rest of the slots go to the next best (0: no limit)
+n_local_random = 10             # of the random phenotypes (15 with the [ga] settings above), this many are scattered around the elites instead of uniform
+local_random_spread = 0.2       # gene std of those (every gene moves)
+
+[nsga2]
+# Multi-objective selection, used only with [ga] mode = "nsga2" (src/ga/nsga2.jl).
+# Each [fitness] term (duration, amplitude, rate) is its own objective, averaged
+# over a phenotype's evaluations, and phenotypes are ranked by Pareto front then
+# crowding distance. The n_elites_min + n_elites_mean best survive; children and
+# random phenotypes are made as usual. Each generation saves Gen<g>/pareto_front.csv
+# (plot with scripts/plot_pareto_front.py).
+dominance_tolerance = 0.02      # A beats B only if better by more than this on some term and not worse by more than this on any (fitness noise is ~0.01-0.03 per term; 0: plain Pareto dominance)
+pick = "lowest_sum"             # the one fit picked from the first front: "lowest_sum" (lowest summed fitness) or "knee" (closest to the best value of every term, each term rescaled 0-1 across the front)
+
+[genotype]
+# Parameters coded as genes on a log10 scale (the rest linearly), so mutation
+# steps are relative for parameters spanning decades. Lower bounds must be > 0.
+log_scale = ["σE", "σI", "αEE", "αIE", "αEI", "αII", "ΔE", "ΔI"]

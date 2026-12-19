@@ -1,0 +1,25 @@
+# fc_fit.jl: fitting the network's functional connectivity to a target.
+
+[fc_fit]
+# fc_fit.jl: fit the network's beta functional connectivity (AEC, as in
+# [analysis]) to a target matrix with CMA-ES. No HMM is run, so it is much
+# cheaper than [fit]. fitness = 1 - similarity (0 = perfect).
+out_dir = "FC_fit"
+target = "structure"       # "structure" (the scaled connectome weights) or "meg" ([analysis] meg_fc)
+measure = "pearson"        # "pearson" or "spearman" (upper triangles), or "eigenmodes" (structure only):
+                           # fraction of the FC's energy along the structural eigenmodes
+eigenmode_basis = "laplacian"   # "laplacian" (normalised; connectome harmonics) or "adjacency"
+n_eigenmodes = 0           # modes used by "eigenmodes" (smoothest / strongest first); 0 = all
+duration_ms = 120000       # per network run (the envelopes are averaged in 1 s windows)
+local_parameters = []      # model parameters refitted; [] keeps the starting phenotype's
+spread_parameters = []     # parameters given a fitted regional spread
+global_coupling_range = [0.0, 4.0]
+conduction_velocity_range = [2.0, 20.0]   # m/s, coded on a log scale
+max_spread = 0.2
+start_spread = 0.03
+num_generations = 20
+population_size = 0        # 0 = 4 + 3 ln(number of genes)
+start_sigma = 0.2
+num_trials = 1             # network runs per candidate (their AECs averaged)
+evaluate_mean = true       # also score the distribution mean each generation (Phenotype1)
+seed = 1

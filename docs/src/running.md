@@ -1,7 +1,7 @@
 # Running the GA
 
 ```
-julia -t auto main.jl
+julia -t auto programs/main.jl
 ```
 
 starts the GA from a random population. `-t auto` runs the trials of each
@@ -9,22 +9,26 @@ phenotype on all cores.
 
 ## Config
 
-All settings are in `config.toml`. It is checked when a run starts: an
-unknown section or key (a typo), a missing required key, a wrong type or an
-out-of-range value stops the run with a list of every problem. Optional keys
-get their defaults (see `CONFIG_SCHEMA` in `src/io/load_config.jl`).
+All settings are in the `config/` folder, one small file per topic:
+`config/ga/` for the GA (and CMA-ES, the sweep and the pipeline) and
+`config/network/` for the network model. `config/README.md` lists which
+section is in which file. The files of a folder are read as one config. It
+is checked when a run starts: an unknown section or key (a typo), a missing
+required key, a wrong type or an out-of-range value stops the run with a
+list of every problem. Optional keys get their defaults (see
+`CONFIG_SCHEMA` in `src/io/load_config.jl`).
 
 Any setting can be overridden on the command line without editing the file:
 
-    julia -t auto main.jl --ga.population_size=200 --solver.trial_duration_ms=80000
+    julia -t auto programs/main.jl --ga.population_size=200 --solver.trial_duration_ms=80000
 
 Each run saves the config it actually used (overrides and defaults included)
 to `GA_data/config_<timestamp>.toml` and `GA_data/config_latest.toml`.
 
 Settings for one machine (email addresses, run sizes on a server) go in
-`config.local.toml` next to `config.toml`, not in `config.toml` itself. It
+`config.local.toml` in the repository folder, not in `config/` itself. It
 is gitignored, so `git pull` never conflicts with it. It only needs the keys
-that differ; they replace the values in `config.toml`, everything else is
+that differ; they replace the values in `config/ga`, everything else is
 kept, and the result is checked the same way (command-line overrides still
 win). For example:
 
@@ -36,12 +40,12 @@ win). For example:
     [ga]
     population_size = 200
 
-`network.toml` works the same way with `network.local.toml`.
+`config/network` works the same way with `network.local.toml`.
 
 ## Restarting a run
 
 ```
-julia -t auto restart.jl GEN
+julia -t auto programs/restart.jl GEN
 ```
 
 re-evaluates the phenotypes saved in `GA_data/generations/Gen<GEN-1>` as generation
@@ -50,7 +54,7 @@ re-evaluates the phenotypes saved in `GA_data/generations/Gen<GEN-1>` as generat
 ## GA then network fit (pipeline)
 
 ```
-julia -t auto pipeline.jl [GEN]
+julia -t auto programs/pipeline.jl [GEN]
 ```
 
 runs the single-node GA, then switches by itself to the whole-brain network
@@ -71,7 +75,7 @@ At the switch the best elite is saved as `GA_data/pipeline_start_phenotype.json`
 the reason is printed, logged and emailed (if `[email]` is on), and
 `network_fit.jl` runs with `--model.phenotype` set to that file and
 `--fit.out_dir` set to `network_out_dir`. Its other settings come from
-`network.toml` (and `network.local.toml`).
+`config/network` (and `network.local.toml`).
 
 `GA_data/pipeline_state.json` is saved after every generation, so rerunning
 `pipeline.jl` carries on: the GA from its last finished generation, or the
@@ -101,7 +105,7 @@ the reference is every phenotype scored so far, once there are
 
 How far above the elites a phenotype may be is set by `rule`. With
 `rule = "margin"` it is the fixed `margin` (1.5 was the old default). With
-`rule = "noise"` (the default in config.toml since 2026-12-18) the margin
+`rule = "noise"` (the default in `config/ga/trials.toml` since 2026-12-18) the margin
 comes from how noisy a score is:
 
     margin = 1 + n_sigmas × cv × sqrt(num_trials / first_trials)
@@ -124,7 +128,7 @@ thread count uses the machine best.
 Racing (`[racing]`, off by default) is a finer version of early stopping
 that also gives close contenders more trials. Turn it on with
 
-    julia -t auto main.jl --racing.enabled=true
+    julia -t auto programs/main.jl --racing.enabled=true
 
 or `enabled = true` in `[racing]`. It then replaces `[early_stop]`, and
 `max_trials` replaces `[ga] num_trials`. A generation is run in rounds:
@@ -159,7 +163,7 @@ series are not saved while racing (`[output] save_timeseries`).
 By default (`[ga] mode = "single"`) the fitness terms (duration, amplitude,
 rate) are added up and the GA minimises the sum. With
 
-    julia -t auto main.jl --ga.mode=nsga2
+    julia -t auto programs/main.jl --ga.mode=nsga2
 
 (or `mode = "nsga2"` in `[ga]`) each term is kept as its own objective and
 the next generation is chosen in the style of NSGA-II (`src/ga/nsga2.jl`):
@@ -209,7 +213,7 @@ re-scored, so `restart.jl` works on any run.
 ## Mutation and diversity
 
 How children are made and how spread out the population stays are set in
-`[mutation]` and `[diversity]`; the values in `config.toml` are the GA's
+`[mutation]` and `[diversity]`; the values in `config/ga/ga.toml` are the GA's
 original settings, so an old run restarts unchanged. Distances are in gene
 units: the root mean square gene difference, where 0.1 is about 10% of each
 parameter's range and uniformly random phenotypes are about 0.41 apart.
@@ -239,7 +243,7 @@ Each generation's summary and `progress.csv` (`gene_spread_population`,
 
 Settings to escape a plateau, e.g. when restarting at generation 41:
 
-    julia -t auto restart.jl 41 --mutation.rate=0.1 --mutation.strength=0.1 --mutation.rate_max=0.3 --mutation.strength_max=0.25 --mutation.stagnation_soft=3 --mutation.stagnation_hard=20 --mutation.improvement_tol=0.03 --mutation.min_genes_mutated=1 --mutation.tournament_size=2 --diversity.elite_min_distance=0.03 --diversity.n_local_random=10
+    julia -t auto programs/restart.jl 41 --mutation.rate=0.1 --mutation.strength=0.1 --mutation.rate_max=0.3 --mutation.strength_max=0.25 --mutation.stagnation_soft=3 --mutation.stagnation_hard=20 --mutation.improvement_tol=0.03 --mutation.min_genes_mutated=1 --mutation.tournament_size=2 --diversity.elite_min_distance=0.03 --diversity.n_local_random=10
 
 ## Genotype coding
 

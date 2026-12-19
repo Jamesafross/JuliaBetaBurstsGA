@@ -1,13 +1,13 @@
 # Fit the 78-region network to the MEG burst statistics with CMA-ES.
 #
-#   julia -t auto network_fit.jl [--section.key=value ...]
+#   julia -t auto programs/network_fit.jl [--section.key=value ...]
 #
 # e.g. starting from the GA's generation 70:
-#   julia -t auto network_fit.jl --model.phenotype=GA_data/generations/Gen70
+#   julia -t auto programs/network_fit.jl --model.phenotype=GA_data/generations/Gen70
 #
-# Settings are in [fit] of network.toml (what is fitted, ranges, generations,
+# Settings are in [fit] in config/network/fit.toml (what is fitted, ranges, generations,
 # population); the connectome, simulation length and starting coupling come
-# from the other sections, the HMM and fitness settings from config.toml.
+# from the other sections, the HMM and fitness settings from config/ga.
 # The random pattern of the regional spread uses [heterogeneity] seed (and a
 # regional map there is applied too); [heterogeneity] spread is not used,
 # because the fit sets it.
@@ -35,10 +35,10 @@
 #   python scripts/plot_violins.py 5 --ga-data Network_fit
 
 const LOG_NAME = "network_fit_log.txt"
-include(joinpath(@__DIR__, "init_network.jl"))
+include(joinpath(@__DIR__, "..", "src", "setup", "init_network.jl"))
 
 const PENALTY_FITNESS = 1e9
-const ga_config = load_config(joinpath(project_root, "config.toml"))
+const ga_config = load_config()
 const fitness_options = fitness_options_from_config(ga_config)
 set_log_scaled!(ga_config["genotype"]["log_scale"])   # local parameters coded as in the GA
 

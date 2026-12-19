@@ -163,10 +163,10 @@ def read_phenotypes(gen_dir):
 
 
 def fitness_settings(run_dir):
-    """({stat: weight}, width_weight) from the run's saved config (or ./config.toml),
+    """({stat: weight}, width_weight) from the run's saved config (or ./config/ga/fitness.toml),
     with defaults (width_weight 0: no width terms)."""
     stats, weights, width_weight = ["duration", "power", "num_bursts"], None, 0.0
-    for path in (os.path.join(run_dir, "config_latest.toml"), "config.toml"):
+    for path in (os.path.join(run_dir, "config_latest.toml"), os.path.join("config", "ga", "fitness.toml")):
         if tomllib is not None and os.path.isfile(path):
             with open(path, "rb") as f:
                 section = tomllib.load(f).get("fitness", {})

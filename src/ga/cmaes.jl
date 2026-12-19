@@ -278,3 +278,36 @@ function load_cmaes_state(path::AbstractString)
     settings_id = Dict{String,Any}(String(key) => value for (key, value) in pairs(saved.settings_id))
     return state, Int(saved.generation), settings_id
 end
+
+"""
+    save_cmaes_state_files(filename, out_dir, gen_dir, state; generation, settings_id)
+
+Save the state after `generation` twice: in the generation folder
+(`gen_dir/filename`, to restart from that generation later) and in the run
+folder (`out_dir/filename`, the latest state, which a rerun carries on from).
+"""
+function save_cmaes_state_files(filename::AbstractString, out_dir::AbstractString, gen_dir::AbstractString,
+                                state::CMAESState; generation::Integer, settings_id::AbstractDict)
+    save_cmaes_state(joinpath(gen_dir, filename), state; generation, settings_id)
+    save_cmaes_state(joinpath(out_dir, filename), state; generation, settings_id)
+    return nothing
+end
+
+"""
+    update_or_shrink!(state, candidates, ranking, params; n_scored, max_sigma) -> Bool
+
+The CMA-ES step at the end of a generation. With at least one fully scored
+candidate, update the distribution from the `ranking` (`update_cmaes!`) and
+return `true`. With none there is nothing to learn from: keep the mean,
+halve the step size so the next candidates are drawn closer to it, and
+return `false`.
+"""
+function update_or_shrink!(state::CMAESState, candidates::AbstractMatrix, ranking::AbstractVector{<:Integer},
+                           params::CMAESParameters; n_scored::Integer, max_sigma::Real)
+    if n_scored == 0
+        state.sigma /= 2
+        return false
+    end
+    update_cmaes!(state, candidates, ranking, params; n_scored, max_sigma)
+    return true
+end

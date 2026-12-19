@@ -6,10 +6,10 @@
 # Reads every .jld2/.mat file in DATA_DIR (default meg_data/raw_data), each a
 # regions × time matrix (either orientation), and writes
 # meg_data/real_data_*.txt with one row per file. The sampling rate and the
-# variable name come from the [meg] section of config.toml; if a file has no
+# variable name come from the [meg] section in config/ga/bursts.toml; if a file has no
 # variable of that name, its largest numeric matrix is used.
 
-include(joinpath(@__DIR__, "..", "init.jl"))
+include(joinpath(@__DIR__, "..", "src", "setup", "init.jl"))
 
 meg_fs  = cfg["meg"]["sampling_rate"]
 varname = isempty(cfg["meg"]["variable"]) ? nothing : cfg["meg"]["variable"]

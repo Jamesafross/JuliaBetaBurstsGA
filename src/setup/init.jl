@@ -1,4 +1,4 @@
-# Loads the code and config.toml, and starts the log (ga_log.txt).
+# Loads the code and config/ga, and starts the log (ga_log.txt).
 # Included by main.jl, restart.jl and the scripts.
 
 include(joinpath(@__DIR__, "activate_project.jl"))
@@ -6,7 +6,7 @@ include(joinpath(@__DIR__, "activate_project.jl"))
 using LinearAlgebra, Random, Parameters, Dates, MAT, DelimitedFiles, JSON3,
       ProgressMeter, Statistics, DSP, StatsBase, JLD2
 
-const project_root = @__DIR__
+const project_root = normpath(joinpath(@__DIR__, "..", ".."))
 
 # A run started by per_recording.jl stops when that process stops, even if it
 # is killed (Linux: the kernel sends this process SIGKILL when its parent dies).
@@ -25,9 +25,16 @@ Threads.nthreads() > 1 && BLAS.set_num_threads(1)
 
 include(joinpath(project_root, "src", "load_code.jl"))
 
-# config.toml, checked (see src/io/load_config.jl), with any
+# config/ga, checked (see src/io/load_config.jl), with any
 # --section.key=value overrides from the command line applied
 const cfg = load_config(; args = ARGS)
+
+# A run that is carried on (restart.jl, and pipeline.jl, which carries on the
+# run in its folder) keeps the [fitness] width_weight it started with: 0 for
+# runs started before width terms existed (see keep_width_weight_of_run!).
+if basename(PROGRAM_FILE) in ("restart.jl", "pipeline.jl")
+    keep_width_weight_of_run!(cfg, joinpath(project_root, cfg["output"]["out_dir"]); args = ARGS)
+end
 
 # HMM burst pipeline settings ([hmm]) and output options ([output])
 const hmm_options     = hmm_options_from_config(cfg)

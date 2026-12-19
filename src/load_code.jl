@@ -1,4 +1,4 @@
-# Loads all GA code (types and functions) without reading config.toml or
+# Loads all GA code (types and functions) without reading config/ga or
 # starting the logger, so tests can use it on its own. init.jl includes this.
 
 include(joinpath(@__DIR__, "types.jl"))

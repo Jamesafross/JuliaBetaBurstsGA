@@ -1,0 +1,26 @@
+# network_fit.jl: fitting the network to the MEG burst statistics.
+
+[fit]
+# network_fit.jl: fit the network to the MEG burst statistics with CMA-ES.
+# The 78 regions of a network run are pooled (like the MEG's regions ×
+# recordings) and scored with the GA's fitness ([fitness] in config.toml).
+# Starts from [model] phenotype, start_global_coupling below and [coupling]
+# conduction_velocity (moved into the ranges below if outside them); the
+# simulation length is [simulation] duration_ms. Regions without bursts
+# count as a burst rate of 0.
+out_dir = "Network_fit"
+local_parameters = ["η_0E", "η_0I", "σE", "σI"]  # model parameters refitted (within the GA ranges); [] keeps them all fixed
+spread_parameters = ["η_0E", "η_0I"]  # parameters given a fitted random spread across regions; [] for none
+global_coupling_range = [0.0, 4.0]
+start_global_coupling = 0.0   # 0 = start from the GA's uncoupled region
+conduction_velocity_range = [2.0, 20.0]   # m/s, coded on a log scale
+max_spread = 0.2           # largest spread (standard deviation as a fraction of the GA range)
+start_spread = 0.03
+num_generations = 30
+population_size = 0        # candidates per generation; 0 = 4 + 3 ln(number of genes)
+start_sigma = 0.03         # initial CMA-ES step size, in genes (each runs 0-1); 0.15 moved
+                           # η_0E/η_0I about 2 units and lost the GA fit in one generation
+num_trials = 1             # network runs per candidate (regions of all runs pooled)
+evaluate_mean = true       # also score the distribution mean each generation (Phenotype1)
+save_fc = true             # save each candidate's beta AEC ([analysis] settings) and its correlation with the MEG AEC
+seed = 1

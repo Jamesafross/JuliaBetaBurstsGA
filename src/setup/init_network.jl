@@ -1,15 +1,15 @@
-# Loads the code, config.toml (for the HMM burst settings) and network.toml
+# Loads the code, config/ga (for the HMM burst settings) and config/network
 # (for the network and connectivity settings). Included by network.jl and
 # the network scripts.
 #
-# Command-line overrides (--section.key=value) apply to network.toml.
+# Command-line overrides (--section.key=value) apply to config/network.
 
 include(joinpath(@__DIR__, "activate_project.jl"))
 
 using LinearAlgebra, Random, Parameters, Dates, MAT, DelimitedFiles, JSON3,
       ProgressMeter, Statistics, DSP, StatsBase, JLD2, TOML
 
-const project_root = @__DIR__
+const project_root = normpath(joinpath(@__DIR__, "..", ".."))
 const meg_data_dir = joinpath(project_root, "meg_data")
 const network_data_dir = joinpath(project_root, "Network_data")
 
@@ -20,14 +20,14 @@ Threads.nthreads() > 1 && BLAS.set_num_threads(1)
 
 include(joinpath(project_root, "src", "load_code.jl"))
 
-# the GA's config.toml supplies the HMM burst settings ([hmm]), so bursts
+# the GA's config/ga supplies the HMM burst settings ([hmm]), so bursts
 # are detected exactly as in the GA
-const hmm_options = hmm_options_from_config(load_config(joinpath(project_root, "config.toml")))
+const hmm_options = hmm_options_from_config(load_config())
 
-const network_config = load_network_config(joinpath(project_root, "network.toml"); args = ARGS)
+const network_config = load_network_config(; args = ARGS)
 
-"""A path from network.toml, relative to the project folder unless absolute."""
-project_path(path::AbstractString) = isabspath(path) ? path : joinpath(project_root, path)
+"""A path from config/network, relative to the project folder unless absolute."""
+project_path(path::AbstractString) = path_in_project(project_root, path)
 
 """
     load_network_connectome(config) -> (connectome, scaled_weights)
