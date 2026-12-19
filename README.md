@@ -85,6 +85,7 @@ after pre-emption, results copy and shutdown for you:
     cloud/gcp.sh create && cloud/gcp.sh setup && cloud/gcp.sh push && cloud/gcp.sh run
     cloud/gcp.sh status / pull / start / delete
     cloud/gcp.sh budget-guard 100      # stop the VMs once the month's spend reaches 100
+    cloud/gcp.sh auto-restart on       # start the VM again by itself after a pre-emption
 
 The account setup and every step: docs/src/cloud.md.
 
