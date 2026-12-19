@@ -53,6 +53,25 @@ refresh_ssh_config() { gcloud compute config-ssh --project="$GCP_PROJECT" --quie
 
 vm_state() { gcloud_vm describe "$GCP_VM" --format="value(status)" 2> /dev/null || echo "NONE"; }
 
+# Stop with a clear message unless the VM exists and is running.
+require_running_vm() {
+    local state
+    state="$(vm_state)"
+    case "$state" in
+        RUNNING) return 0 ;;
+        NONE)
+            echo "There is no VM called $GCP_VM in $GCP_ZONE (project $GCP_PROJECT)."
+            echo "Make it first with: cloud/gcp.sh create"
+            echo "(If create failed on a CPU quota, see docs/src/cloud.md step 1.6,"
+            echo " or set GCP_MACHINE=\"c2d-highcpu-32\" in cloud/gcp.env to fit 32 CPUs.)" ;;
+        TERMINATED|STOPPED|SUSPENDED)
+            echo "The VM $GCP_VM is switched off ($state). Start it with: cloud/gcp.sh start" ;;
+        *)
+            echo "The VM $GCP_VM is $state, not running yet. Wait a minute and try again." ;;
+    esac
+    exit 1
+}
+
 create_vm() {
     # Spot VM: 60-90% cheaper, but Google can take it back at any time. On
     # pre-emption it is stopped, not deleted (--instance-termination-action=STOP),
@@ -67,12 +86,14 @@ create_vm() {
 }
 
 setup_vm() {
+    require_running_vm
     gcloud compute scp "$cloud_dir/setup_vm.sh" "$cloud_dir/run_on_vm.sh" "$GCP_VM:~/" \
         --project="$GCP_PROJECT" --zone="$GCP_ZONE"
     on_vm "bash ~/setup_vm.sh '$GCP_REPO_URL' '$GCP_BRANCH'"
 }
 
 push_data() {
+    require_running_vm
     [ -d "$repo_dir/meg_data" ] || { echo "No meg_data/ here: make the MEG reference first"; exit 1; }
     refresh_ssh_config
     rsync -avz "$repo_dir/meg_data" "$SSH_HOST:$VM_REPO/"
@@ -85,6 +106,7 @@ push_data() {
 }
 
 start_runs() {
+    require_running_vm
     # The arguments for per_recording.jl are saved on the VM, so a restart
     # after pre-emption uses the same ones. The service starts the runs again
     # whenever the VM boots, until `halt`.
@@ -114,6 +136,7 @@ show_status() {
 }
 
 follow_log() {
+    require_running_vm
     if [ $# -gt 0 ]; then
         on_vm "tail -n 40 -f $VM_REPO/GA_data_rec$1/console.txt"
     else
@@ -122,6 +145,7 @@ follow_log() {
 }
 
 pull_results() {
+    require_running_vm
     refresh_ssh_config
     rsync -avz --include="GA_data_rec*/***" --exclude="*" "$SSH_HOST:$VM_REPO/" "$repo_dir/"
     rsync -avz "$SSH_HOST:$VM_REPO/per_recording.txt" "$repo_dir/per_recording_cloud.txt" || true
@@ -217,12 +241,12 @@ case "${1:-}" in
     log)    shift; follow_log "$@" ;;
     pull)   pull_results ;;
     start)  gcloud_vm start "$GCP_VM" && echo "Started: the runs carry on by themselves in a minute or two." ;;
-    halt)   on_vm "sudo systemctl disable --now ga-runs.service" && echo "Runs stopped; the VM is still on (and billed)." ;;
+    halt)   require_running_vm; on_vm "sudo systemctl disable --now ga-runs.service" && echo "Runs stopped; the VM is still on (and billed)." ;;
     stop)   gcloud_vm stop "$GCP_VM" ;;
     delete) gcloud_vm delete "$GCP_VM" ;;
     budget-guard)
             [ -n "${2:-}" ] || { echo "Usage: cloud/gcp.sh budget-guard AMOUNT   (or: budget-guard test)"; exit 1; }
             if [ "$2" = "test" ]; then test_budget_guard; else install_budget_guard "$2"; fi ;;
-    ssh)    gcloud compute ssh "$GCP_VM" --project="$GCP_PROJECT" --zone="$GCP_ZONE" ;;
+    ssh)    require_running_vm; gcloud compute ssh "$GCP_VM" --project="$GCP_PROJECT" --zone="$GCP_ZONE" ;;
     *)      sed -n '2,23p' "$0"; exit 1 ;;
 esac
