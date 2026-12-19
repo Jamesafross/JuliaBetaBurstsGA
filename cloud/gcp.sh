@@ -13,6 +13,9 @@
 #   cloud/gcp.sh stop          switch the VM off (only the disk is billed, about $5 a month)
 #   cloud/gcp.sh delete        delete the VM and its disk: nothing is billed any more. Pull first!
 #   cloud/gcp.sh ssh           log in to the VM
+#   cloud/gcp.sh budget-guard AMOUNT   stop every VM once this month's spend reaches AMOUNT
+#                                      (in your billing currency, e.g. 100); run again to change it
+#   cloud/gcp.sh budget-guard test     check the guard works (stops any VM that is running!)
 #
 # Settings (zone, machine type, ...) are in cloud/gcp.env; see cloud/gcp.env.example.
 # Needs the gcloud command (Google Cloud CLI), logged in with `gcloud init`.
@@ -125,6 +128,86 @@ pull_results() {
     echo "Copied into $repo_dir/GA_data_rec*/"
 }
 
+# ---- Budget guard: a budget that stops the VMs, not only emails -------------
+# A budget publishes this month's spend to the Pub/Sub topic GUARD_TOPIC; the
+# Cloud Function in cloud/budget_guard/ stops every running VM once the spend
+# reaches the budget. Billing data lags by a few hours, so the spend can go
+# a little over before the VMs stop.
+GUARD_NAME="ga-budget-guard"
+GUARD_TOPIC="ga-budget"
+
+install_budget_guard() {
+    local amount="$1"
+    local region="${GCP_ZONE%-*}"
+    local billing_account project_number guard_account
+    billing_account="$(gcloud billing projects describe "$GCP_PROJECT" --format='value(billingAccountName)')"
+    billing_account="${billing_account#billingAccounts/}"
+    [ -n "$billing_account" ] || { echo "Project $GCP_PROJECT has no billing account"; exit 1; }
+    project_number="$(gcloud projects describe "$GCP_PROJECT" --format='value(projectNumber)')"
+    guard_account="$GUARD_NAME@$GCP_PROJECT.iam.gserviceaccount.com"
+
+    echo "== Turning on the services the guard uses (a minute or two)"
+    gcloud services enable --project="$GCP_PROJECT" \
+        billingbudgets.googleapis.com cloudbilling.googleapis.com pubsub.googleapis.com \
+        cloudfunctions.googleapis.com run.googleapis.com cloudbuild.googleapis.com \
+        eventarc.googleapis.com artifactregistry.googleapis.com
+
+    echo "== Pub/Sub topic $GUARD_TOPIC"
+    gcloud pubsub topics describe "$GUARD_TOPIC" --project="$GCP_PROJECT" > /dev/null 2>&1 ||
+        gcloud pubsub topics create "$GUARD_TOPIC" --project="$GCP_PROJECT"
+
+    echo "== Service account $guard_account (may stop VMs, nothing else)"
+    gcloud iam service-accounts describe "$guard_account" --project="$GCP_PROJECT" > /dev/null 2>&1 ||
+        gcloud iam service-accounts create "$GUARD_NAME" --project="$GCP_PROJECT" \
+            --display-name="Stops VMs when over budget"
+    for role in roles/compute.instanceAdmin.v1 roles/run.invoker; do
+        gcloud projects add-iam-policy-binding "$GCP_PROJECT" --condition=None --quiet \
+            --member="serviceAccount:$guard_account" --role="$role" > /dev/null
+    done
+    # New projects build functions as the default compute service account, which needs this role.
+    gcloud projects add-iam-policy-binding "$GCP_PROJECT" --condition=None --quiet \
+        --member="serviceAccount:$project_number-compute@developer.gserviceaccount.com" \
+        --role="roles/cloudbuild.builds.builder" > /dev/null
+
+    echo "== Cloud Function $GUARD_NAME in $region (a few minutes the first time)"
+    gcloud functions deploy "$GUARD_NAME" --project="$GCP_PROJECT" --region="$region" \
+        --gen2 --runtime=python312 --source="$cloud_dir/budget_guard" \
+        --entry-point=stop_vms_over_budget --trigger-topic="$GUARD_TOPIC" \
+        --service-account="$guard_account" --trigger-service-account="$guard_account" \
+        --set-env-vars="GCP_PROJECT_ID=$GCP_PROJECT" --memory=256Mi --max-instances=1 --quiet
+
+    echo "== Budget of $amount a month for project $GCP_PROJECT"
+    # Spend before credits, so the free credit counts too: the guard caps what
+    # you use, not only what reaches your card.
+    local budget_flags=(--budget-amount="$amount" --calendar-period=month
+        --credit-types-treatment=exclude-all-credits
+        --filter-projects="projects/$GCP_PROJECT"
+        --notifications-rule-pubsub-topic="projects/$GCP_PROJECT/topics/$GUARD_TOPIC"
+        --threshold-rule=percent=0.5 --threshold-rule=percent=0.9 --threshold-rule=percent=1.0)
+    local existing
+    existing="$(gcloud billing budgets list --billing-account="$billing_account" \
+        --filter="displayName=$GUARD_NAME" --format='value(name)' | head -n 1)"
+    if [ -n "$existing" ]; then
+        gcloud billing budgets update "$existing" --billing-account="$billing_account" "${budget_flags[@]}"
+    else
+        gcloud billing budgets create --billing-account="$billing_account" \
+            --display-name="$GUARD_NAME" "${budget_flags[@]}"
+    fi
+    echo
+    echo "Done. Every running VM is stopped once this month's spend reaches $amount."
+    echo "Billing data lags by a few hours, so it can go a little over first."
+    echo "Check it works (stops any running VM): cloud/gcp.sh budget-guard test"
+}
+
+test_budget_guard() {
+    local region="${GCP_ZONE%-*}"
+    gcloud pubsub topics publish "$GUARD_TOPIC" --project="$GCP_PROJECT" \
+        --message='{"budgetDisplayName":"test","costAmount":2,"budgetAmount":1,"currencyCode":"test"}'
+    echo "Sent a pretend over-budget message. In a minute the guard's log should say so:"
+    sleep 60
+    gcloud functions logs read "$GUARD_NAME" --project="$GCP_PROJECT" --region="$region" --limit=10
+}
+
 case "${1:-}" in
     create) create_vm ;;
     setup)  setup_vm ;;
@@ -137,6 +220,9 @@ case "${1:-}" in
     halt)   on_vm "sudo systemctl disable --now ga-runs.service" && echo "Runs stopped; the VM is still on (and billed)." ;;
     stop)   gcloud_vm stop "$GCP_VM" ;;
     delete) gcloud_vm delete "$GCP_VM" ;;
+    budget-guard)
+            [ -n "${2:-}" ] || { echo "Usage: cloud/gcp.sh budget-guard AMOUNT   (or: budget-guard test)"; exit 1; }
+            if [ "$2" = "test" ]; then test_budget_guard; else install_budget_guard "$2"; fi ;;
     ssh)    gcloud compute ssh "$GCP_VM" --project="$GCP_PROJECT" --zone="$GCP_ZONE" ;;
-    *)      sed -n '2,20p' "$0"; exit 1 ;;
+    *)      sed -n '2,23p' "$0"; exit 1 ;;
 esac
