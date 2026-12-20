@@ -1,14 +1,16 @@
 #!/usr/bin/env bash
-# Run the per-recording GA on a Google Cloud spot VM, from your own computer.
+# Run the per-recording GA on a Google Cloud VM (spot, or on demand with GCP_SPOT=false), from your own computer.
 #
-#   cloud/gcp.sh create        make the spot VM (it starts at once)
+#   cloud/gcp.sh create        make the VM (spot unless GCP_SPOT=false; it starts at once); tries other zones and machine types if there is no room
 #   cloud/gcp.sh setup         install Julia, clone the repo, install the packages (~20 min, once)
 #   cloud/gcp.sh push          copy meg_data/, GA_data_rec*/ and config.local.toml up to the VM
 #   cloud/gcp.sh run [ARGS]    start programs/per_recording.jl on the VM (ARGS go to it, e.g. --ga.num_generations=200)
 #   cloud/gcp.sh status        is the VM running, was it pre-empted, which generation each run is at
 #   cloud/gcp.sh log [K]       follow per_recording.txt, or GA_data_rec<K>/console.txt
 #   cloud/gcp.sh pull          copy GA_data_rec*/ back here (only what changed)
-#   cloud/gcp.sh start         start the VM again (after a pre-emption, stop or budget stop): the runs carry on
+#   cloud/gcp.sh start         start the VM again (after a pre-emption, stop or budget stop): the runs carry on.
+#                              No machines left in its zone: tries other machine types, then moves it (with its disk)
+#   cloud/gcp.sh move          move the VM and its disk to another zone of the region
 #   cloud/gcp.sh halt          stop the runs and keep the VM (still billed while it is on)
 #   cloud/gcp.sh stop          switch the VM off (only the disk is billed, about $5 a month)
 #   cloud/gcp.sh delete        delete the VM and its disk: nothing is billed any more. Pull first!
@@ -35,9 +37,19 @@ GCP_MACHINE="c2d-highcpu-56"
 GCP_DISK_GB=50
 GCP_REPO_URL="https://github.com/jamesafross/juliabetaburstsga.git"
 GCP_BRANCH="main"
+GCP_SPOT=true              # false: an on-demand VM, about 3x the price but never pre-empted
+GCP_FALLBACK_ZONES=""      # "" : the other zones of GCP_ZONE's region
+GCP_FALLBACK_MACHINES="n2d-highcpu-32 c3d-highcpu-30 n2-highcpu-32"
 [ -f "$cloud_dir/gcp.env" ] && source "$cloud_dir/gcp.env"
 [ -n "$GCP_PROJECT" ] || GCP_PROJECT="$(gcloud config get-value project 2> /dev/null)"
 [ -n "$GCP_PROJECT" ] || { echo "No Google Cloud project: run 'gcloud init' or set GCP_PROJECT in cloud/gcp.env"; exit 1; }
+
+# The VM may have been made in, or moved to, another zone than GCP_ZONE when
+# that zone had no machines (see create_vm, start_vm): use the zone it is in.
+vm_zone="$(gcloud compute instances list --project="$GCP_PROJECT" \
+    --filter="name=$GCP_VM" --format="value(zone.basename())" 2> /dev/null | head -n 1 || true)"
+preferred_zone="$GCP_ZONE"
+[ -n "$vm_zone" ] && GCP_ZONE="$vm_zone"
 
 # Folder of the repository on the VM (in the home folder of your user there).
 VM_REPO="juliabetaburstsga"
@@ -73,17 +85,155 @@ require_running_vm() {
     exit 1
 }
 
+# Machine types to try, the chosen one first, without repeats.
+machine_types() {
+    echo "$GCP_MACHINE $GCP_FALLBACK_MACHINES" | tr ' ' '\n' | awk 'NF && !seen[$0]++'
+}
+
+# Zones to try: the preferred one first, then the fallbacks (by default the
+# other zones of the same region, where the budget guard and auto-restart are).
+zones_to_try() {
+    local others="$GCP_FALLBACK_ZONES"
+    [ -n "$others" ] || others="$(gcloud compute zones list --project="$GCP_PROJECT" \
+        --filter="region:${preferred_zone%-*}" --format="value(name)" 2> /dev/null)"
+    echo "$preferred_zone $others" | tr ' ' '\n' | awk 'NF && !seen[$0]++'
+}
+
+# True if a gcloud error means "try another zone or machine type": no
+# machines left (stockout), the type not offered there, or no quota for it.
+is_capacity_error() {
+    grep -qiE "stockout|ZONE_RESOURCE_POOL_EXHAUSTED|does not have enough resources|not available in|does not exist in zone|was not found|QUOTA_EXCEEDED|Quota .* exceeded" <<< "$1"
+}
+
+# How the VM is provisioned, from GCP_SPOT. Spot: 60-90% cheaper, but Google
+# can take it back at any time; on pre-emption it is stopped, not deleted, so
+# the disk and the GA output stay. On demand: never taken back, and moved to
+# other hardware during Google's maintenance instead of being stopped.
+scheduling_flags() {
+    if [ "$GCP_SPOT" = "false" ]; then
+        echo "--provisioning-model=STANDARD --maintenance-policy=MIGRATE"
+    else
+        echo "--provisioning-model=SPOT --instance-termination-action=STOP --maintenance-policy=TERMINATE"
+    fi
+}
+
+# The provisioning model GCP_SPOT asks for, as Google names it.
+wanted_model() { [ "$GCP_SPOT" = "false" ] && echo STANDARD || echo SPOT; }
+
+# Make the VM (spot or on demand, see GCP_SPOT) in ZONE with MACHINE; extra arguments choose the boot disk.
+# Prints gcloud's output; fails like gcloud does.
+create_vm_in() {
+    local zone="$1" machine="$2"
+    shift 2
+    # shellcheck disable=SC2046   # scheduling_flags gives several words
+    gcloud compute instances create "$GCP_VM" --project="$GCP_PROJECT" --zone="$zone" \
+        --machine-type="$machine" $(scheduling_flags) \
+        --boot-disk-size="${GCP_DISK_GB}GB" --boot-disk-type=pd-balanced "$@" 2>&1
+}
+
+# Try every zone and machine type until one has room. Extra arguments choose
+# the boot disk. Sets created_zone and created_machine.
+create_somewhere() {
+    local zone machine output last_output=""
+    for zone in $(zones_to_try); do
+        for machine in $(machine_types); do
+            echo "== Trying $machine in $zone"
+            if output="$(create_vm_in "$zone" "$machine" "$@")"; then
+                created_zone="$zone"
+                created_machine="$machine"
+                return 0
+            fi
+            if ! is_capacity_error "$output"; then
+                echo "$output"
+                return 1
+            fi
+            last_output="$output"
+            echo "   no room ($(grep -oiE "stockout|quota[^.]*|not available[^.]*|does not have enough resources" <<< "$output" | head -n 1))"
+        done
+    done
+    echo "$last_output" | tail -n 5
+    echo "No zone had room for any of: $(machine_types | tr '\n' ' ')"
+    echo "Try again later, or add zones/machines with GCP_FALLBACK_ZONES / GCP_FALLBACK_MACHINES in cloud/gcp.env."
+    return 1
+}
+
 create_vm() {
-    # Spot VM: 60-90% cheaper, but Google can take it back at any time. On
-    # pre-emption it is stopped, not deleted (--instance-termination-action=STOP),
-    # so the disk and the GA output stay; `start` brings it back.
-    gcloud_vm create "$GCP_VM" \
-        --machine-type="$GCP_MACHINE" \
-        --provisioning-model=SPOT \
-        --instance-termination-action=STOP \
-        --image-family=ubuntu-2404-lts-amd64 --image-project=ubuntu-os-cloud \
-        --boot-disk-size="${GCP_DISK_GB}GB" --boot-disk-type=pd-balanced
-    echo "Created $GCP_VM. Next: cloud/gcp.sh setup   (wait ~30 s for it to boot first)"
+    if [ -n "$vm_zone" ]; then
+        echo "$GCP_VM already exists (in $vm_zone). Delete it first if you want a new one."
+        exit 1
+    fi
+    create_somewhere --image-family=ubuntu-2404-lts-amd64 --image-project=ubuntu-os-cloud || exit 1
+    echo "Created $GCP_VM ($created_machine in $created_zone). Next: cloud/gcp.sh setup   (wait ~30 s for it to boot first)"
+}
+
+# Start the VM. If its zone has no machines of its type, try the other machine
+# types there (the disk stays as it is), then move it to another zone: copy
+# its disk to a snapshot, make the VM again from that snapshot elsewhere, and
+# only once that one is running delete the old VM and the snapshot. Nothing
+# is deleted if no zone has room.
+start_vm() {
+    local output machine model
+    gcloud_vm remove-labels "$GCP_VM" --labels=ga-budget-stopped > /dev/null 2>&1 || true
+    # Switch between spot and on demand if GCP_SPOT was changed (the VM must be off).
+    model="$(gcloud_vm describe "$GCP_VM" --format="value(scheduling.provisioningModel)" || true)"
+    if [ -n "$model" ] && [ "$model" != "$(wanted_model)" ] && [ "$(vm_state)" = "TERMINATED" ]; then
+        echo "== Changing $GCP_VM from $model to $(wanted_model) (GCP_SPOT=$GCP_SPOT)"
+        if [ "$GCP_SPOT" = "false" ]; then
+            gcloud_vm set-scheduling "$GCP_VM" --provisioning-model=STANDARD \
+                --clear-instance-termination-action --maintenance-policy=MIGRATE
+        else
+            gcloud_vm set-scheduling "$GCP_VM" --provisioning-model=SPOT \
+                --instance-termination-action=STOP --maintenance-policy=TERMINATE
+        fi
+    fi
+    if output="$(gcloud_vm start "$GCP_VM" 2>&1)"; then
+        echo "Started: the runs carry on by themselves in a minute or two."
+        return 0
+    fi
+    is_capacity_error "$output" || { echo "$output"; exit 1; }
+    local current
+    current="$(gcloud_vm describe "$GCP_VM" --format="value(machineType.basename())")"
+    echo "No room for $current in $GCP_ZONE; trying other machine types there."
+    for machine in $(machine_types); do
+        [ "$machine" = "$current" ] && continue
+        echo "== Trying $machine in $GCP_ZONE"
+        gcloud_vm set-machine-type "$GCP_VM" --machine-type="$machine" > /dev/null 2>&1 || continue
+        if output="$(gcloud_vm start "$GCP_VM" 2>&1)"; then
+            echo "Started as $machine: the runs carry on by themselves in a minute or two."
+            return 0
+        fi
+        is_capacity_error "$output" || { echo "$output"; exit 1; }
+    done
+    gcloud_vm set-machine-type "$GCP_VM" --machine-type="$current" > /dev/null 2>&1 || true
+    move_vm
+}
+
+# Move the (switched-off) VM to the first other zone with room, keeping its disk.
+move_vm() {
+    local old_zone="$GCP_ZONE" disk snapshot
+    disk="$(gcloud_vm describe "$GCP_VM" --format="value(disks[0].source.basename())")"
+    snapshot="$GCP_VM-move-$(date +%Y%m%d-%H%M%S)"
+    if [ "$(vm_state)" != "TERMINATED" ]; then
+        echo "== Switching $GCP_VM off to copy its disk"
+        gcloud_vm stop "$GCP_VM"
+    fi
+    echo "== Copying the disk $disk to the snapshot $snapshot (a few minutes)"
+    gcloud compute snapshots create "$snapshot" --project="$GCP_PROJECT" \
+        --source-disk="$disk" --source-disk-zone="$old_zone"
+    # Try every zone except the old one.
+    preferred_zone="$(zones_to_try | grep -vx "$old_zone" | head -n 1)"
+    local saved_fallbacks="$GCP_FALLBACK_ZONES"
+    GCP_FALLBACK_ZONES="$(zones_to_try | grep -vx "$old_zone" | tr '\n' ' ')"
+    if ! create_somewhere --source-snapshot="$snapshot"; then
+        GCP_FALLBACK_ZONES="$saved_fallbacks"
+        gcloud compute snapshots delete "$snapshot" --project="$GCP_PROJECT" --quiet
+        echo "Left $GCP_VM where it was ($old_zone), switched off, with its disk."
+        exit 1
+    fi
+    echo "== $GCP_VM is running in $created_zone; deleting the old one in $old_zone and the snapshot"
+    gcloud compute instances delete "$GCP_VM" --project="$GCP_PROJECT" --zone="$old_zone" --quiet
+    gcloud compute snapshots delete "$snapshot" --project="$GCP_PROJECT" --quiet
+    echo "Moved to $created_zone ($created_machine). The runs carry on by themselves in a minute or two."
 }
 
 setup_vm() {
@@ -120,7 +270,10 @@ start_runs() {
 show_status() {
     local state
     state="$(vm_state)"
-    echo "VM $GCP_VM ($GCP_MACHINE, $GCP_ZONE): $state"
+    local machine=""
+    [ "$state" != "NONE" ] && machine="$(gcloud_vm describe "$GCP_VM" \
+        --format="value(machineType.basename(),scheduling.provisioningModel)" | tr '\t' ' ')"
+    echo "VM $GCP_VM (${machine:-not made}, $GCP_ZONE): $state"
     gcloud compute operations list --project="$GCP_PROJECT" \
         --filter="operationType=compute.instances.preempted AND targetLink~/$GCP_VM\$" \
         --format="value(insertTime)" --sort-by=~insertTime --limit=3 2> /dev/null |
@@ -202,7 +355,7 @@ deploy_function() {
         --gen2 --runtime=python312 --source="$cloud_dir/$folder" \
         --entry-point="$entry_point" --trigger-topic="$topic" \
         --service-account="$guard_account" --trigger-service-account="$guard_account" \
-        --set-env-vars="GCP_PROJECT_ID=$GCP_PROJECT" --memory=256Mi --max-instances=1 --quiet
+        --set-env-vars="GCP_PROJECT_ID=$GCP_PROJECT,GA_MACHINE_TYPES=$(machine_types | tr '\n' ' ' | sed 's/ $//')" --memory=256Mi --max-instances=1 --quiet
 }
 
 install_budget_guard() {
@@ -222,16 +375,17 @@ install_budget_guard() {
     local budget_flags=(--budget-amount="$amount" --calendar-period=month
         --credit-types-treatment=exclude-all-credits
         --filter-projects="projects/$GCP_PROJECT"
-        --notifications-rule-pubsub-topic="projects/$GCP_PROJECT/topics/$GUARD_TOPIC"
-        --threshold-rule=percent=0.5 --threshold-rule=percent=0.9 --threshold-rule=percent=1.0)
+        --notifications-rule-pubsub-topic="projects/$GCP_PROJECT/topics/$GUARD_TOPIC")
     local existing
     existing="$(gcloud billing budgets list --billing-account="$billing_account" \
         --filter="displayName=$GUARD_NAME" --format='value(name)' | head -n 1)"
     if [ -n "$existing" ]; then
+        # The thresholds were set when it was made (update has no --threshold-rule).
         gcloud billing budgets update "$existing" --billing-account="$billing_account" "${budget_flags[@]}"
     else
         gcloud billing budgets create --billing-account="$billing_account" \
-            --display-name="$GUARD_NAME" "${budget_flags[@]}"
+            --display-name="$GUARD_NAME" "${budget_flags[@]}" \
+            --threshold-rule=percent=0.5 --threshold-rule=percent=0.9 --threshold-rule=percent=1.0
     fi
     echo
     echo "Done. Every running VM is stopped once this month's spend reaches $amount."
@@ -293,8 +447,8 @@ case "${1:-}" in
     status) show_status ;;
     log)    shift; follow_log "$@" ;;
     pull)   pull_results ;;
-    start)  gcloud_vm remove-labels "$GCP_VM" --labels=ga-budget-stopped > /dev/null 2>&1 || true
-            gcloud_vm start "$GCP_VM" && echo "Started: the runs carry on by themselves in a minute or two." ;;
+    start)  start_vm ;;
+    move)   move_vm ;;
     halt)   require_running_vm; on_vm "sudo systemctl disable --now ga-runs.service" && echo "Runs stopped; the VM is still on (and billed)." ;;
     stop)   gcloud_vm stop "$GCP_VM" ;;
     delete) gcloud_vm delete "$GCP_VM" ;;
@@ -303,5 +457,5 @@ case "${1:-}" in
             [ -n "${2:-}" ] || { echo "Usage: cloud/gcp.sh budget-guard AMOUNT   (or: budget-guard test)"; exit 1; }
             if [ "$2" = "test" ]; then test_budget_guard; else install_budget_guard "$2"; fi ;;
     ssh)    require_running_vm; gcloud compute ssh "$GCP_VM" --project="$GCP_PROJECT" --zone="$GCP_ZONE" ;;
-    *)      sed -n '2,24p' "$0"; exit 1 ;;
+    *)      sed -n '2,27p' "$0"; exit 1 ;;
 esac
