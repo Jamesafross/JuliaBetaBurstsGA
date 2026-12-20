@@ -23,6 +23,10 @@ Spot prices change at most once a month: see
 (`meg_data/real_data_*.txt`) is only summary statistics, so a cheaper region
 is fine if you want it; set `GCP_ZONE` in `cloud/gcp.env`.
 
+If being pre-empted costs too much time, set `GCP_SPOT=false` in
+`cloud/gcp.env` for an **on-demand** VM: about three times the price, but
+Google never takes it back (see section 12).
+
 While the VM is switched off only its 50 GB disk is billed (about $5 a month);
 after `delete` nothing is.
 
@@ -226,3 +230,38 @@ It uses the same service account as the budget guard (it may only start and
 stop VMs), and costs nothing in practice (the free tier covers 3 scheduler
 jobs and the function's calls). Running it with the budget guard is the
 safe combination: the guard has the last word.
+
+## 12. No machines in the zone, and on-demand VMs
+
+Sometimes a zone has no machines of a type left (the error says `stockout`
+or `ZONE_RESOURCE_POOL_EXHAUSTED`). The script works round it by itself:
+
+- `create` tries `GCP_MACHINE` in `GCP_ZONE`, then the machine types in
+  `GCP_FALLBACK_MACHINES` (default `n2d-highcpu-32 c3d-highcpu-30
+  n2-highcpu-32`), then the same in the other zones of the region (or the
+  zones in `GCP_FALLBACK_ZONES`). Running out of quota for a machine family
+  (for example "N2D CPUs") counts the same way: the next one is tried.
+- `start` first tries the VM as it is, then the other machine types in its
+  zone (the disk stays as it is), and then **moves** it: it copies the disk
+  to a snapshot, makes the VM again from that snapshot in the first other
+  zone with room, and only once the new one is running deletes the old VM
+  and the snapshot. If no zone has room, nothing is deleted and the VM stays
+  where it was. `cloud/gcp.sh move` does the move on purpose.
+- Every command finds the VM in whichever zone it is in now.
+- The auto-restart tries the other machine types in the VM's zone too, but
+  does not move it between zones; if a zone stays full for hours, run
+  `cloud/gcp.sh start` yourself.
+
+`per_recording.jl` gives each run the machine's threads ÷ 3, so the runs use
+whatever machine they get. A smaller fallback machine is slower, not wrong.
+
+**On demand.** With `GCP_SPOT=false` in `cloud/gcp.env`, `create` makes an
+on-demand VM, and `start` turns an existing switched-off spot VM into an
+on-demand one (and back with `GCP_SPOT=true`). An on-demand VM is never
+pre-empted, and during Google's maintenance it is moved to other hardware
+while it runs. It costs about three times as much per hour, paid from the
+free credit first. Everything else works the same: the budget guard stops
+it at the limit, the VM switches itself off when the runs finish, and the
+auto-restart, which only acts on pre-emptions, simply has nothing to do.
+On-demand machines are also easier to get when spot ones are short, but a
+stockout can still happen; the fallbacks above apply to them too.
