@@ -211,6 +211,9 @@ folder and log (`<out_dir>/ga_log.txt`).
 # run it again after a stop and each run carries on from its latest generation
 julia programs/per_recording.jl
 julia programs/per_recording.jl 10 --ga.num_trials=20     # 10 threads per run, options for every run
+# pick the runs: pooled = all recordings pooled (GA_data_pooled/), rec<k> = recording k
+julia programs/per_recording.jl pooled --ga.num_trials=96 --early_stop.first_trials=32
+julia programs/per_recording.jl 8 pooled rec2              # two runs, 8 threads each
 tail -f GA_data_rec1/console.txt
 # stop all: Ctrl-C, or kill the PID it prints (also in per_recording_pid.txt)
 # keep it going after logging out: tmux/screen, or
