@@ -95,7 +95,7 @@ copies, from this repository folder on your computer:
 
 - `meg_data/` (the MEG reference, `real_data_*.txt` and
   `real_data_files.txt`; the raw MEG `.mat` files are not needed),
-- every `GA_data_rec*/` folder, so those runs carry on from their latest
+- every `GA_data_rec*/` folder and `GA_data_pooled/`, so those runs carry on from their latest
   generation instead of starting again (leave them out of the folder, or
   delete them on the VM, for fresh runs),
 - `config.local.toml` if you have one (e.g. the email settings: summary
@@ -106,6 +106,14 @@ copies, from this repository folder on your computer:
 
     cloud/gcp.sh run                               # as julia programs/per_recording.jl
     cloud/gcp.sh run 18 --ga.num_generations=200   # threads per run and overrides, as usual
+    cloud/gcp.sh run pooled --ga.num_trials=96 --early_stop.first_trials=32
+                                                   # one run on all recordings pooled, all threads
+
+The words after `run` pick the runs: `pooled` fits all recordings pooled
+(into `GA_data_pooled/`), `rec<k>` fits recording k; with none, every
+recording gets its own run. `run` again with other arguments restarts the
+service with them: runs that were going stop and carry on from their latest
+finished generation the next time they are asked for.
 
 The runs are a system service (`ga-runs`) on the VM, not tied to your SSH
 session, so you can switch your computer off. They start again whenever the
@@ -122,12 +130,13 @@ To keep it on, `cloud/gcp.sh ssh` and `touch ~/ga_keep_on`.
     cloud/gcp.sh status          # VM state, last pre-emptions, latest Gen of each run
     cloud/gcp.sh log             # follow per_recording.txt (Ctrl-C to stop watching)
     cloud/gcp.sh log 2           # follow GA_data_rec2/console.txt
+    cloud/gcp.sh log pooled      # follow GA_data_pooled/console.txt
 
 ## 7. Get the results
 
     cloud/gcp.sh pull
 
-copies `GA_data_rec*/` from the VM into this folder, only the files that
+copies `GA_data_rec*/` and `GA_data_pooled/` from the VM into this folder, only the files that
 changed, so it is quick to run often. The plotting scripts then work as
 usual (`python3 scripts/plot_fitness.py GA_data_rec1`, ...). Your local
 `GA_data_rec*/` are overwritten with the VM's newer files, so don't run the

@@ -3,11 +3,12 @@
 #
 #   cloud/gcp.sh create        make the VM (spot unless GCP_SPOT=false; it starts at once); tries other zones and machine types if there is no room
 #   cloud/gcp.sh setup         install Julia, clone the repo, install the packages (~20 min, once)
-#   cloud/gcp.sh push          copy meg_data/, GA_data_rec*/ and config.local.toml up to the VM
-#   cloud/gcp.sh run [ARGS]    start programs/per_recording.jl on the VM (ARGS go to it, e.g. --ga.num_generations=200)
+#   cloud/gcp.sh push          copy meg_data/, GA_data_rec*/, GA_data_pooled/ and config.local.toml up to the VM
+#   cloud/gcp.sh run [ARGS]    (re)start programs/per_recording.jl on the VM with these ARGS, e.g.
+#                              `run pooled --ga.num_trials=96` (runs already going stop and carry on later)
 #   cloud/gcp.sh status        is the VM running, was it pre-empted, which generation each run is at
-#   cloud/gcp.sh log [K]       follow per_recording.txt, or GA_data_rec<K>/console.txt
-#   cloud/gcp.sh pull          copy GA_data_rec*/ back here (only what changed)
+#   cloud/gcp.sh log [K]       follow per_recording.txt, or GA_data_rec<K>/console.txt (K = pooled: GA_data_pooled)
+#   cloud/gcp.sh pull          copy GA_data_rec*/ and GA_data_pooled/ back here (only what changed)
 #   cloud/gcp.sh start         start the VM again (after a pre-emption, stop or budget stop): the runs carry on.
 #                              No machines left in its zone: tries other machine types, then moves it (with its disk)
 #   cloud/gcp.sh move          move the VM and its disk to another zone of the region
@@ -317,7 +318,7 @@ push_data() {
     refresh_ssh_config
     rsync -avz "$repo_dir/meg_data" "$SSH_HOST:$VM_REPO/"
     # Earlier runs, so the VM carries on from their latest generation.
-    for run in "$repo_dir"/GA_data_rec*/; do
+    for run in "$repo_dir"/GA_data_rec*/ "$repo_dir"/GA_data_pooled/; do
         [ -d "$run" ] && rsync -avz "${run%/}" "$SSH_HOST:$VM_REPO/"
     done
     [ -f "$repo_dir/config.local.toml" ] && rsync -avz "$repo_dir/config.local.toml" "$SSH_HOST:$VM_REPO/"
@@ -328,10 +329,12 @@ start_runs() {
     require_running_vm
     # The arguments for per_recording.jl are saved on the VM, so a restart
     # after pre-emption uses the same ones. The service starts the runs again
-    # whenever the VM boots, until `halt`.
+    # whenever the VM boots, until `halt`. Runs already going are restarted
+    # with the new arguments; they carry on from their latest finished
+    # generation whenever they are asked for again.
     local quoted=""
     [ $# -gt 0 ] && quoted="$(printf '%q ' "$@")"
-    on_vm "echo $(printf '%q' "$quoted") > ~/ga_run_args && sudo systemctl enable --now ga-runs.service && sleep 5 && tail -n 20 $VM_REPO/per_recording.txt"
+    on_vm "echo $(printf '%q' "$quoted") > ~/ga_run_args && sudo systemctl enable ga-runs.service && sudo systemctl restart ga-runs.service && sleep 5 && tail -n 20 $VM_REPO/per_recording.txt"
     echo "Running. Check with: cloud/gcp.sh status   (or cloud/gcp.sh log)"
 }
 
@@ -348,7 +351,7 @@ show_status() {
         sed 's/^/  pre-empted at /'
     if [ "$state" = "RUNNING" ]; then
         on_vm "systemctl is-active ga-runs.service | sed 's/^/  runs: /'; \
-               for d in $VM_REPO/GA_data_rec*/; do \
+               for d in $VM_REPO/GA_data_rec*/ $VM_REPO/GA_data_pooled/; do \
                    [ -d \"\$d/generations\" ] || continue; \
                    echo \"  \$(basename \$d): \$(ls \$d/generations | sort -V | tail -n 1)\"; \
                done; uptime"
@@ -360,7 +363,9 @@ show_status() {
 follow_log() {
     require_running_vm
     if [ $# -gt 0 ]; then
-        on_vm "tail -n 40 -f $VM_REPO/GA_data_rec$1/console.txt"
+        local run="rec$1"
+        [ "$1" = "pooled" ] && run="pooled"
+        on_vm "tail -n 40 -f $VM_REPO/GA_data_$run/console.txt"
     else
         on_vm "tail -n 40 -f $VM_REPO/per_recording.txt"
     fi
@@ -369,9 +374,9 @@ follow_log() {
 pull_results() {
     require_running_vm
     refresh_ssh_config
-    rsync -avz --include="GA_data_rec*/***" --exclude="*" "$SSH_HOST:$VM_REPO/" "$repo_dir/"
+    rsync -avz --include="GA_data_rec*/***" --include="GA_data_pooled/***" --exclude="*" "$SSH_HOST:$VM_REPO/" "$repo_dir/"
     rsync -avz "$SSH_HOST:$VM_REPO/per_recording.txt" "$repo_dir/per_recording_cloud.txt" || true
-    echo "Copied into $repo_dir/GA_data_rec*/"
+    echo "Copied into $repo_dir/GA_data_rec*/ and GA_data_pooled/"
 }
 
 # ---- Budget guard: a budget that stops the VMs, not only emails -------------

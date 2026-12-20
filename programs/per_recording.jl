@@ -1,13 +1,22 @@
-# Fit the GA to each MEG recording separately, all at the same time.
+# Fit the GA to each MEG recording separately, all at the same time, and/or to
+# all recordings pooled.
 #
-#   julia programs/per_recording.jl [THREADS_PER_RUN] [--section.key=value ...]
+#   julia programs/per_recording.jl [THREADS_PER_RUN] [RUNS...] [--section.key=value ...]
+#
+# RUNS picks the runs: rec<k> for recording k, pooled for all recordings
+# pooled together. With no RUNS, every recording gets its own run. Examples:
+#
+#   julia programs/per_recording.jl                  # rec1, rec2, rec3
+#   julia programs/per_recording.jl pooled           # one pooled run, all threads
+#   julia programs/per_recording.jl 8 pooled rec2    # pooled and rec2, 8 threads each
 #
 # Recording k (row k of meg_data/real_data_files.txt) is fitted with
-# --fitness.recording=k into GA_data_rec<k>/, which also holds its log
-# (ga_log.txt) and terminal output (console.txt). A run that already has a
+# --fitness.recording=k into GA_data_rec<k>/; the pooled run uses
+# --fitness.recording=0 and GA_data_pooled/. Each folder also holds the run's
+# log (ga_log.txt) and terminal output (console.txt). A run that already has a
 # finished generation carries on from its latest one; otherwise it starts from
 # a random population. --section.key=value options go to every run.
-# THREADS_PER_RUN defaults to the machine's threads ÷ the number of recordings.
+# THREADS_PER_RUN defaults to the machine's threads ÷ the number of runs.
 #
 # This one Julia process owns the runs: Ctrl-C, or `kill` of its PID (printed
 # at the start and saved in per_recording_pid.txt), stops all of them. Each
@@ -20,6 +29,9 @@
 const LOG_NAME = "per_recording_log.txt"
 const SINGLE_THREAD_OK = true   # the runs get the threads, not this process
 include(joinpath(@__DIR__, "..", "src", "setup", "init.jl"))
+
+"""Recording number of the pooled run: 0 = every recording pooled ([fitness] recording)."""
+const POOLED = 0
 
 """How often (seconds) the generation each run has reached is printed."""
 const STATUS_EVERY = 600
@@ -51,6 +63,32 @@ function recording_run_command(k::Integer, out_dir::AbstractString, threads::Int
             --fitness.recording=$k --output.out_dir=$(relpath(out_dir, project_root)) $overrides`
 end
 
+"""
+    run_name(k) -> String
+
+Name of the run of recording `k`: "rec<k>", or "pooled" for `POOLED`. Its
+output folder is GA_data_<name>.
+"""
+run_name(k::Integer) = k == POOLED ? "pooled" : "rec$k"
+
+"""
+    runs_to_start(words, n_recordings) -> Vector{Int}
+
+The recordings to fit, from the RUNS words ("pooled", "rec1", "rec2", ...);
+every recording when there are none.
+"""
+function runs_to_start(words, n_recordings::Integer)
+    isempty(words) && return collect(1:n_recordings)
+    runs = map(words) do word
+        word == "pooled" && return POOLED
+        k = startswith(word, "rec") ? tryparse(Int, word[4:end]) : nothing
+        (k !== nothing && 1 <= k <= n_recordings) ||
+            error("unknown run \"$word\": use pooled or rec1 ... rec$n_recordings")
+        return k
+    end
+    return unique(runs)
+end
+
 """Print a line straight away (also when the output goes to a file, e.g. with nohup)."""
 say(parts...) = (println(parts...); flush(stdout))
 
@@ -69,27 +107,31 @@ finished generation, so nothing is lost.
 stop_runs(processes) = foreach(p -> process_running(p) && kill(p, Base.SIGKILL), processes)
 
 recordings = recording_names(meg_data_dir)
-n_recordings = length(recordings)
 args = script_args()
-threads = isempty(args) ? max(1, Sys.CPU_THREADS ÷ n_recordings) : parse(Int, args[1])
+has_threads = !isempty(args) && tryparse(Int, args[1]) !== nothing
+runs = runs_to_start(has_threads ? args[2:end] : args, length(recordings))
+n_runs = length(runs)
+threads = has_threads ? parse(Int, args[1]) : max(1, Sys.CPU_THREADS ÷ n_runs)
 overrides = filter(startswith("--"), ARGS)
 
 cd(project_root)
 write("per_recording_pid.txt", string(getpid()))
-say("Fitting $n_recordings recordings separately, $threads threads each. ",
+say("Starting $n_runs run$(n_runs == 1 ? "" : "s") ($(join(run_name.(runs), ", "))), $threads threads each. ",
         "Stop all with Ctrl-C or: kill $(getpid())")
 
-out_dirs = [joinpath(project_root, "GA_data_rec$k") for k in 1:n_recordings]
-processes = map(1:n_recordings) do k
-    mkpath(out_dirs[k])
-    how = start_text(out_dirs[k])
-    command = recording_run_command(k, out_dirs[k], threads, overrides)
-    console = open(joinpath(out_dirs[k], "console.txt"), "a")
+run_names = run_name.(runs)
+out_dirs = [joinpath(project_root, "GA_data_$name") for name in run_names]
+processes = map(1:n_runs) do i
+    k = runs[i]
+    mkpath(out_dirs[i])
+    how = start_text(out_dirs[i])
+    command = recording_run_command(k, out_dirs[i], threads, overrides)
+    console = open(joinpath(out_dirs[i], "console.txt"), "a")
     # GA_STOP_WITH_PARENT: the run stops by itself if this process is killed (see init.jl)
     process = run(pipeline(addenv(command, "GA_STOP_WITH_PARENT" => "1"); stdout = console, stderr = console);
                   wait = false)
-    say("  recording $k ($(recordings[k])): $how -> ",
-            "GA_data_rec$k/  (watch: tail -f GA_data_rec$k/console.txt)")
+    what = k == POOLED ? "all $(length(recordings)) recordings pooled" : "recording $k ($(recordings[k]))"
+    say("  $what: $how -> GA_data_$(run_names[i])/  (watch: tail -f GA_data_$(run_names[i])/console.txt)")
     process
 end
 
@@ -100,7 +142,7 @@ try
         sleep(5)
         seconds += 5
         if seconds % STATUS_EVERY == 0
-            status = join(["rec$k $(latest_text(out_dirs[k]))" for k in 1:n_recordings], "  ·  ")
+            status = join(["$(run_names[i]) $(latest_text(out_dirs[i]))" for i in 1:n_runs], "  ·  ")
             say(Dates.format(now(), "HH:MM"), "  ", status)
         end
     end
@@ -110,9 +152,9 @@ catch e
 finally
     stop_runs(processes)
 end
-for k in 1:n_recordings
-    process = processes[k]
+for i in 1:n_runs
+    process = processes[i]
     wait(process)
-    outcome = success(process) ? "finished" : "stopped (see GA_data_rec$k/console.txt)"
-    say("  recording $k: $outcome at $(latest_text(out_dirs[k]))")
+    outcome = success(process) ? "finished" : "stopped (see GA_data_$(run_names[i])/console.txt)"
+    say("  $(run_names[i]): $outcome at $(latest_text(out_dirs[i]))")
 end
