@@ -93,6 +93,7 @@ machine_types() {
 # Zones to try: the preferred one first, then the fallbacks (by default the
 # other zones of the same region, where the budget guard and auto-restart are).
 zones_to_try() {
+    if [ -n "${only_zone:-}" ]; then echo "$only_zone"; return; fi
     local others="$GCP_FALLBACK_ZONES"
     [ -n "$others" ] || others="$(gcloud compute zones list --project="$GCP_PROJECT" \
         --filter="region:${preferred_zone%-*}" --format="value(name)" 2> /dev/null)"
@@ -120,6 +121,9 @@ scheduling_flags() {
 # The provisioning model GCP_SPOT asks for, as Google names it.
 wanted_model() { [ "$GCP_SPOT" = "false" ] && echo STANDARD || echo SPOT; }
 
+# Boot disk options for a VM made from an image or a snapshot.
+new_disk_flags="--boot-disk-size=${GCP_DISK_GB}GB --boot-disk-type=pd-balanced"
+
 # Make the VM (spot or on demand, see GCP_SPOT) in ZONE with MACHINE; extra arguments choose the boot disk.
 # Prints gcloud's output; fails like gcloud does.
 create_vm_in() {
@@ -128,7 +132,7 @@ create_vm_in() {
     # shellcheck disable=SC2046   # scheduling_flags gives several words
     gcloud compute instances create "$GCP_VM" --project="$GCP_PROJECT" --zone="$zone" \
         --machine-type="$machine" $(scheduling_flags) \
-        --boot-disk-size="${GCP_DISK_GB}GB" --boot-disk-type=pd-balanced "$@" 2>&1
+        "$@" 2>&1
 }
 
 # Try every zone and machine type until one has room. Extra arguments choose
@@ -162,7 +166,18 @@ create_vm() {
         echo "$GCP_VM already exists (in $vm_zone). Delete it first if you want a new one."
         exit 1
     fi
-    create_somewhere --image-family=ubuntu-2404-lts-amd64 --image-project=ubuntu-os-cloud || exit 1
+    # A disk left over from recreate_vm (see below) holds the VM's data: use it.
+    local kept_zone
+    kept_zone="$(gcloud compute disks list --project="$GCP_PROJECT" --filter="name=$GCP_VM" \
+        --format="value(zone.basename())" 2> /dev/null | head -n 1 || true)"
+    if [ -n "$kept_zone" ]; then
+        echo "Using the disk $GCP_VM kept in $kept_zone (it has Julia, the repository and the GA output)."
+        create_on_disk "$GCP_VM" "$kept_zone" || exit 1
+        echo "Made $GCP_VM again ($created_machine in $created_zone): the runs carry on by themselves in a minute or two."
+        return 0
+    fi
+    # shellcheck disable=SC2086
+    create_somewhere --image-family=ubuntu-2404-lts-amd64 --image-project=ubuntu-os-cloud $new_disk_flags || exit 1
     echo "Created $GCP_VM ($created_machine in $created_zone). Next: cloud/gcp.sh setup   (wait ~30 s for it to boot first)"
 }
 
@@ -178,12 +193,18 @@ start_vm() {
     model="$(gcloud_vm describe "$GCP_VM" --format="value(scheduling.provisioningModel)" || true)"
     if [ -n "$model" ] && [ "$model" != "$(wanted_model)" ] && [ "$(vm_state)" = "TERMINATED" ]; then
         echo "== Changing $GCP_VM from $model to $(wanted_model) (GCP_SPOT=$GCP_SPOT)"
+        local changed=false
         if [ "$GCP_SPOT" = "false" ]; then
-            gcloud_vm set-scheduling "$GCP_VM" --provisioning-model=STANDARD \
-                --clear-instance-termination-action --maintenance-policy=MIGRATE
+            gcloud_vm set-scheduling "$GCP_VM" --provisioning-model=STANDARD --no-preemptible \
+                --clear-instance-termination-action --maintenance-policy=MIGRATE && changed=true
         else
             gcloud_vm set-scheduling "$GCP_VM" --provisioning-model=SPOT \
-                --instance-termination-action=STOP --maintenance-policy=TERMINATE
+                --instance-termination-action=STOP --maintenance-policy=TERMINATE && changed=true
+        fi
+        if [ "$changed" = false ]; then
+            echo "Google won't change it in place, so making the VM again on the same disk."
+            recreate_vm
+            return 0
         fi
     fi
     if output="$(gcloud_vm start "$GCP_VM" 2>&1)"; then
@@ -208,6 +229,52 @@ start_vm() {
     move_vm
 }
 
+# Make the VM on an existing DISK in ZONE (no VM attached to it). If that zone
+# has no room, copy the disk to a snapshot and make the VM from it in another
+# zone of the region; the old disk and the snapshot are deleted only once the
+# new VM runs. If no zone has room, the disk is kept and nothing is lost.
+create_on_disk() {
+    local disk="$1" zone="$2" snapshot
+    only_zone="$zone"
+    if create_somewhere --disk="name=$disk,boot=yes,auto-delete=yes"; then
+        only_zone=""
+        return 0
+    fi
+    only_zone=""
+    snapshot="$GCP_VM-move-$(date +%Y%m%d-%H%M%S)"
+    echo "== No room in $zone: copying the disk to the snapshot $snapshot to try other zones"
+    gcloud compute snapshots create "$snapshot" --project="$GCP_PROJECT" \
+        --source-disk="$disk" --source-disk-zone="$zone"
+    preferred_zone="$(zones_to_try | grep -vx "$zone" | head -n 1)"
+    GCP_FALLBACK_ZONES="$(zones_to_try | grep -vx "$zone" | tr '\n' ' ')"
+    # shellcheck disable=SC2086
+    if create_somewhere --source-snapshot="$snapshot" $new_disk_flags; then
+        gcloud compute disks delete "$disk" --project="$GCP_PROJECT" --zone="$zone" --quiet
+        gcloud compute snapshots delete "$snapshot" --project="$GCP_PROJECT" --quiet
+        return 0
+    fi
+    gcloud compute snapshots delete "$snapshot" --project="$GCP_PROJECT" --quiet
+    echo "The disk $disk is kept in $zone with everything on it."
+    echo "Run cloud/gcp.sh create later: it makes the VM again on that disk."
+    return 1
+}
+
+# Make the VM again in its zone on its own disk, as GCP_SPOT asks: delete the
+# VM but keep the disk, then make a new VM that boots from that disk. The disk
+# (Julia, the repository, the GA output) is never deleted. If the zone has no
+# room for any machine type, the disk is left as it is, and `cloud/gcp.sh
+# create` uses it when there is room again.
+recreate_vm() {
+    local zone="$GCP_ZONE" disk
+    disk="$(gcloud_vm describe "$GCP_VM" --format="value(disks[0].source.basename())")"
+    [ "$(vm_state)" = "TERMINATED" ] || gcloud_vm stop "$GCP_VM"
+    gcloud_vm set-disk-auto-delete "$GCP_VM" --disk="$disk" --no-auto-delete
+    gcloud_vm delete "$GCP_VM" --keep-disks=boot --quiet
+    create_on_disk "$disk" "$zone" || exit 1
+    echo "Made $GCP_VM again as $(wanted_model) ($created_machine in $created_zone)."
+    echo "The runs carry on by themselves in a minute or two."
+}
+
 # Move the (switched-off) VM to the first other zone with room, keeping its disk.
 move_vm() {
     local old_zone="$GCP_ZONE" disk snapshot
@@ -224,7 +291,8 @@ move_vm() {
     preferred_zone="$(zones_to_try | grep -vx "$old_zone" | head -n 1)"
     local saved_fallbacks="$GCP_FALLBACK_ZONES"
     GCP_FALLBACK_ZONES="$(zones_to_try | grep -vx "$old_zone" | tr '\n' ' ')"
-    if ! create_somewhere --source-snapshot="$snapshot"; then
+    # shellcheck disable=SC2086
+    if ! create_somewhere --source-snapshot="$snapshot" $new_disk_flags; then
         GCP_FALLBACK_ZONES="$saved_fallbacks"
         gcloud compute snapshots delete "$snapshot" --project="$GCP_PROJECT" --quiet
         echo "Left $GCP_VM where it was ($old_zone), switched off, with its disk."
