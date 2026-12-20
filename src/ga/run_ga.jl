@@ -10,7 +10,10 @@ Build the population for generation `gen + 1` from the evaluated
 
 1. `n_elites_mean` mean-elites (best mean of their last 6 fitness values,
    among phenotypes evaluated at least 6 times), then `n_elites_min` elites
-   from the rest by mean fitness over all their evaluations;
+   from the rest by mean fitness over all their evaluations (with
+   `[ranking] n_sigmas > 0`, by `noise_adjusted_fitness`, so a phenotype
+   scored once must beat well-measured ones by a noise margin; tournaments
+   use the same ranking);
    both are flagged `elite` and carried over unchanged. With
    `[diversity] elite_min_distance > 0`, an elite must be at least that far
    (`gene_distance`) from every better elite, so near copies of the best
@@ -43,18 +46,23 @@ function next_generation(population::Vector{Phenotype}, gen::Integer, settings;
     n_duplicates > 0 && log_info("Dropped $n_duplicates duplicate phenotypes before selection")
     population = remove_duplicates(population)
 
+    # [ranking]: a phenotype scored once must beat well-measured ones by a noise margin
+    rank, cv = ranking_function(population, get(settings, :ranking, DEFAULT_RANKING_SETTINGS))
+    isfinite(cv) && log_info("Ranking by noise-adjusted mean fitness (fitness CV $(fmt(100 * cv))%, " *
+                             "$(settings.ranking.n_sigmas) sigmas for one score)")
+
     min_distance = diversity.elite_min_distance
     max_fitness_ratio = diversity.elite_fitness_ratio
     elites_mean, remainder = select_elites_mean(population, settings.n_elites_mean;
                                                 min_distance, max_fitness_ratio)
     elites_min = select_elites_best(remainder, settings.n_elites_min; min_distance, max_fitness_ratio,
-                                    already_chosen = elites_mean)
+                                    already_chosen = elites_mean, by = rank)
     elites = vcat(elites_mean, elites_min)
     @assert length(elites) < settings.pop_size
     log_info("Selected $(length(elites_min)) best-mean elites and $(length(elites_mean)) long-run mean-elites")
     foreach(phenotype -> phenotype.elite = true, elites)
 
-    parents = tournament_select(population, settings.n_selected; k = mutation.tournament_size)
+    parents = tournament_select(population, settings.n_selected; k = mutation.tournament_size, by = rank)
     children = Phenotype[]
     if length(elites_mean) > 1
         append!(children, make_children(elites_mean, gen, settings.n_elite_offspring;
@@ -145,7 +153,8 @@ function run_ga!(population::Vector{Phenotype}, generations, settings;
         fitnesses, stopped = evaluate_ga_generation!(population, gen_dir, settings, gen, last(generations); io)
         elapsed = time() - start_time
 
-        top_min,  idx_min  = select_top_best(population)
+        rank, _ = ranking_function(population, get(settings, :ranking, DEFAULT_RANKING_SETTINGS))
+        top_min,  idx_min  = select_top_best(population; by = rank)
         top_mean, idx_mean = select_top_mean(population; min_history_len = 5)
         mutation = get(settings, :mutation, DEFAULT_MUTATION_SETTINGS)
         update_progress!(progress_state, top_min; tol = mutation.improvement_tol)
