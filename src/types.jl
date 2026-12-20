@@ -181,6 +181,15 @@ const DEFAULT_DIVERSITY_SETTINGS = (
 )
 
 """
+The `[ranking]` settings used when it is not in the config. These change
+nothing: phenotypes are ranked by their plain mean fitness.
+"""
+const DEFAULT_RANKING_SETTINGS = (
+    n_sigmas = 0.0,     # rank by mean × (1 + n_sigmas × cv / √(number of scores)); 0: plain mean
+    noise_cv = 0.03,    # fitness CV used until it can be measured from re-scored phenotypes
+)
+
+"""
 The `[pipeline]` settings used for keys the config leaves out (see
 `pipeline_settings_from_config`). They only matter when pipeline.jl is run.
 """

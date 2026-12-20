@@ -333,6 +333,29 @@ end
     lucky.fitness_history = [0.5, 9.0, 9.0]; steady.fitness_history = [2.0, 2.0, 2.0]
     @test select_elites_best([lucky, steady], 1) == [steady]
     @test select_elites_mean(pop, 0) == (Phenotype[], pop)
+
+    # [ranking]: a newcomer scored once must beat a well-measured phenotype by a noise margin
+    newcomer, measured = random_phenotype(), random_phenotype()
+    newcomer.fitness_history = [0.97]; measured.fitness_history = fill(1.0, 9)
+    @test noise_adjusted_fitness(newcomer, 0.03, 2.0) ≈ 0.97 * 1.06
+    @test noise_adjusted_fitness(measured, 0.03, 2.0) ≈ 1.0 * 1.02
+    @test noise_adjusted_fitness(measured, 0.03, 0.0) == 1.0
+    plain, cv = ranking_function([newcomer, measured], DEFAULT_RANKING_SETTINGS)
+    @test plain === mean_fitness && isnan(cv)
+    rank, cv = ranking_function([newcomer, measured], (n_sigmas = 2.0, noise_cv = 0.03))
+    @test cv == 0.03     # too few re-scored phenotypes to measure it: the config value
+    @test select_elites_best([newcomer, measured], 1) == [newcomer]
+    @test select_elites_best([newcomer, measured], 1; by = rank) == [measured]
+    @test select_top_best([newcomer, measured]; by = rank) == (measured, 2)
+    @test all(ph -> ph === measured, tournament_select([newcomer, measured], 5; k = 200, by = rank))
+    # a clearly better newcomer still wins
+    newcomer.fitness_history = [0.9]
+    @test select_elites_best([newcomer, measured], 1; by = rank) == [newcomer]
+    # measured from phenotypes with 3+ scores once there are enough of them
+    noisy = [random_phenotype() for _ in 1:5]
+    foreach(ph -> ph.fitness_history = [0.9, 1.0, 1.1], noisy)
+    _, cv = ranking_function(noisy, (n_sigmas = 2.0, noise_cv = 0.03))
+    @test cv ≈ 0.1
 end
 
 @testset "adaptive mutation" begin
@@ -509,10 +532,14 @@ end
 
     # [mutation] and [diversity]: missing keys give the GA's original settings
     raw = read_config_files(GA_CONFIG_DIR)
-    delete!(raw, "mutation"); delete!(raw, "diversity")
+    delete!(raw, "mutation"); delete!(raw, "diversity"); delete!(raw, "ranking")
     s = ga_settings_from_config(check_config(raw); project_root = "/x")
     @test s.mutation == DEFAULT_MUTATION_SETTINGS
     @test s.diversity == DEFAULT_DIVERSITY_SETTINGS
+    @test s.ranking == DEFAULT_RANKING_SETTINGS
+    s = ga_settings_from_config(load_config(GA_CONFIG_DIR; use_local = false, args = ["--ranking.n_sigmas=1.5"]);
+                                project_root = "/x")
+    @test s.ranking.n_sigmas == 1.5
     c3 = load_config(GA_CONFIG_DIR; use_local = false,
                      args = ["--mutation.strength=0.12", "--diversity.n_local_random=5"])
     s = ga_settings_from_config(c3; project_root = "/x")

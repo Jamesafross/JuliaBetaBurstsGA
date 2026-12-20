@@ -11,7 +11,7 @@ pipeline, cmaes, sweep and the scripts).
 
 | File              | Sections                                          | What it controls |
 |-------------------|---------------------------------------------------|------------------|
-| `ga.toml`         | `[ga]` `[mutation]` `[diversity]` `[nsga2]` `[genotype]` | population sizes, breeding, keeping the population spread out, multi-objective mode, which genes are log10-coded |
+| `ga.toml`         | `[ga]` `[mutation]` `[diversity]` `[ranking]` `[nsga2]` `[genotype]` | population sizes, breeding, keeping the population spread out, ranking that allows for fitness noise, multi-objective mode, which genes are log10-coded |
 | `trials.toml`     | `[early_stop]` `[racing]`                         | how many trials each phenotype gets |
 | `simulation.toml` | `[solver]`                                        | the neural mass model simulation of each trial |
 | `bursts.toml`     | `[hmm]` `[meg]`                                   | the HMM burst pipeline and the MEG files |

@@ -112,6 +112,11 @@ const CONFIG_SCHEMA = Dict{String,Vector{ConfigKey}}(
         ConfigKey("local_random_spread", Float64, DEFAULT_DIVERSITY_SETTINGS.local_random_spread;
                   check = >(0), rule = "> 0"),
     ],
+    # noise-aware ranking of phenotypes for elites, parents and the best (selection.jl); the defaults change nothing
+    "ranking" => [
+        ConfigKey("n_sigmas", Float64, DEFAULT_RANKING_SETTINGS.n_sigmas; check = >=(0), rule = "≥ 0"),
+        ConfigKey("noise_cv", Float64, DEFAULT_RANKING_SETTINGS.noise_cv; check = >=(0), rule = "≥ 0"),
+    ],
     "solver" => [
         ConfigKey("dt", Float64, REQUIRED; check = >(0), rule = "> 0"),
         ConfigKey("buffer_period", Float64, REQUIRED; check = >=(0), rule = "≥ 0"),
@@ -536,12 +541,24 @@ function diversity_settings_from_config(cfg::AbstractDict)
 end
 
 """
+    ranking_settings_from_config(cfg) -> NamedTuple
+
+The `[ranking]` settings, with the same names as `DEFAULT_RANKING_SETTINGS`
+(whose values fill in missing keys).
+"""
+function ranking_settings_from_config(cfg::AbstractDict)
+    section = get(cfg, "ranking", Dict{String,Any}())
+    return NamedTuple{keys(DEFAULT_RANKING_SETTINGS)}(
+        Tuple(Float64(get(section, String(name), default)) for (name, default) in pairs(DEFAULT_RANKING_SETTINGS)))
+end
+
+"""
     ga_settings_from_config(cfg; project_root) -> NamedTuple
 
 Everything `run_ga!` needs: GA sizes and `mode` from `[ga]`, the solver
 parameters, the model sampling rate, the data folders (output: `[output] out_dir`,
 relative to `project_root`), and the `[early_stop]`,
-`[racing]`, `[mutation]`, `[diversity]`, `[nsga2]` and `[email]` settings.
+`[racing]`, `[mutation]`, `[diversity]`, `[ranking]`, `[nsga2]` and `[email]` settings.
 """
 function ga_settings_from_config(cfg::AbstractDict; project_root::AbstractString)
     ga = cfg["ga"]
@@ -566,6 +583,7 @@ function ga_settings_from_config(cfg::AbstractDict; project_root::AbstractString
         racing            = racing_from_config(cfg),
         mutation          = mutation_settings_from_config(cfg),
         diversity         = diversity_settings_from_config(cfg),
+        ranking           = ranking_settings_from_config(cfg),
         mode              = Symbol(get(ga, "mode", "single")),
         nsga2             = nsga2_settings_from_config(cfg),
         email             = email_settings_from_config(cfg),

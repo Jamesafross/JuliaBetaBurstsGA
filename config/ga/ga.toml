@@ -49,6 +49,22 @@ elite_fitness_ratio = 1.2       # only phenotypes with fitness ≤ this × the b
 n_local_random = 10             # of the random phenotypes (15 with the [ga] settings above), this many are scattered around the elites instead of uniform
 local_random_spread = 0.2       # gene std of those (every gene moves)
 
+[ranking]
+# Fitness scores are noisy (a few % between re-scores), so a phenotype scored
+# once can look better than it is: out of ~100 new phenotypes a generation,
+# the luckiest scores several % below its true fitness and takes an elite slot
+# from phenotypes whose mean over many scores is honest. The best-mean elites,
+# tournaments and the reported best therefore rank by
+#   mean fitness × (1 + n_sigmas × cv / √(number of scores))
+# where cv is the noise of one score, measured each generation from the
+# phenotypes re-scored three or more times (the elites), which also takes in
+# how much whole generations shift with their shared noise. A newcomer then
+# has to beat an elite by about n_sigmas noise SDs to take its place. The
+# long-run mean-elites (6+ scores) are unchanged. The fitness shown in the
+# reports is still the plain mean.
+n_sigmas = 2.0                  # 0: plain mean fitness (the ranking before 2026-12-20)
+noise_cv = 0.03                 # one score's CV, used until it can be measured
+
 [nsga2]
 # Multi-objective selection, used only with [ga] mode = "nsga2" (src/ga/nsga2.jl).
 # Each [fitness] term (duration, amplitude, rate) is its own objective, averaged
