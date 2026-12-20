@@ -334,8 +334,23 @@ start_runs() {
     # generation whenever they are asked for again.
     local quoted=""
     [ $# -gt 0 ] && quoted="$(printf '%q ' "$@")"
-    on_vm "echo $(printf '%q' "$quoted") > ~/ga_run_args && sudo systemctl enable ga-runs.service && sudo systemctl restart ga-runs.service && sleep 5 && tail -n 20 $VM_REPO/per_recording.txt"
-    echo "Running. Check with: cloud/gcp.sh status   (or cloud/gcp.sh log)"
+    # Bring the VM's code up to date first: new options (such as `pooled`)
+    # only work once the VM has the per_recording.jl that knows them.
+    on_vm "git -C $VM_REPO pull -q --ff-only origin $GCP_BRANCH || echo 'Could not update the code on the VM: run cloud/gcp.sh setup'"
+    on_vm "echo $(printf '%q' "$quoted") > ~/ga_run_args && sudo systemctl enable ga-runs.service && sudo systemctl restart ga-runs.service"
+    # Wait until per_recording.jl has said which runs it started (Julia takes
+    # a minute to load), or the service has stopped, so a run that fails at
+    # once shows its error here rather than going unnoticed.
+    echo "Waiting for the runs to start (up to 3 minutes) ..."
+    on_vm "for i in \$(seq 36); do \
+               sleep 5; \
+               tail -c 20000 $VM_REPO/per_recording.txt | tr -d '\\000' > /tmp/ga_run_tail; \
+               sed -n '/^== .* starting per_recording.jl/h; /^== .* starting per_recording.jl/!H; \${x;p}' /tmp/ga_run_tail > /tmp/ga_run_latest; \
+               grep -qE '^(Starting|Fitting) ' /tmp/ga_run_latest && break; \
+               systemctl is-active -q ga-runs.service || break; \
+           done; cat /tmp/ga_run_latest; \
+           systemctl is-active -q ga-runs.service || echo 'The runs have STOPPED: see the error above.'"
+    echo "Check with: cloud/gcp.sh status   (or cloud/gcp.sh log)"
 }
 
 show_status() {
@@ -352,7 +367,10 @@ show_status() {
     if [ "$state" = "RUNNING" ]; then
         on_vm "systemctl is-active ga-runs.service | sed 's/^/  runs: /'; \
                echo \"  started with: per_recording.jl \$(cat ~/ga_run_args 2> /dev/null)\"; \
-               grep -E '^(Starting|Fitting) ' $VM_REPO/per_recording.txt | tail -n 1 | sed 's/^/  /'; \
+               grep -aE '^(Starting|Fitting) ' $VM_REPO/per_recording.txt | tail -n 1 | sed 's/^/  /'; \
+               systemctl is-active -q ga-runs.service || \
+                   { echo '  not going; the end of per_recording.txt:'; \
+                     tail -n 8 $VM_REPO/per_recording.txt | tr -d '\\000' | sed 's/^/    /'; }; \
                echo '  latest generation of each folder (also runs not going now):'; \
                for d in $VM_REPO/GA_data_rec*/ $VM_REPO/GA_data_pooled/; do \
                    [ -d \"\$d/generations\" ] || continue; \
