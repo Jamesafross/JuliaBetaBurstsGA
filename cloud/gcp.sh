@@ -351,9 +351,12 @@ show_status() {
         sed 's/^/  pre-empted at /'
     if [ "$state" = "RUNNING" ]; then
         on_vm "systemctl is-active ga-runs.service | sed 's/^/  runs: /'; \
+               echo \"  started with: per_recording.jl \$(cat ~/ga_run_args 2> /dev/null)\"; \
+               grep -E '^(Starting|Fitting) ' $VM_REPO/per_recording.txt | tail -n 1 | sed 's/^/  /'; \
+               echo '  latest generation of each folder (also runs not going now):'; \
                for d in $VM_REPO/GA_data_rec*/ $VM_REPO/GA_data_pooled/; do \
                    [ -d \"\$d/generations\" ] || continue; \
-                   echo \"  \$(basename \$d): \$(ls \$d/generations | sort -V | tail -n 1)\"; \
+                   echo \"    \$(basename \$d): \$(ls \$d/generations | sort -V | tail -n 1)\"; \
                done; uptime"
     elif [ "$state" = "TERMINATED" ]; then
         echo "  Switched off (pre-empted, finished, or stopped). cloud/gcp.sh start carries on the runs."
