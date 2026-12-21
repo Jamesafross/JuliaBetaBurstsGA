@@ -30,8 +30,9 @@ include(joinpath(project_root, "src", "load_code.jl"))
 const cfg = load_config(; args = ARGS)
 
 # A run that is carried on (restart.jl, and pipeline.jl, which carries on the
-# run in its folder) keeps the [fitness] width_weight it started with: 0 for
-# runs started before width terms existed (see keep_width_weight_of_run!).
+# run in its folder) keeps the [fitness] width settings it started with
+# (width_weight 0 for runs started before width terms existed; see
+# keep_width_weight_of_run!).
 if basename(PROGRAM_FILE) in ("restart.jl", "pipeline.jl")
     keep_width_weight_of_run!(cfg, joinpath(project_root, cfg["output"]["out_dir"]); args = ARGS)
 end

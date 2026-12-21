@@ -13,3 +13,10 @@ recording = 0              # 0: all MEG recordings pooled; k: recording k only (
 width_weight = 1.0         # > 0 adds a width term per stat, |IQR(model) - IQR(MEG)| / IQR(MEG), times
                            # this weight (and the stat's weight); shown as dur_w, pow_w, rate_w. 0: off
                            # (the old fitness). restart.jl keeps the value the run started with.
+width_weights = []         # one factor per stat for its width term (empty: all 1), e.g. [1.0, 0.0, 1.0]
+                           # keeps the duration and rate width terms and drops amplitude's
+width_from_generation = 0  # > 1: fit without the width terms first and switch them on at this GA
+                           # generation (they are still computed and shown before). At the switch
+                           # every score is cleared and the elites are scored again under the new
+                           # fitness. 0: they count from the start. restart.jl keeps the width
+                           # settings the run started with.

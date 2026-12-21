@@ -149,6 +149,10 @@ const CONFIG_SCHEMA = Dict{String,Vector{ConfigKey}}(
         ConfigKey("weights", Vector{Float64}, Float64[]; check = v -> all(>=(0), v), rule = "all ≥ 0"),
         ConfigKey("recording", Int, 0; check = >=(0), rule = "≥ 0 (0 = all recordings pooled)"),
         ConfigKey("width_weight", Float64, 1.0; check = >=(0), rule = "≥ 0 (0 = no width terms)"),
+        ConfigKey("width_weights", Vector{Float64}, Float64[]; check = v -> all(>=(0), v),
+                  rule = "all ≥ 0 (empty = all 1)"),
+        ConfigKey("width_from_generation", Int, 0; check = >=(0),
+                  rule = "≥ 0 (0 or 1 = width terms count from the start)"),
     ],
     "output" => [
         ConfigKey("save_timeseries", Bool, false),
@@ -349,6 +353,9 @@ function cross_checks(cfg)
     isempty(weights) && (fitness["weights"] = ones(length(fitness["stats"])))
     length(fitness["weights"]) == length(fitness["stats"]) || push!(problems,
         "fitness.weights has $(length(weights)) entries for $(length(fitness["stats"])) stats")
+    width_weights = fitness["width_weights"]
+    isempty(width_weights) || length(width_weights) == length(fitness["stats"]) || push!(problems,
+        "fitness.width_weights has $(length(width_weights)) entries for $(length(fitness["stats"])) stats")
     return problems
 end
 
@@ -482,19 +489,24 @@ end
 """
     keep_width_weight_of_run!(cfg, run_dir; args = String[]) -> cfg
 
-When a run is carried on (restart.jl, pipeline.jl), keep the `[fitness]
-width_weight` it started with, so its fitness values stay comparable from
-one generation to the next: the value saved in `run_dir/config_latest.toml`,
-or 0 (no width terms) for a run saved before width terms existed. A
-`--fitness.width_weight=...` in `args` still wins. Nothing changes if
+When a run is carried on (restart.jl, pipeline.jl), keep the `[fitness]`
+width settings it started with, so its fitness values stay comparable from
+one generation to the next: `width_weight`, `width_weights` and
+`width_from_generation` as saved in `run_dir/config_latest.toml`, or no width
+terms (width_weight 0) for a run saved before width terms existed. A
+`--fitness.<key>=...` in `args` still wins for that key. Nothing changes if
 `run_dir` holds no saved config (a new run).
 """
 function keep_width_weight_of_run!(cfg::AbstractDict, run_dir::AbstractString; args = String[])
-    any(arg -> startswith(arg, "--fitness.width_weight="), args) && return cfg
     saved_path = joinpath(run_dir, "config_latest.toml")
     isfile(saved_path) || return cfg
     saved_fitness = get(TOML.parsefile(saved_path), "fitness", Dict{String,Any}())
-    cfg["fitness"]["width_weight"] = Float64(get(saved_fitness, "width_weight", 0.0))
+    defaults = Dict{String,Any}("width_weight" => 0.0, "width_weights" => Float64[], "width_from_generation" => 0)
+    for (key, default) in defaults
+        any(arg -> startswith(arg, "--fitness.$key="), args) && continue
+        value = get(saved_fitness, key, default)
+        cfg["fitness"][key] = default isa Vector ? Float64.(value) : convert(typeof(default), value)
+    end
     return cfg
 end
 
@@ -584,6 +596,7 @@ function ga_settings_from_config(cfg::AbstractDict; project_root::AbstractString
         mutation          = mutation_settings_from_config(cfg),
         diversity         = diversity_settings_from_config(cfg),
         ranking           = ranking_settings_from_config(cfg),
+        width_from_generation = get(get(cfg, "fitness", Dict{String,Any}()), "width_from_generation", 0),
         mode              = Symbol(get(ga, "mode", "single")),
         nsga2             = nsga2_settings_from_config(cfg),
         email             = email_settings_from_config(cfg),

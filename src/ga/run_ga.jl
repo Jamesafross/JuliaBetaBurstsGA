@@ -144,8 +144,10 @@ function run_ga!(population::Vector{Phenotype}, generations, settings;
     check_meg_reference(settings.meg_data_dir; stats = fitness_options_stats())
     println(io, run_header(settings, generations)); flush(io)
     n_top = get(settings, :n_top, 5)
+    width_from = get(settings, :width_from_generation, 0)
     for gen in generations
         log_info("Starting generation $gen")
+        start_width_terms!(population, progress_state, gen, width_from; io)
         gen_dir = generation_dir(settings.ga_data_dir, gen)
         mkpath(gen_dir)
         start_time = time()
@@ -190,6 +192,35 @@ function run_ga!(population::Vector{Phenotype}, generations, settings;
             next_generation(population, gen, settings; mutation_rate, mutation_strength)
     end
     return population
+end
+
+"""
+    start_width_terms!(population, progress_state, gen, width_from; io = stdout)
+
+Fit without the width terms first ([fitness] width_from_generation): before
+generation `width_from` the width terms are computed and saved but do not
+count towards the fitness; from it on they do. At the switch every
+phenotype's scores are cleared, because scores with and without the width
+terms cannot be compared: the elites are scored again under the new
+fitness this generation, and the best so far and stagnation count start
+again. `width_from` of 0 or 1 (or less than the first generation of a
+restart) means the width terms always count.
+"""
+function start_width_terms!(population::Vector{Phenotype}, progress_state::ProgressState, gen::Integer,
+                            width_from::Integer; io::IO = stdout)
+    set_width_terms_count!(gen >= width_from)
+    (width_from > 1 && gen == width_from) || return nothing
+    for phenotype in population
+        empty!(phenotype.fitness_history)
+        empty!(phenotype.objective_history)
+    end
+    progress_state.best_so_far = Inf
+    progress_state.stagnation = 0
+    message = "Generation $gen: the width terms count from now on; earlier scores cleared, " *
+              "so the elites are scored again under the new fitness"
+    log_info(message)
+    println(io, message); flush(io)
+    return nothing
 end
 
 """

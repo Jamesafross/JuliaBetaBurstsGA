@@ -146,7 +146,9 @@ function fmt_fitness_options()
     recording = get(fitness_options, :recording, 0)
     against = recording == 0 ? "all MEG recordings" : "MEG recording $recording only"
     width_weight = get(fitness_options, :width_weight, 0.0)
-    width = width_weight > 0 ? " + width terms (IQR) × $width_weight" : ""
+    width_weights = get(fitness_options, :width_weights, ())
+    factors = all(==(1), width_weights) ? "" : " (per stat: $(join(fmt.(width_weights), ", ")))"
+    width = width_weight > 0 ? " + width terms (IQR) × $width_weight$factors" : ""
     return "$(join(fitness_options_stats(), ", ")) scaled by $(get(fitness_options, :scale, :meg_std))$width, against $against"
 end
 

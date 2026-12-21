@@ -358,6 +358,22 @@ end
     @test cv ≈ 0.1
 end
 
+@testset "width terms switched on at a generation" begin
+    pop = [random_phenotype() for _ in 1:3]
+    foreach(ph -> (ph.fitness_history = [1.0, 1.1]; ph.objective_history = [[0.5, 0.5], [0.5, 0.6]]), pop)
+    st = ProgressState(0.9, 7)
+    start_width_terms!(pop, st, 5, 10; io = devnull)        # before the switch: not counted, nothing cleared
+    @test !WIDTH_TERMS_COUNT[] && all(ph -> length(ph.fitness_history) == 2, pop)
+    start_width_terms!(pop, st, 10, 10; io = devnull)       # the switch: counted, scores and progress cleared
+    @test WIDTH_TERMS_COUNT[] && all(ph -> isempty(ph.fitness_history) && isempty(ph.objective_history), pop)
+    @test st.best_so_far == Inf && st.stagnation == 0
+    foreach(ph -> push!(ph.fitness_history, 2.0), pop)
+    start_width_terms!(pop, st, 11, 10; io = devnull)       # after: counted, kept
+    @test WIDTH_TERMS_COUNT[] && all(ph -> ph.fitness_history == [2.0], pop)
+    start_width_terms!(pop, st, 1, 0; io = devnull)         # 0: always counted
+    @test WIDTH_TERMS_COUNT[] && all(ph -> ph.fitness_history == [2.0], pop)
+end
+
 @testset "adaptive mutation" begin
     st = ProgressState(Inf, 0)
     ph = random_phenotype(); ph.fitness_history = [3.0]
@@ -861,6 +877,17 @@ end
     @test calculate_fitness(meg, model; scale = :none, weights = (1.0, 2.0, 1.0), width_weight = 0.5) ≈ 4.0
     # one recording only: the width compares with that recording's spread (row 1: 1, 2, 3, IQR 1)
     @test fitness_terms(meg, model; recording = 1, width_weight = 1.0).power_width ≈ 1
+    # per-stat width factors: drop the power width term, keep the others
+    no_power_width = fitness_terms(meg, model; scale = :none, weights = (1.0, 2.0, 1.0), width_weight = 0.5,
+                                   width_weights = (1.0, 0.0, 1.0))
+    @test no_power_width.power_width == 0 && no_power_width.power ≈ with_width.power
+    @test_throws ArgumentError fitness_terms(meg, model; width_weight = 0.5, width_weights = (1.0, 0.0))
+    # before [fitness] width_from_generation the width terms are computed but not counted
+    set_width_terms_count!(false)
+    @test fitness_total(with_width) ≈ with_width.duration + with_width.power + with_width.num_bursts
+    @test calculate_fitness(meg, model; scale = :none, weights = (1.0, 2.0, 1.0), width_weight = 0.5) ≈ 3.0
+    set_width_terms_count!(true)
+    @test fitness_total(with_width) ≈ sum(with_width)
     writedlm(joinpath(model, "pop_current_num_bursts.txt"), [NaN NaN], ' ')
     @test_throws ArgumentError calculate_fitness(meg, model)
 end
@@ -868,12 +895,14 @@ end
 @testset "fitness options from config" begin
     o = fitness_options_from_config(Dict{String,Any}())
     @test o == (stats = (:duration, :power, :num_bursts), scale = :meg_std, weights = (1.0, 1.0, 1.0),
-                recording = 0, width_weight = 0.0)
+                recording = 0, width_weight = 0.0, width_weights = (1.0, 1.0, 1.0))
     o = fitness_options_from_config(Dict("fitness" => Dict("stats" => ["duration", "interval"],
                                                             "scale" => "none", "weights" => [2, 1],
                                                             "recording" => 2, "width_weight" => 0.5)))
     @test o == (stats = (:duration, :interval), scale = :none, weights = (2.0, 1.0), recording = 2,
-                width_weight = 0.5)
+                width_weight = 0.5, width_weights = (1.0, 1.0))
+    o = fitness_options_from_config(Dict("fitness" => Dict("width_weight" => 1.0, "width_weights" => [1, 0, 1])))
+    @test o.width_weights == (1.0, 0.0, 1.0)
     cfg = load_config(GA_CONFIG_DIR; use_local = false)
     @test fitness_options_from_config(cfg).scale === :meg_std
     @test fitness_options_from_config(cfg).width_weight == 1.0          # on in config/ga/fitness.toml
@@ -890,6 +919,18 @@ end
     cfg["fitness"]["width_weight"] = 2.0
     keep_width_weight_of_run!(cfg, run_dir; args = ["--fitness.width_weight=2"])   # command line wins
     @test cfg["fitness"]["width_weight"] == 2.0
+    # width_weights and width_from_generation are kept too
+    write(joinpath(run_dir, "config_latest.toml"),
+          "[fitness]\nwidth_weight = 1.0\nwidth_weights = [1.0, 0.0, 1.0]\nwidth_from_generation = 30\n")
+    cfg["fitness"]["width_from_generation"] = 40          # as the command-line override below set it
+    keep_width_weight_of_run!(cfg, run_dir; args = ["--fitness.width_from_generation=40"])
+    @test cfg["fitness"]["width_weights"] == [1.0, 0.0, 1.0]
+    @test cfg["fitness"]["width_from_generation"] == 40
+    c = load_config(GA_CONFIG_DIR; use_local = false, args = ["--fitness.width_weights=[1.0, 0.0, 1.0]",
+                                                              "--fitness.width_from_generation=30"])
+    @test fitness_options_from_config(c).width_weights == (1.0, 0.0, 1.0)
+    @test ga_settings_from_config(c; project_root = "/x").width_from_generation == 30
+    @test_throws ConfigError load_config(GA_CONFIG_DIR; use_local = false, args = ["--fitness.width_weights=[1.0]"])
     @test load_config(GA_CONFIG_DIR; use_local = false,
                       args = ["--fitness.width_weight=1"])["fitness"]["width_weight"] == 1.0
     @test_throws ConfigError load_config(GA_CONFIG_DIR; use_local = false,
