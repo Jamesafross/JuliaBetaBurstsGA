@@ -7,12 +7,16 @@
 #   each other (zero-lag correlations that are not real connectivity), so MEG
 #   AEC is computed after orthogonalising the signals; the same is done to
 #   the model so the two are compared like for like.
+# - BOLD-like FC, to compare with resting-state fMRI FC: the beta envelope
+#   (no orthogonalisation: the model has no source leakage), averaged per
+#   fMRI volume (TR), convolved with the canonical haemodynamic response,
+#   then correlated between regions, as fMRI timeseries are.
 # - Burst coincidence: how often two regions are in a beta burst (the HMM
 #   burst state) at the same time, compared with chance.
 # - Comparisons between two connectivity matrices (model vs MEG, or
 #   structure vs function).
 
-using DSP: digitalfilter, Bandpass, Butterworth, filtfilt, hilbert
+using DSP: digitalfilter, Bandpass, Butterworth, filtfilt, hilbert, conv
 
 """
     bandpass(data, fs; band = (13, 30), order = 4) -> Matrix
@@ -42,6 +46,41 @@ function window_average(envelope::AbstractVector, samples_per_window::Integer)
     samples_per_window <= 1 && return collect(envelope)
     n_windows = length(envelope) ÷ samples_per_window
     return [mean(view(envelope, (w - 1) * samples_per_window + 1:w * samples_per_window)) for w in 1:n_windows]
+end
+
+"""
+    canonical_hrf(dt; length_s = 32) -> Vector
+
+The canonical (SPM) haemodynamic response sampled every `dt` seconds: a
+gamma peaking at ~5 s minus a 1/6 undershoot gamma peaking at ~15 s,
+scaled to sum to 1.
+"""
+function canonical_hrf(dt::Real; length_s::Real = 32.0)
+    t = 0:dt:length_s
+    response = @. t^5 * exp(-t) / 120 - t^15 * exp(-t) / (6 * 1.307674368e12)   # Γ(6) = 120, Γ(16) = 15!
+    return response ./ sum(response)
+end
+
+"""
+    bold_correlation(data, fs; band = (13, 30), tr_s = 0.6) -> Matrix
+
+BOLD-like FC of a simulation (regions × time, sampled at `fs`): each region's
+beta amplitude envelope averaged per volume of `tr_s` seconds, convolved
+with `canonical_hrf`, the first 32 s (the response's length) dropped, and
+the resulting timeseries correlated between regions (diagonal 0).
+"""
+function bold_correlation(data::AbstractMatrix, fs::Real; band = (13, 30), tr_s::Real = 0.6)
+    beta = bandpass(data, fs; band)
+    samples_per_volume = round(Int, tr_s * fs)
+    hrf = canonical_hrf(samples_per_volume / fs)
+    bold = map(axes(beta, 1)) do region
+        envelope = window_average(amplitude_envelope(beta[region, :]), samples_per_volume)
+        length(envelope) > length(hrf) || throw(ArgumentError("simulation too short for the haemodynamic response"))
+        conv(envelope, hrf)[length(hrf):length(envelope)]
+    end
+    correlations = cor(reduce(hcat, bold))
+    correlations[diagind(correlations)] .= 0
+    return correlations
 end
 
 """

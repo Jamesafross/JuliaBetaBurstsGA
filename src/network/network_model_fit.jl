@@ -273,14 +273,17 @@ candidate's network output, as stacked by `simulate_candidate`
 ((regions × trials) × samples). Each trial is resampled to the HMM rate and
 goes through `envelope_correlation`, exactly as each MEG recording does in
 scripts/meg_functional_connectivity.jl; the trials' matrices are averaged
-(as the MEG recordings' are).
+(as the MEG recordings' are). With `bold_tr_s > 0` it is the BOLD-like FC
+(`bold_correlation`) instead, for comparing with fMRI.
 """
-function candidate_beta_aec(output::AbstractMatrix, n_regions::Integer, sampling_rate::Real, fc_settings)
+function candidate_beta_aec(output::AbstractMatrix, n_regions::Integer, sampling_rate::Real, fc_settings;
+                            bold_tr_s::Real = 0)
     analysis_fs = Float64(get(hmm_options, :new_fs, 100.0))
     n_trials = size(output, 1) ÷ n_regions
     trial_aecs = map(1:n_trials) do trial
         regions = (trial - 1) * n_regions + 1:trial * n_regions
         resampled = resample_rows(output[regions, :], sampling_rate, analysis_fs)
+        bold_tr_s > 0 && return bold_correlation(resampled, analysis_fs; band = fc_settings.band, tr_s = bold_tr_s)
         envelope_correlation(resampled, analysis_fs; band = fc_settings.band,
                              orthogonalisation = fc_settings.orthogonalisation,
                              window_s = fc_settings.window_s)

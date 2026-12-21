@@ -64,8 +64,6 @@ const OSF_API = "https://api.osf.io/v2"
 const PROJECT_ROOT = normpath(joinpath(@__DIR__, ".."))
 const DOWNLOAD_DIR = joinpath(PROJECT_ROOT, "data", "mica_mics")
 
-# micapipe folders that never hold the matrices: not listed, to save requests
-const FOLDERS_TO_SKIP = Set(["anat", "xfm", "QC", "logs", "parc", "maps", "surfaces", "volumetric", "fmap", "perf"])
 
 # Schaefer region names (network and hemisphere), from the atlas authors, at
 # the release with the corrected label names (the one nilearn uses)
@@ -133,54 +131,22 @@ function osf_list(url::AbstractString)
     return items
 end
 
-"""The OSF project and its components (derivatives first, raw data last)."""
-function osf_nodes()
-    children = osf_list("$OSF_API/nodes/$OSF_PROJECT/children/")
-    nodes = [(String(c.id), String(c.attributes.title)) for c in children]
-    derivative_first(node) = occursin(r"deriv"i, node[2]) ? 0 : occursin(r"raw"i, node[2]) ? 2 : 1
-    return [sort(nodes; by = derivative_first); (OSF_PROJECT, "main project")]
-end
-
 """
     find_micapipe_zips() -> Vector{(name, download_url, size_bytes)}
 
 The micapipe zips of the project (MICs/derivatives/micapipe/micapipe_MICs_v*.zip),
-oldest version first. Looks along that path first, then walks the whole
-project storage if the folders have moved.
+oldest version first.
 """
 function find_micapipe_zips()
-    zips = Tuple{String,String,Int}[]
-    is_micapipe_zip(item) = item.attributes.kind == "file" && occursin(r"^micapipe.*\.zip$"i, String(item.attributes.name))
-    record(item) = push!(zips, (String(item.attributes.name), String(item.links.download),
-                                something(item.attributes.size, 0)))
-
-    # the usual place: MICs/derivatives/micapipe in the main project
     url = "$OSF_API/nodes/$OSF_PROJECT/files/osfstorage/"
     for folder in ("MICs", "derivatives", "micapipe")
         items = osf_list(url)
-        next_folder = findfirst(i -> i.attributes.kind == "folder" && i.attributes.name == folder, items)
-        next_folder === nothing && (url = nothing; break)
-        url = String(items[next_folder].relationships.files.links.related.href)
+        k = findfirst(i -> i.attributes.kind == "folder" && i.attributes.name == folder, items)
+        k === nothing && error("no folder $folder on OSF (MICs/derivatives/micapipe has moved?)")
+        url = String(items[k].relationships.files.links.related.href)
     end
-    url === nothing || foreach(record, filter(is_micapipe_zip, osf_list(url)))
-
-    if isempty(zips)       # moved: look everywhere
-        for (node, title) in osf_nodes()
-            println("Looking in OSF component \"$title\" ($node) ...")
-            walk(url) = for item in osf_list(url)
-                if item.attributes.kind == "folder"
-                    String(item.attributes.name) in FOLDERS_TO_SKIP || walk(String(item.relationships.files.links.related.href))
-                elseif is_micapipe_zip(item)
-                    record(item)
-                end
-            end
-            try
-                walk("$OSF_API/nodes/$node/files/osfstorage/")
-            catch e
-                println("  could not list it: $(first(sprint(showerror, e), 120))")
-            end
-        end
-    end
+    zips = [(String(i.attributes.name), String(i.links.download), something(i.attributes.size, 0))
+            for i in osf_list(url) if occursin(r"^micapipe.*\.zip$"i, String(i.attributes.name))]
     return sort(zips; by = first)
 end
 
@@ -287,11 +253,14 @@ function build_group_connectome(options)
     if n_skip === nothing && expected !== nothing
         # try each way the cortex can sit in the matrices; keep the one where
         # the group SC and FC agree best (a shift of one region ruins it)
-        sc_rows, fc_rows, table = choose_cortical_rows(sc_full, fc_full, expected)
-        println("  cortex rows: SC-FC agreement for each layout (SC layout | FC layout), best first:")
-        for t in first(table, 6)
-            println("    r = $(rpad(round(t.score; digits = 3), 6))  SC: $(t.sc.first) | FC: $(t.fc.first)")
-        end
+        # FC medial walls are empty, so start from the FC's non-empty rows;
+        # then search every way of leaving out up to 2 rows (medial walls,
+        # which in the SC carry streamlines) for the rows where SC and FC agree
+        sc_mean, fc_mean = mean(sc_full), mean(fc_full)
+        fc_rows = try cortical_rows(fc_full; n_cortical = expected) catch; collect((size(fc_mean, 1) - expected + 1):size(fc_mean, 1)) end
+        sc_rows, _ = refine_rows(sc_mean, fc_mean, fc_rows, expected; moving_is_sc = true)
+        fc_rows, score = refine_rows(fc_mean, sc_mean, sc_rows, expected; moving_is_sc = false)
+        println("  cortex rows chosen where the group SC and FC agree best: r = $(round(score; digits = 3))")
     else
         sc_rows = cortical_rows(sc_full; n_non_cortical = n_skip, n_cortical = expected)
         fc_rows = cortical_rows(fc_full; n_non_cortical = n_skip, n_cortical = expected)
@@ -306,6 +275,11 @@ function build_group_connectome(options)
               "Try another --non-cortical-rows (now $n_skip).")
     end
     n_regions = length(sc_rows)
+    check = hemisphere_check(mean(sc_full)[sc_rows, sc_rows], mean(fc_full)[fc_rows, fc_rows])
+    println("  SC-FC agreement within the left hemisphere $(round(check.left; digits = 3)), " *
+            "within the right $(round(check.right; digits = 3)), between them $(round(check.between; digits = 3))")
+    abs(check.left - check.right) > 0.15 &&
+        println("  WARNING: the hemispheres agree very differently: one may still be misaligned")
 
     labels = region_labels(parcellation, n_regions)
     sc_cortex = [m[sc_rows, sc_rows] for m in sc_full]

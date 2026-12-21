@@ -89,15 +89,14 @@ python scripts/plot_connectome.py data/connectome_mica_mics_schaefer100
 # fit coupling and velocity so the beta AEC matches the fMRI FC
 julia -t auto programs/fc_fit.jl --model.phenotype=GA_data/generations/Gen70 \
     --connectome.dir=data/connectome_mica_mics_schaefer100 --connectome.region_order=as_saved \
-    --fc_fit.target=fmri --fc_fit.out_dir=FC_fit_mica_mics
-python scripts/plot_connectome.py --fit FC_fit_mica_mics        # latest generation
-python scripts/plot_connectome.py --fit FC_fit_mica_mics --top 4   # the 4 best of the whole fit vs the fMRI FC
-# (the fit also saves FC_fit_mica_mics/generations/Gen<g>/fc_fit.png every generation)
+    --fc_fit.target=fmri --fc_fit.duration_ms=420000 --fc_fit.out_dir=FC_fit_mica_mics_bold
+python scripts/plot_connectome.py --fit FC_fit_mica_mics_bold --top 4   # the 4 best of the whole fit vs the fMRI FC
+# (the fit also saves FC_fit_mica_mics_bold/generations/Gen<g>/fc_fit.png every generation)
 
 # on the cloud VM, next to the GA runs (low priority, 8 threads)
 cloud/gcp.sh fc-fit            # MICA-MICs Schaefer 100 vs fMRI FC, from the pooled GA's best phenotype
 cloud/gcp.sh fc-log
-cloud/gcp.sh pull              # brings FC_fit_mica_mics/ back with the GA runs
+cloud/gcp.sh pull              # brings FC_fit_mica_mics_bold/ back with the GA runs
 
 # the burst fit on the same connectome (MEG burst stats, regions pooled)
 julia -t auto programs/network_fit.jl --connectome.dir=data/connectome_mica_mics_schaefer100 \

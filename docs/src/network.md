@@ -225,8 +225,8 @@ connectome with a measured FC to fit, without running tractography.
     python scripts/plot_connectome.py data/connectome_mica_mics_schaefer100
     julia -t auto programs/fc_fit.jl --model.phenotype=GA_data/generations/Gen70 \
         --connectome.dir=data/connectome_mica_mics_schaefer100 --connectome.region_order=as_saved \
-        --fc_fit.target=fmri --fc_fit.out_dir=FC_fit_mica_mics
-    python scripts/plot_connectome.py --fit FC_fit_mica_mics
+        --fc_fit.target=fmri --fc_fit.duration_ms=420000 --fc_fit.out_dir=FC_fit_mica_mics_bold
+    python scripts/plot_connectome.py --fit FC_fit_mica_mics_bold --top 4
 
 `download_mica_mics.jl [PARCELLATION]` finds the micapipe zips on OSF
 (`MICs/derivatives/micapipe/micapipe_MICs_v1.*.zip`) through the OSF API (no
@@ -240,11 +240,11 @@ fetches what is missing), then one group connectome is written:
 - cortex only: micapipe puts subcortex, hippocampus (and, in 0.2,
   cerebellum) first, then the cortex with a medial-wall row per hemisphere.
   In MICA-MICs the SC medial-wall rows carry streamlines, so they can't be
-  spotted as empty; the script tries every way the cortex can sit at the end
-  of the matrices (no / one / two medial-wall rows, before or after each
-  hemisphere) and keeps the one where the group SC and FC agree best, since
-  a shift of even one region breaks that agreement. The scores are printed
-  (`r = … SC: … | FC: …`, best first) so the choice can be checked;
+  spotted as empty; starting from the FC's non-empty rows, the script tries
+  leaving out every one or two rows near the end of each matrix and keeps
+  the rows where the group SC and FC agree best, since a shift of even one
+  region breaks that agreement (the r is printed). It then prints the SC-FC
+  r within each hemisphere and warns if they differ a lot.
   `--non-cortical-rows N` sets the rows by hand;
 - `weights.csv`: mean SIFT2-weighted streamline count over all
   participants. Which connections are kept (`--sc-group`):
@@ -283,13 +283,24 @@ it is not compared (said in the log); the burst statistics are pooled over
 regions and still compared with the MEG as before, so `network_fit.jl`
 also runs on this connectome.
 
-`target = "fmri"` fits the model's beta AEC to `fc.csv` (fitness 1 −
-Pearson r, or `measure = "spearman"`); every candidate is also compared with
-the structure, and `progress.csv` has `best_fmri_pearson`. Envelope (AEC)
-FC of band-limited activity is the usual model counterpart of fMRI FC, which
-reflects slow (< 0.1 Hz) co-fluctuations: the AEC is computed on 1 s
-envelope windows (`[analysis] envelope_window_s`), so it is the slow part
-that is compared.
+`target = "fmri"` fits the model's FC to `fc.csv` (fitness 1 − Pearson r,
+or `measure = "spearman"`); every candidate is also compared with the
+structure, and `progress.csv` has `best_fmri_pearson`.
+
+How MICA-MICs made its FC (Royer et al. 2022, *Scientific Data* 9:569):
+7 min eyes-open resting state, TR 0.6 s; motion and distortion correction,
+ICA-FIX denoising, spike regression; mapped to the surface, smoothed and
+averaged per parcel; FC is the plain Pearson r of those time series. No
+band-pass filter and no global signal regression are described.
+
+So the model side is made BOLD-like (`bold_tr_s = 0.6`, the default): each
+region's beta (13-30 Hz) amplitude envelope is averaged per 0.6 s volume,
+convolved with the canonical (SPM double-gamma) haemodynamic response, the
+first 32 s are dropped, and the Pearson r of these signals is the model FC.
+No orthogonalisation is applied (that corrects MEG source leakage, which
+fMRI doesn't have). `bold_tr_s = 0` compares the beta AEC instead, as for
+the MEG. A run should be several minutes long for a stable correlation of
+slow signals: `--fc_fit.duration_ms=420000` matches the 7 min scan.
 
 `plot_connectome.py FOLDER` draws the connectome (SC, tract lengths, FC by
 hemisphere and network; SC-FC and FC-distance scatters; region strengths).
@@ -302,8 +313,6 @@ plots = true`): the target, the generation's best AEC, the mean AEC of the 5
 best candidates so far (with its r), fit progress, every pair, and region
 means. By hand:
 
-- `plot_connectome.py --fit FIT_DIR [GEN]`: one generation's best, with
-  network-by-network means;
 - `plot_connectome.py --fit FIT_DIR --top 4`: the 4 best candidates of the
   whole fit and their mean, each next to the target with its scatter and r,
   and their coupling and velocity (`FIT_DIR/fc_fit_top4.png`);

@@ -9,8 +9,8 @@
 #
 # Regions are drawn left hemisphere then right and, for Schaefer
 # parcellations (names like "Vis_1_L"), grouped by network, with lines
-# between the groups. scripts/plot_connectome.py --fit draws more (network
-# means, any generation, the best N side by side).
+# between the groups. scripts/plot_connectome.py --fit draws the best N of
+# the whole fit side by side.
 
 using CairoMakie
 
@@ -111,7 +111,7 @@ function plot_fc_fit_generation(path::AbstractString, out_dir::AbstractString, g
     figure = Figure(size = (1500, 950), fontsize = 12)
     draw_fc_matrix!(figure[1, 1], target, order, boundaries, "target: $target_name";
                     colormap = settings.target == "fmri" ? Reverse(:RdBu) : :viridis, symmetric = settings.target == "fmri")
-    draw_fc_matrix!(figure[1, 2], best_aec, order, boundaries, "best of generation $gen: model beta AEC")
+    draw_fc_matrix!(figure[1, 2], best_aec, order, boundaries, "best of generation $gen: model FC")
     if !isempty(top)
         mean_top = sum(c.aec for c in top) ./ length(top)
         r_top = cor(upper_triangle(mean_top), upper_triangle(target))
