@@ -417,7 +417,7 @@ pull_results() {
 # when it ends and the GA runs have ended too.
 FC_FIT_THREADS="${FC_FIT_THREADS:-8}"
 DEFAULT_FC_FIT_ARGS=(--connectome.dir=data/connectome_mica_mics_schaefer100 --connectome.region_order=as_saved
-                     --fc_fit.target=fmri --fc_fit.out_dir=FC_fit_mica_mics)
+                     --fc_fit.target=fmri --fc_fit.duration_ms=420000 --fc_fit.out_dir=FC_fit_mica_mics_bold)
 
 start_fc_fit() {
     require_running_vm
@@ -447,7 +447,7 @@ start_fc_fit() {
                systemctl is-active -q ga-fc-fit.service || break; \
            done; tail -n 12 $VM_REPO/fc_fit_console.txt; \
            systemctl is-active -q ga-fc-fit.service || echo 'The FC fit has STOPPED: see the error above.'"
-    echo "Follow it with: cloud/gcp.sh fc-log    Results: cloud/gcp.sh pull (FC_fit_mica_mics/, a figure per generation)"
+    echo "Follow it with: cloud/gcp.sh fc-log    Results: cloud/gcp.sh pull (FC_fit_mica_mics_bold/, a figure per generation)"
 }
 
 # ---- Budget guard: a budget that stops the VMs, not only emails -------------

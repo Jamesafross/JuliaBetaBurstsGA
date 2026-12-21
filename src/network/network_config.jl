@@ -116,6 +116,7 @@ const NETWORK_CONFIG_SCHEMA = Dict{String,Vector{ConfigKey}}(
         ConfigKey("num_trials", Int, 1; check = >=(1), rule = "≥ 1"),
         ConfigKey("evaluate_mean", Bool, true),
         ConfigKey("plots", Bool, true),
+        ConfigKey("bold_tr_s", Float64, 0.6; check = >=(0), rule = "≥ 0 (0 = beta AEC as for the MEG)"),
         ConfigKey("seed", Int, 1),
     ],
     "sweep" => [

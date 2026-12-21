@@ -93,34 +93,6 @@ function cortical_rows(matrices::AbstractVector{<:AbstractMatrix}; n_non_cortica
 end
 
 """
-    cortical_layouts(n_rows, n_cortical) -> Vector{Pair{String,Vector{Int}}}
-
-The ways the last rows of a micapipe matrix can hold `n_cortical` parcels
-(left hemisphere then right), as `description => rows`. micapipe puts the
-subcortex (and hippocampus, cerebellum) first, then the cortex, with a
-medial-wall parcel per hemisphere that may or may not be there, be empty, or
-be merged into one:
-
-- no medial walls: the last `n_cortical` rows;
-- one medial wall (merged) before the cortex, or between the hemispheres;
-- two medial walls: before each hemisphere, or after each hemisphere.
-
-Used when the medial walls can't simply be spotted as empty rows (in some
-micapipe versions they carry streamlines), to try each layout.
-"""
-function cortical_layouts(n_rows::Integer, n_cortical::Integer)
-    half = n_cortical ÷ 2
-    layouts = Pair{String,Vector{Int}}[]
-    add(name, offsets, block) = n_rows >= block && push!(layouts, name => (n_rows - block) .+ offsets)
-    add("no medial walls", collect(1:n_cortical), n_cortical)
-    add("one medial wall, before the cortex", collect(2:(n_cortical + 1)), n_cortical + 1)
-    add("one medial wall, between the hemispheres", [1:half; (half + 2):(n_cortical + 1)], n_cortical + 1)
-    add("medial wall before each hemisphere", [2:(half + 1); (half + 3):(n_cortical + 2)], n_cortical + 2)
-    add("medial wall after each hemisphere", [1:half; (half + 2):(n_cortical + 1)], n_cortical + 2)
-    return layouts
-end
-
-"""
     structure_function_agreement(sc, fc) -> Float64
 
 Correlation of log(1 + SC) with FC over the pairs of regions (upper
@@ -135,31 +107,56 @@ function structure_function_agreement(sc::AbstractMatrix, fc::AbstractMatrix)
 end
 
 """
-    choose_cortical_rows(sc_matrices, fc_matrices, n_cortical) -> (sc_rows, fc_rows, table)
+    refine_rows(moving, fixed, fixed_rows, n_cortical) -> (rows, score)
 
-Pick the cortex rows of the SC and FC matrices: every layout of
-`cortical_layouts` (and the empty-row rule of `cortical_rows`) for each,
-scored by how well the group SC and FC agree on those rows
-(`structure_function_agreement`); the best pair wins. `table` lists every
-pair tried with its score, best first, so the choice can be checked.
+Search every way of taking `n_cortical` rows out of the last `n_cortical`,
+`n_cortical + 1` or `n_cortical + 2` rows of the group matrix `moving` (all
+ways of leaving out 0, 1 or 2 rows, e.g. a medial wall anywhere in either
+hemisphere), keeping the order, and return the rows whose matrix agrees best
+with `fixed[fixed_rows, fixed_rows]` (`structure_function_agreement`, with
+`moving` as the SC). This finds the medial-wall rows wherever they are
+(before or after each hemisphere, merged, or none), even when they carry
+streamlines and so can't be spotted as empty rows.
 """
-function choose_cortical_rows(sc_matrices::AbstractVector{<:AbstractMatrix},
-                              fc_matrices::AbstractVector{<:AbstractMatrix}, n_cortical::Integer)
-    candidates(matrices) = begin
-        layouts = cortical_layouts(size(first(matrices), 1), n_cortical)
-        empty_rule = try
-            ["empty rows dropped, last $n_cortical" => cortical_rows(matrices; n_cortical)]
-        catch
-            Pair{String,Vector{Int}}[]
+function refine_rows(moving::AbstractMatrix, fixed::AbstractMatrix, fixed_rows::AbstractVector{<:Integer},
+                     n_cortical::Integer; moving_is_sc::Bool = true)
+    target = fixed[fixed_rows, fixed_rows]
+    score(rows) = moving_is_sc ? structure_function_agreement(moving[rows, rows], target) :
+                                 structure_function_agreement(target, moving[rows, rows])
+    n_rows = size(moving, 1)
+    best_rows, best_score = collect((n_rows - n_cortical + 1):n_rows), -Inf
+    for n_left_out in 0:2
+        block = (n_rows - n_cortical - n_left_out + 1):n_rows
+        first(block) >= 1 || continue
+        skips = n_left_out == 0 ? [Int[]] :
+                n_left_out == 1 ? [[k] for k in 1:length(block)] :
+                [[k, l] for k in 1:length(block) for l in (k + 1):length(block)]
+        for skip in skips
+            rows = [r for (k, r) in enumerate(block) if !(k in skip)]
+            value = score(rows)
+            if isfinite(value) && value > best_score + 1e-9
+                best_rows, best_score = rows, value
+            end
         end
-        unique(p -> p.second, [empty_rule; layouts])
     end
-    sc_mean, fc_mean = mean(sc_matrices), mean(fc_matrices)
-    table = [(score = structure_function_agreement(sc_mean[s.second, s.second], fc_mean[f.second, f.second]),
-              sc = s, fc = f) for s in candidates(sc_matrices) for f in candidates(fc_matrices)]
-    sort!(table; by = t -> isfinite(t.score) ? -t.score : Inf)
-    best = first(table)
-    return best.sc.second, best.fc.second, table
+    return best_rows, best_score
+end
+
+"""
+    hemisphere_check(sc, fc) -> NamedTuple
+
+SC-FC agreement within the left hemisphere (first half of the regions),
+within the right, and between them, for group matrices already cut to the
+cortex. A hemisphere whose rows are shifted or mislabelled shows a much
+lower value than the other.
+"""
+function hemisphere_check(sc::AbstractMatrix, fc::AbstractMatrix)
+    half = size(sc, 1) ÷ 2
+    left, right = 1:half, (half + 1):size(sc, 1)
+    between(a, b) = (x = log1p.(max.(vec(sc[a, b]), 0)); y = vec(fc[a, b]); cor(x, y))
+    return (left = structure_function_agreement(sc[left, left], fc[left, left]),
+            right = structure_function_agreement(sc[right, right], fc[right, right]),
+            between = between(left, right))
 end
 
 """
@@ -290,6 +287,3 @@ function schaefer_labels(order_file_lines::AbstractVector{<:AbstractString})
     end
     return labels
 end
-
-"""The network of a Schaefer label (`"SomMot_4_L"` → `"SomMot"`), or `""`."""
-schaefer_network(label::AbstractString) = occursin('_', label) ? String(first(split(label, '_'))) : ""

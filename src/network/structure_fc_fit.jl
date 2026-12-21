@@ -39,7 +39,8 @@ global coupling starts at `[coupling] global_coupling`.
 function fc_fit_settings_from_config(config::AbstractDict; project_root::AbstractString)
     fit = config["fc_fit"]
     objective = (target = fit["target"], measure = fit["measure"], eigenmode_basis = fit["eigenmode_basis"],
-                 n_eigenmodes = fit["n_eigenmodes"], duration_ms = fit["duration_ms"], plots = fit["plots"])
+                 n_eigenmodes = fit["n_eigenmodes"], duration_ms = fit["duration_ms"], plots = fit["plots"],
+                 bold_tr_s = fit["bold_tr_s"])
     return merge(objective, shared_fit_settings(fit, config; project_root),
                  (start_global_coupling = config["coupling"]["global_coupling"],))
 end
@@ -116,7 +117,8 @@ function score_fc_candidate(candidate::NetworkCandidate, setup; seed)
                                 setup.settings; seed)
     output === nothing && return failed("simulation blew up")
     aec = candidate_beta_aec(output, number_of_regions(setup.connectome),
-                             setup.network_settings.sampling_rate, setup.fc)
+                             setup.network_settings.sampling_rate, setup.fc;
+                             bold_tr_s = setup.settings.target == "fmri" ? get(setup.settings, :bold_tr_s, 0) : 0)
     comparisons = compare_fc(aec, setup.targets, setup.settings)
     fitness = fc_fitness(comparisons, setup.settings)
     return (; aec, comparisons, fitness, err = fitness < PENALTY_FITNESS ? nothing : "FC similarity not finite")
