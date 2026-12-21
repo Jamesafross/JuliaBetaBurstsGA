@@ -12,6 +12,7 @@ the same `--section.key=value` overrides. Examples you can copy are in
 | `julia -t auto programs/main.jl` | run the GA from a random population |
 | `julia -t auto programs/restart.jl GEN` | restart from `GA_data/generations/Gen<GEN-1>` |
 | `julia -t auto programs/cmaes.jl [GEN]` | fit with CMA-ES instead of the GA (resumable); see [CMA-ES: a second optimiser](@ref) |
+| `julia -t auto programs/abc.jl [GEN]` | ABC-SMC: a weighted cloud of parameter sets that all fit acceptably (resumable); see [ABC-SMC: a cloud of parameter sets that fit](@ref) |
 | `julia -t auto programs/sweep.jl` | parameter sweep with no selection (resumable) |
 | `julia -t auto programs/network.jl` | one run of the 78-region network |
 
@@ -35,6 +36,7 @@ the same `--section.key=value` overrides. Examples you can copy are in
 | `scripts/rescore_phenotypes.jl FILE.json ...` | score saved phenotypes again on the same fresh trials, to compare runs fairly |
 | `python scripts/compare_optimisers.py` | GA vs CMA-ES progress against computing time (numpy, matplotlib) |
 | `python scripts/plot_violins.py GEN` | violin plots by hand (numpy, matplotlib); see `--help` |
+| `python scripts/plot_abc.py [RUN] [GEN]` | ABC-SMC plots: posterior per parameter, one fitness term against another, epsilon and acceptance (numpy, matplotlib); see `--help` |
 | `python scripts/plot_fitness.py [RUN ...] [UP_TO_GEN]` | fitness by generation: best, ranks 2-5, best so far, population band, per-term panels (numpy, matplotlib); see `--help` |
 | `python scripts/plot_pareto_front.py [RUN] [GEN]` | Pareto front of an `[ga] mode = "nsga2"` run, one panel per pair of fitness terms; `--gens 5,20,40` overlays generations (numpy, matplotlib) |
 | `python scripts/param_associations.py Sweep_data` | how each parameter affects the burst statistics (numpy, pandas, scipy, matplotlib, scikit-learn) |

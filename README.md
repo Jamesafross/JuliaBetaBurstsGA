@@ -46,6 +46,7 @@ Then, from anywhere:
     ga run fc_fit [GEN]                # fc_fit.jl: fit the network's beta FC to the structural connectome
     ga run network_single [GEN]        # network.jl: one network run of that phenotype
     ga run cmaes [GEN]                 # CMA-ES started at the best phenotype of Gen<GEN>
+    ga run abc                         # ABC-SMC: a cloud of parameter sets that all fit (ABC_data/)
     ga run plot_violins 40             # scripts/plot_violins.py 40 (python3)
     ga test                            # test/runtests.jl
     ga test email                      # scripts/send_test_email.jl

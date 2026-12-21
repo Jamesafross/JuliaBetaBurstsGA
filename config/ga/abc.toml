@@ -1,0 +1,25 @@
+# abc.jl: ABC-SMC, a cloud of parameter sets that all fit acceptably.
+
+[abc]
+# ABC-SMC (approximate Bayesian computation with sequential Monte Carlo,
+# programs/abc.jl). Instead of one best phenotype it keeps n_particles
+# parameter sets whose distance (the GA fitness, with the [fitness] settings)
+# is at most a tolerance epsilon. Generation 1 draws from the prior; each
+# later generation sets epsilon to the epsilon_quantile quantile of the last
+# generation's distances and refills the population by perturbing its
+# particles, keeping only proposals within epsilon. The result is an
+# approximate posterior: which parameter sets the burst statistics allow, and
+# which statistics can be fitted together. See docs/src/abc.md.
+n_particles = 100            # parameter sets kept each generation (more than the 25 genes, so the spread can be learnt)
+batch_size = 20              # proposals scored at a time; a stopped run reuses finished batches
+num_generations = 15
+epsilon_quantile = 0.5       # next epsilon = this quantile of the distances (0.5: beat the median particle)
+min_epsilon = 0.0            # stop once epsilon gets here; set it near the fitness noise floor (0: never)
+min_acceptance_rate = 0.05   # give up a generation that needs more than n_particles / this proposals
+prior = "parameters"         # "parameters": uniform between the bounds (as the GA's random phenotypes);
+                             # "genes": uniform genes, so the log10-coded parameters are log-uniform
+early_reject = true          # reject a proposal after [early_stop] first_trials trials if its partial
+                             # fitness is above [early_stop]'s margin × epsilon
+num_trials = 0               # trials per proposal (0: same as ga.num_trials)
+seed = 1
+out_dir = "ABC_data"

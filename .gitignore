@@ -35,6 +35,12 @@ data/connectome/*.csv
 data/connectome/labels.txt
 docs/build/
 
+# ABC-SMC runs (abc.jl)
+ABC_data/
+ABC_*/
+abc_log.txt
+abc_log.txt.old
+
 # CMA-ES runs (cmaes.jl)
 CMAES_data/
 cmaes_log.txt

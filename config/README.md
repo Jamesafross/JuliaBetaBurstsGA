@@ -7,7 +7,7 @@ may appear in only one file.
 ## GA settings: `config/ga/`
 
 Used by the GA and everything built on it (main, restart, per_recording,
-pipeline, cmaes, sweep and the scripts).
+pipeline, cmaes, abc, sweep and the scripts).
 
 | File              | Sections                                          | What it controls |
 |-------------------|---------------------------------------------------|------------------|
@@ -19,6 +19,7 @@ pipeline, cmaes, sweep and the scripts).
 | `output.toml`     | `[output]` `[email]`                              | what each run saves, summary emails |
 | `pipeline.toml`   | `[pipeline]`                                      | GA then network fit (pipeline.jl) |
 | `cmaes.toml`      | `[cmaes]`                                         | CMA-ES (cmaes.jl) |
+| `abc.toml`        | `[abc]`                                           | ABC-SMC, a cloud of acceptable parameter sets (abc.jl) |
 | `sweep.toml`      | `[sweep]`                                         | parameter sweep (sweep.jl) |
 
 ## Network settings: `config/network/`

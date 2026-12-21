@@ -1097,6 +1097,152 @@ end
 end
 
 if get(ENV, "GA_TEST_FAST", "0") != "1"
+@testset "ABC-SMC" begin
+    rng = Xoshiro(3)
+    n_genes = length(GA_PARAM_ORDER)
+
+    # weighted covariance: equal weights give the (uncorrected) sample covariance
+    X = rand(rng, 3, 50)
+    @test weighted_covariance(X, fill(1 / 50, 50)) ≈ cov(X; dims = 2, corrected = false)
+    # a particle with weight 1 alone has no spread
+    @test all(iszero, weighted_covariance(X, [1.0; zeros(49)]))
+
+    @test effective_sample_size(fill(0.25, 4)) ≈ 4
+    @test effective_sample_size([1.0, 0, 0, 0]) ≈ 1
+    @test log_sum_exp([-1000.0, -1000.0]) ≈ -1000 + log(2)
+    @test log_sum_exp([1.0, 2.0, 3.0]) ≈ log(sum(exp, [1.0, 2.0, 3.0]))
+    @test is_accepted(0.5, 1.0) && !is_accepted(1.5, 1.0) && is_accepted(3.0, Inf) && !is_accepted(PENALTY_FITNESS, Inf)
+
+    # prior coordinates: with "parameters" u is the linear position between the bounds,
+    # so a log-coded parameter's gene sits high (u = 0.5 is the middle value, near the top decade)
+    log_gene = findlast(is_log_scaled, collect(GA_PARAM_ORDER))     # ΔI (not gene 1 or 2, which the toy problem fits)
+    linear_gene = findfirst(!is_log_scaled, collect(GA_PARAM_ORDER))
+    low, high = PARAM_BOUNDS[GA_PARAM_ORDER[log_gene]]
+    middle = prior_to_chromosome(fill(0.5, n_genes), "parameters")
+    @test decode_param(GA_PARAM_ORDER[log_gene], middle[log_gene]) ≈ (low + high) / 2
+    @test middle[log_gene] > 0.7 && middle[linear_gene] ≈ 0.5
+    @test prior_to_chromosome(fill(0.3, n_genes), "genes") == fill(0.3, n_genes)
+    point = rand(rng, n_genes)
+    for prior in ("parameters", "genes")
+        @test chromosome_to_prior(prior_to_chromosome(point, prior), prior) ≈ point
+    end
+    @test_throws ArgumentError prior_to_chromosome(point, "flat")
+
+    # the kernel: twice each gene's weighted variance; proposals stay inside the box
+    population = ABCPopulation(rand(rng, n_genes, 40), fill(1 / 40, 40), rand(rng, 40),
+                               [rand(rng, 3) for _ in 1:40], 1.0)
+    kernel = perturbation_kernel(population)
+    @test kernel.scales .^ 2 ≈ 2 .* diag(weighted_covariance(population.particles, population.weights))
+    @test all(inside_unit_box(propose(rng, population, kernel)) for _ in 1:200)
+    # normal CDF against known values
+    @test normal_cdf(0) ≈ 0.5 atol = 1e-6
+    @test normal_cdf(1.96) ≈ 0.9750021 atol = 1e-6
+    @test normal_cdf(-1) ≈ 0.1586553 atol = 1e-6
+    # the truncated kernel is a density on the box: it integrates to 1 per gene, also at the edge
+    one_gene = PerturbationKernel([0.3])
+    grid = range(0, 1; length = 20_001)
+    for centre in (0.5, 0.0, 0.9)
+        @test sum(exp(log_kernel_density([x], [centre], one_gene)) for x in grid) * step(grid) / sqrt(2π) ≈ 1 atol = 1e-3
+    end
+    # and perturb draws from it: at the edge the steps all point inwards
+    draws = [only(perturb(rng, [0.0], one_gene)) for _ in 1:20_000]
+    @test all(>=(0), draws) && abs(mean(draws) - 0.3 * sqrt(2 / π)) < 0.01      # half-normal mean
+    @test next_epsilon(population, 0.5) ≈ median(population.distances)
+    @test next_epsilon(population, 0.5; min_epsilon = 2.0) == 2.0
+
+    # A toy problem with a known answer. Distance = |gene1 - 0.3| + |gene2 - 0.7|, no noise:
+    # at tolerance epsilon the posterior is uniform on that diamond around (0.3, 0.7), and every
+    # other gene keeps its prior (uniform in the genes). The weights must keep those genes
+    # uniform (mean 0.5, std 1/√12 ≈ 0.29) although the proposals come from perturbed particles.
+    toy_distance(genes) = abs(genes[1] - 0.3) + abs(genes[2] - 0.7)
+    scored_batches = Int[]
+    function toy_scores(chromosomes, batch, epsilon)
+        push!(scored_batches, batch)
+        return [(toy_distance(c), [abs(c[1] - 0.3), abs(c[2] - 0.7)]) for c in chromosomes]
+    end
+    population = nothing
+    epsilons = Float64[]
+    for gen in 1:6
+        epsilon = population === nothing ? Inf : next_epsilon(population, 0.5)
+        population, n_proposed = abc_generation(toy_scores, population, epsilon; n_particles = 300,
+                                                batch_size = 100, seed = 1, gen, prior = "genes")
+        push!(epsilons, epsilon)
+        @test length(population) == 300 && n_proposed % 100 == 0
+        @test sum(population.weights) ≈ 1 && all(>(0), population.weights)
+        @test all(population.distances .<= epsilon)
+        @test population.terms[1] ≈ [abs(population.particles[1, 1] - 0.3), abs(population.particles[2, 1] - 0.7)]
+    end
+    @test issorted(epsilons; rev = true) && epsilons[end] < 0.15
+    w = Weights(population.weights)
+    @test abs(mean(population.particles[1, :], w) - 0.3) < 0.02
+    @test abs(mean(population.particles[2, :], w) - 0.7) < 0.02
+    @test maximum(abs.(population.particles[1:2, :] .- [0.3, 0.7])) <= epsilons[end]
+    other_genes = vec(population.particles[3:end, :])
+    other_weights = Weights(repeat(population.weights', n_genes - 2)[:])
+    @test abs(mean(other_genes, other_weights) - 0.5) < 0.05
+    @test abs(std(other_genes, other_weights; corrected = false) - 1 / sqrt(12)) < 0.04
+    @test effective_sample_size(population.weights) > 50
+    # with the "parameters" prior every parameter the toy ignores keeps that prior: uniform in
+    # prior coordinates, whatever its gene coding, and the weights stay healthy
+    parameters_population = nothing
+    for gen in 1:4
+        epsilon = parameters_population === nothing ? Inf : next_epsilon(parameters_population, 0.5)
+        parameters_population, _ = abc_generation(toy_scores, parameters_population, epsilon; n_particles = 300,
+                                                  batch_size = 100, seed = 2, gen, prior = "parameters")
+    end
+    parameters_weights = Weights(parameters_population.weights)
+    @test abs(mean(parameters_population.particles[log_gene, :], parameters_weights) - 0.5) < 0.06
+    κSEE = findfirst(==(:κSEE), GA_PARAM_ORDER)     # linearly coded
+    @test abs(mean(parameters_population.particles[κSEE, :], parameters_weights) - 0.5) < 0.06
+    @test effective_sample_size(parameters_population.weights) > 50
+
+    # the same seed proposes the same chromosomes (what lets a stopped run reuse its batches)
+    again, _ = abc_generation(toy_scores, nothing, Inf; n_particles = 5, batch_size = 5, seed = 7, gen = 1, prior = "genes")
+    once_more, _ = abc_generation(toy_scores, nothing, Inf; n_particles = 5, batch_size = 5, seed = 7, gen = 1, prior = "genes")
+    @test again.particles == once_more.particles
+    # a tolerance nothing can reach gives up after max_proposals
+    impossible, n_proposed = abc_generation(toy_scores, population, -1.0; n_particles = 10, batch_size = 10,
+                                            seed = 1, gen = 7, prior = "genes", max_proposals = 30)
+    @test impossible === nothing && n_proposed == 30
+
+    # settings, batch scores and populations on disk
+    cfg = load_config(GA_CONFIG_DIR; use_local = false, args = ["--abc.n_particles=50", "--abc.min_acceptance_rate=0.07"])
+    settings = abc_settings_from_config(cfg; project_root = "/x")
+    @test settings.out_dir == "/x/ABC_data" && settings.n_particles == 50
+    @test settings.solver_parameters.num_trials == cfg["ga"]["num_trials"]
+    @test max_proposals_per_generation(settings) == 720       # 50 / 0.07 = 715 → whole batches of 20
+    first_trials, cutoff = early_reject_cutoff(settings, 2.0)
+    @test first_trials == cfg["early_stop"]["first_trials"] && cutoff > 2.0
+    @test early_reject_cutoff(settings, Inf) == (0, Inf)
+    @test early_reject_cutoff(merge(settings, (early_reject = false,)), 2.0) == (0, Inf)
+
+    dir = mktempdir()
+    chromosomes = [rand(rng, n_genes) for _ in 1:3]
+    proposals = [ABCProposal(4, i, chromosomes[i], i == 2 ? PENALTY_FITNESS : 0.5i, i == 2 ? Float64[] : [0.1, 0.2],
+                             i == 2 ? "simulation blew up" : "") for i in 1:3]
+    path = save_batch_scores(joinpath(dir, "batch_scores.json"), proposals)
+    loaded = load_batch_scores(path, 4, chromosomes)
+    @test [p.distance for p in loaded] == [p.distance for p in proposals] && loaded[2].error == "simulation blew up"
+    @test loaded[3].terms == [0.1, 0.2] && loaded[1].chromosome == chromosomes[1]
+    @test load_batch_scores(path, 4, reverse(chromosomes)) === nothing      # other proposals: score again
+    @test load_batch_scores(joinpath(dir, "none.json"), 4, chromosomes) === nothing
+
+    path = save_abc_population(joinpath(dir, "population.json"), population; generation = 6, n_proposed = 900,
+                               term_names = (:duration, :power), prior = "genes")
+    reloaded, generation = load_abc_population(path, "genes")
+    @test_throws ArgumentError load_abc_population(path, "parameters")
+    @test generation == 6 && reloaded.particles == population.particles && reloaded.weights == population.weights
+    @test reloaded.terms == population.terms && reloaded.epsilon == population.epsilon
+    summary = abc_summary(population, 6, 900, (:duration, :power), "genes"; elapsed = 60)
+    @test occursin("300 particles accepted from 900 proposals", summary) && occursin("κSEE", summary)
+    write_particles_csv(joinpath(dir, "particles.csv"), population, (:duration, :power), "genes")
+    lines = readlines(joinpath(dir, "particles.csv"))
+    @test length(lines) == 301 && startswith(lines[1], "particle,weight,distance,duration,power,σE")
+    write_proposals_csv(joinpath(dir, "proposals.csv"), proposals, 1.2, (:duration, :power))
+    lines = readlines(joinpath(dir, "proposals.csv"))
+    @test length(lines) == 4 && occursin(",true,", lines[2]) && occursin(",false,", lines[3]) && occursin(",false,", lines[4])
+end
+
 @testset "staged evaluation and early stopping" begin
     tmax = 500.0 + 20_000.0             # 20 s per trial at 100 Hz
     sp = SolverParameters(0.01, (0.0, tmax), collect(510.0:10.0:tmax), 4)
@@ -1329,6 +1475,29 @@ end
                         stop_after = (gen, population) -> (push!(stopped_at, gen); true))
     @test stopped_at == [1] && all(ph -> length(ph.fitness_history) == 1, evaluated)
     @test isdir(joinpath(root, "GA_stop", "generations", "Gen1")) && !isdir(joinpath(root, "GA_stop", "generations", "Gen2"))
+
+    # ABC-SMC: same pipeline, two tiny generations, and a rerun that carries on
+    abc = (n_particles = 3, batch_size = 3, num_generations = 2, epsilon_quantile = 0.9, min_epsilon = 0.0,
+           min_acceptance_rate = 0.34, prior = "parameters", early_reject = true, seed = 1,
+           out_dir = joinpath(root, "ABC"), solver_parameters = sp, sampling_rate = 100, meg_data_dir = meg,
+           early_stop = (enabled = true, first_trials = 1, rule = :margin, margin = 1.5, noise_cv = 0.03,
+                         measure_noise = false, n_sigmas = 3.0, quantile = 0.75, min_reference = 1))
+    out = IOBuffer()
+    result = run_abc!(abc; io = out)
+    printed = String(take!(out)); print(printed)
+    gen1 = joinpath(root, "ABC", "generations", "Gen1")
+    @test occursin("ABC-SMC generation 1: epsilon none (prior)", printed)
+    @test isfile(joinpath(gen1, "population.json")) && isfile(joinpath(gen1, "batch1", "batch_scores.json"))
+    @test length(readlines(joinpath(gen1, "particles.csv"))) == 4
+    @test isfile(joinpath(gen1, "batch1", "Phenotype1", "phenotype1.json"))
+    # generation 2 either fills its population or gives up within 9 proposals
+    gen2_done = isfile(joinpath(root, "ABC", "generations", "Gen2", "population.json"))
+    @test gen2_done ? length(result) == 3 : occursin("ABC-SMC stopped in generation 2", printed)
+    @test length(readlines(joinpath(root, "ABC", "progress.csv"))) == (gen2_done ? 3 : 2)
+    # a rerun after generation 1 reuses every batch it scored
+    out = IOBuffer()
+    run_abc!(abc; restart_gen = 2, io = out)
+    @test count(l -> occursin("reusing the scores", l), readlines(LOGFILE[])) >= 1
 
     # parameter sweep: same pipeline, no selection, resumable
     sw = (n_samples = 3, design = "lhs", seed = 1, common_noise = true, concurrent = 2,

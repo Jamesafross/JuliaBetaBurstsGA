@@ -26,6 +26,7 @@ script started on one thread prints a warning.
     julia -t auto programs/main.jl                        # GA from a random population
     julia -t auto programs/restart.jl GEN                 # restart from GA_data/generations/Gen<GEN-1>
     julia -t auto programs/cmaes.jl                       # CMA-ES instead of the GA (resumable)
+    julia -t auto programs/abc.jl                         # ABC-SMC: every parameter set that fits (resumable)
     julia -t auto scripts/make_meg_reference.jl  # recompute meg_data/real_data_*.txt
     julia -t auto test/runtests.jl               # tests
 
@@ -66,6 +67,7 @@ Copyable examples of every command are in [Command examples](@ref); the other to
       per_recording.jl     one GA per MEG recording, side by side
       pipeline.jl          GA, then the network fit
       cmaes.jl             CMA-ES
+      abc.jl               ABC-SMC: a cloud of acceptable parameter sets
       sweep.jl             parameter sweep
       network.jl           one network run
       network_fit.jl       fit the network to the MEG burst statistics
