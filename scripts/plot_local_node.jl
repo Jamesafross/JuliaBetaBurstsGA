@@ -1,8 +1,8 @@
 # Plot what the populations of one local node (a single neural mass) do over
 # time for a fitted phenotype: firing rates, membrane potentials, the four
 # synaptic conductances (gEE, gEI, gIE, gII), the noise inputs, and the output
-# signal the burst statistics are measured on, split into the four synaptic
-# currents it is made of. Rates are shown in Hz (the model's are per ms).
+# signal the burst statistics are measured on ([solver] output_currents: the
+# currents onto E, or onto E and I), next to all four synaptic currents. Rates are shown in Hz (the model's are per ms).
 #
 #   julia scripts/plot_local_node.jl [WHERE] [SECONDS] [SEED]
 #
@@ -62,7 +62,8 @@ function plot_local_node(path, times_s, states, signal, params; title)
     column(name) = states[:, findfirst(==(name), MASS_MODEL_STATE_NAMES)]
     beta, envelope = beta_band(signal, 1000 / SAMPLE_EVERY_MS)
     e_colour, i_colour = Makie.wong_colors()[1], Makie.wong_colors()[2]
-    # The output signal is the sum of these four currents (mass_model_current).
+    # The output signal is the sum of the first two ([solver] output_currents =
+    # "excitatory") or of all four ("all"); see mass_model_current.
     current(g, Vsyn, v) = column(g) .* (getfield(params, Vsyn) .- column(v))
     currents = [(current(:gEE, :VsynEE, :vE), "gEE(VsynEE-vE)", e_colour),
                 (current(:gEI, :VsynEI, :vE), "gEI(VsynEI-vE)", i_colour),
@@ -71,9 +72,10 @@ function plot_local_node(path, times_s, states, signal, params; title)
 
     # Rates are per ms in the model (time is in ms), so ×1000 gives Hz.
     rows = [
-        ("output signal\n(Σ synaptic current)", [(signal, "signal", :black)]),
+        (OUTPUT_CURRENTS[] === :excitatory ? "output signal\n(currents onto E)" : "output signal\n(all currents)",
+         [(signal, "signal", :black)]),
         ("beta band\n(13-30 Hz)", [(beta, "filtered", :gray40), (envelope, "envelope", :black)]),
-        ("currents in\nthe output", currents),
+        ("synaptic\ncurrents", currents),
         ("rE (Hz)", [(1000 .* column(:rE), "rE", e_colour)]),
         ("rI (Hz)", [(1000 .* column(:rI), "rI", i_colour)]),
         ("membrane\npotential", [(column(:vE), "vE", e_colour), (column(:vI), "vI", i_colour)]),

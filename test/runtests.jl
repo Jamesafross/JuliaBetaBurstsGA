@@ -782,6 +782,16 @@ end
     @test times == collect(0.0:10.0:500.0) && size(states) == (51, 14)
     @test [mass_model_current(SVector{14,Float64}(states[k, :]), p) for k in 2:51] ≈ ref nans = true
     @test_throws ArgumentError run_mass_model_states(u0, dt, 500.0, p; sample_every_ms = 0.005)
+    # output_currents = "excitatory": only the currents onto E
+    u_test = SVector{14,Float64}(0.1, 0.2, -0.5, 0.3, 0, 0.4, 0, 0.6, 0, 0.7, 0, 0.8, 0, 0)
+    both = mass_model_current(u_test, p)
+    set_output_currents!("excitatory")
+    onto_E = mass_model_current(u_test, p)
+    set_output_currents!("all")
+    @test onto_E ≈ 0.4 * (p.VsynEE + 0.5) + 0.7 * (p.VsynEI + 0.5)
+    @test both ≈ onto_E + 0.6 * (p.VsynIE - 0.3) + 0.8 * (p.VsynII - 0.3)
+    @test mass_model_current(u_test, p) == both
+    @test_throws ArgumentError set_output_currents!("inhibitory")
     # a blow-up gives NaNs rather than an error
     bad = MassModelParameters(; (k => getfield(p, k) for k in GA_PARAM_ORDER)..., η_0E = 1e6)
     @test all(isnan, run_mass_model(u0, dt, tr, bad, tspan))
@@ -931,6 +941,17 @@ end
     keep_width_weight_of_run!(cfg, run_dir; args = ["--fitness.width_from_generation=40"])
     @test cfg["fitness"]["width_weights"] == [1.0, 0.0, 1.0]
     @test cfg["fitness"]["width_from_generation"] == 40
+    # a carried-on run keeps its output_currents ("all" if saved before the setting)
+    @test cfg["solver"]["output_currents"] == "excitatory"            # config/ga/simulation.toml
+    keep_output_currents_of_run!(cfg, run_dir)
+    @test cfg["solver"]["output_currents"] == "all"
+    write(joinpath(run_dir, "config_latest.toml"), "[solver]\noutput_currents = \"excitatory\"\n")
+    keep_output_currents_of_run!(cfg, run_dir)
+    @test cfg["solver"]["output_currents"] == "excitatory"
+    cfg["solver"]["output_currents"] = "all"
+    keep_output_currents_of_run!(cfg, run_dir; args = ["--solver.output_currents=all"])   # command line wins
+    @test cfg["solver"]["output_currents"] == "all"
+    @test_throws Exception load_config(GA_CONFIG_DIR; use_local = false, args = ["--solver.output_currents=inhibitory"])
     c = load_config(GA_CONFIG_DIR; use_local = false, args = ["--fitness.width_weights=[1.0, 0.0, 1.0]",
                                                               "--fitness.width_from_generation=30"])
     @test fitness_options_from_config(c).width_weights == (1.0, 0.0, 1.0)

@@ -39,15 +39,43 @@ equals the E-to-I one (κVIE = κVEI).
 end
 
 """
+Which synaptic currents make up the model's output signal (the signal the
+burst statistics are measured on), set from `[solver] output_currents` with
+`set_output_currents!`:
+
+- `:excitatory`: only the currents onto the E population,
+  gEE(VsynEE - vE) + gEI(VsynEI - vE). MEG mostly records the currents in
+  pyramidal (excitatory) cells, so this is the closer match.
+- `:all`: the currents onto both populations, the E ones plus
+  gIE(VsynIE - vI) + gII(VsynII - vI). Every run before 21 Dec 2026 used this.
+"""
+const OUTPUT_CURRENTS = Ref(:all)
+
+"""
+    set_output_currents!(choice) -> Symbol
+
+Set which currents make up the output signal: `"excitatory"` or `"all"`
+(see `OUTPUT_CURRENTS`).
+"""
+function set_output_currents!(choice)
+    choice = Symbol(choice)
+    choice in (:all, :excitatory) ||
+        throw(ArgumentError("output_currents must be \"all\" or \"excitatory\", not \"$choice\""))
+    OUTPUT_CURRENTS[] = choice
+    return choice
+end
+
+"""
     mass_model_current(u, p) -> Float64
 
-The model's output signal: the summed synaptic current onto both
-populations, Σ gXY (VsynXY - vX).
+The model's output signal: the synaptic currents Σ gXY (VsynXY - vX) onto
+the E population only, or onto both populations, as `OUTPUT_CURRENTS` says.
 """
 @inline function mass_model_current(u::SVector{14,Float64}, p)
     vE, vI, gEE, gIE, gEI, gII = u[3], u[4], u[6], u[8], u[10], u[12]
-    return gEE * (p.VsynEE - vE) + gEI * (p.VsynEI - vE) +
-           gIE * (p.VsynIE - vI) + gII * (p.VsynII - vI)
+    current_onto_E = gEE * (p.VsynEE - vE) + gEI * (p.VsynEI - vE)
+    OUTPUT_CURRENTS[] === :excitatory && return current_onto_E
+    return current_onto_E + gIE * (p.VsynIE - vI) + gII * (p.VsynII - vI)
 end
 
 """

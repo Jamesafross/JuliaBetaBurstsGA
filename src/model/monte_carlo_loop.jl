@@ -6,7 +6,7 @@
 
 Simulate `mc_trials` independent trials of the neural mass model (threaded),
 each starting from rest with random Ornstein-Uhlenbeck inputs. Returns
-trials × time (the summed synaptic current at `time_range`).
+trials × time (the output signal, `mass_model_current`, at `time_range`).
 
 With `seed`, trial `j` uses its own generator seeded from `(seed, j)`, so the
 same seed gives every phenotype the same noise (common random numbers),

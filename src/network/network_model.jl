@@ -98,7 +98,7 @@ end
 """
     simulate_network(params, connectome, settings; weights, seed) -> Matrix
 
-Simulate the network and return the summed synaptic current of every region
+Simulate the network and return the output signal (`mass_model_current`) of every region
 (regions × samples) at `settings.sampling_rate`, after the buffer. This is
 the same output the GA uses for a single region.
 

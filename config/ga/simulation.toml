@@ -7,3 +7,7 @@ sampling_rate = 500              # Hz of the saved model output. Keep it well ab
                                  # fastest rhythm: HMMMAR filters it down to [hmm] new_fs, but at
                                  # 100 Hz there is nothing to filter and a 78 Hz rhythm aliases to 22 Hz.
 trial_duration_ms = 240000       # length of each trial after the buffer (MEG recordings are 240-290 s)
+output_currents = "excitatory"   # the output signal: "excitatory" = currents onto E only,
+                                 # gEE(VsynEE-vE) + gEI(VsynEI-vE), like the pyramidal-cell currents
+                                 # MEG records; "all" = onto E and I (every run before 21 Dec 2026).
+                                 # A restarted run keeps the value it started with.

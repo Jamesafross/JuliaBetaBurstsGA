@@ -30,12 +30,16 @@ include(joinpath(project_root, "src", "load_code.jl"))
 const cfg = load_config(; args = ARGS)
 
 # A run that is carried on (restart.jl, and pipeline.jl, which carries on the
-# run in its folder) keeps the [fitness] width settings it started with
-# (width_weight 0 for runs started before width terms existed; see
-# keep_width_weight_of_run!).
+# run in its folder) keeps the [fitness] width settings and the [solver]
+# output_currents it started with (width_weight 0 and "all" for runs started
+# before these existed; see keep_width_weight_of_run! and keep_output_currents_of_run!).
 if basename(PROGRAM_FILE) in ("restart.jl", "pipeline.jl")
     keep_width_weight_of_run!(cfg, joinpath(project_root, cfg["output"]["out_dir"]); args = ARGS)
+    keep_output_currents_of_run!(cfg, joinpath(project_root, cfg["output"]["out_dir"]); args = ARGS)
 end
+
+# which synaptic currents make up the model's output signal ([solver] output_currents)
+set_output_currents!(cfg["solver"]["output_currents"])
 
 # HMM burst pipeline settings ([hmm]) and output options ([output])
 const hmm_options     = hmm_options_from_config(cfg)

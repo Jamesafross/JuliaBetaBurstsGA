@@ -119,6 +119,9 @@ const CONFIG_SCHEMA = Dict{String,Vector{ConfigKey}}(
         ConfigKey("buffer_period", Float64, REQUIRED; check = >=(0), rule = "≥ 0"),
         ConfigKey("sampling_rate", Float64, REQUIRED; check = >(0), rule = "> 0"),
         ConfigKey("trial_duration_ms", Float64, 80_000.0; check = >(0), rule = "> 0"),
+        # which synaptic currents make up the output signal (OUTPUT_CURRENTS in src/model/mass_model.jl)
+        ConfigKey("output_currents", String, "all"; check = in(("all", "excitatory")),
+                  rule = "\"all\" or \"excitatory\""),
     ],
     "hmm" => [
         ConfigKey("new_fs", Float64, 100.0; check = >(0), rule = "> 0"),
@@ -518,6 +521,24 @@ function keep_width_weight_of_run!(cfg::AbstractDict, run_dir::AbstractString; a
         value = get(saved_fitness, key, default)
         cfg["fitness"][key] = default isa Vector ? Float64.(value) : convert(typeof(default), value)
     end
+    return cfg
+end
+
+"""
+    keep_output_currents_of_run!(cfg, run_dir; args = String[]) -> cfg
+
+When a run is carried on (restart.jl, pipeline.jl), keep the `[solver]
+output_currents` it started with, so its fitness values stay comparable:
+the value in `run_dir/config_latest.toml`, or `"all"` for a run saved
+before the setting existed. `--solver.output_currents=...` in `args` still
+wins. Nothing changes if `run_dir` holds no saved config (a new run).
+"""
+function keep_output_currents_of_run!(cfg::AbstractDict, run_dir::AbstractString; args = String[])
+    saved_path = joinpath(run_dir, "config_latest.toml")
+    isfile(saved_path) || return cfg
+    any(arg -> startswith(arg, "--solver.output_currents="), args) && return cfg
+    saved_solver = get(TOML.parsefile(saved_path), "solver", Dict{String,Any}())
+    cfg["solver"]["output_currents"] = get(saved_solver, "output_currents", "all")
     return cfg
 end
 

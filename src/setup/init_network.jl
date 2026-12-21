@@ -21,8 +21,12 @@ Threads.nthreads() > 1 && BLAS.set_num_threads(1)
 include(joinpath(project_root, "src", "load_code.jl"))
 
 # the GA's config/ga supplies the HMM burst settings ([hmm]), so bursts
-# are detected exactly as in the GA
-const hmm_options = hmm_options_from_config(load_config())
+# are detected exactly as in the GA, and the output signal is made of the same
+# synaptic currents ([solver] output_currents)
+const hmm_options = let ga_config = load_config()
+    set_output_currents!(ga_config["solver"]["output_currents"])
+    hmm_options_from_config(ga_config)
+end
 
 const network_config = load_network_config(; args = ARGS)
 
