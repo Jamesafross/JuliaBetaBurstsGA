@@ -183,6 +183,20 @@ const CONFIG_SCHEMA = Dict{String,Vector{ConfigKey}}(
         ConfigKey("stop_spread", Float64, 1e-3; check = >=(0), rule = "≥ 0"),
         ConfigKey("out_dir", String, "CMAES_from_ga"; check = !isempty, rule = "non-empty"),
     ],
+    # ABC-SMC, a cloud of acceptable parameter sets (abc.jl; src/ga/abc_smc.jl, src/ga/run_abc.jl)
+    "abc" => [
+        ConfigKey("n_particles", Int, 100; check = >=(2), rule = "≥ 2"),
+        ConfigKey("batch_size", Int, 20; check = >=(1), rule = "≥ 1"),
+        ConfigKey("num_generations", Int, 15; check = >=(1), rule = "≥ 1"),
+        ConfigKey("epsilon_quantile", Float64, 0.5; check = x -> 0 < x < 1, rule = "between 0 and 1"),
+        ConfigKey("min_epsilon", Float64, 0.0; check = >=(0), rule = "≥ 0"),
+        ConfigKey("min_acceptance_rate", Float64, 0.05; check = x -> 0 < x <= 1, rule = "in (0, 1]"),
+        ConfigKey("prior", String, "parameters"; check = in(("parameters", "genes")), rule = "\"parameters\" or \"genes\""),
+        ConfigKey("early_reject", Bool, true),
+        ConfigKey("num_trials", Int, 0; check = >=(0), rule = "≥ 0 (0: ga.num_trials)"),
+        ConfigKey("seed", Int, 1),
+        ConfigKey("out_dir", String, "ABC_data"; check = !isempty, rule = "non-empty"),
+    ],
     # GA then network fit (pipeline.jl; src/ga/pipeline.jl): when the GA hands over
     "pipeline" => [
         ConfigKey("target_fitness", Float64, DEFAULT_PIPELINE_SETTINGS.target_fitness; check = >=(0), rule = "≥ 0 (0: off)"),

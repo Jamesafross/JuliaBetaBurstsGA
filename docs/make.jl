@@ -78,6 +78,7 @@ makedocs(
         "Running the GA"                => "running.md",
         "Running on a cloud spot VM"    => "cloud.md",
         "CMA-ES optimiser"              => "cmaes.md",
+        "ABC-SMC: acceptable parameter sets" => "abc.md",
         "Tracking a run and plotting"   => "tracking.md",
         "Parameter sweep and analysis"  => "sweep.md",
         "78-region network"             => "network.md",

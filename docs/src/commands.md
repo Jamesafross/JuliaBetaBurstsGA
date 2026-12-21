@@ -147,6 +147,27 @@ julia -t auto programs/cmaes.jl 12
 julia -t auto programs/cmaes.jl --cmaes.num_trials=20
 ```
 
+## ABC-SMC
+
+```bash
+# a cloud of acceptable parameter sets (settings in config/ga/abc.toml), or carry on from ABC_data
+julia -t auto programs/abc.jl
+ga run abc
+
+# more particles, fewer trials each, and stop once epsilon reaches 1.0 (near the GA's noise floor)
+julia -t auto programs/abc.jl --abc.n_particles=200 --abc.num_trials=40 --abc.min_epsilon=1.0
+
+# the same for MEG recording 1 only, in its own folder
+julia -t auto programs/abc.jl --fitness.recording=1 --abc.out_dir=ABC_rec1
+
+# rerun generation 4 from the population of generation 3
+julia -t auto programs/abc.jl 4
+
+# plots: posterior per parameter, duration vs amplitude-width terms, epsilon and acceptance
+python scripts/plot_abc.py ABC_data
+python scripts/plot_abc.py ABC_data 6 --terms duration power
+```
+
 ## Comparing runs
 
 ```bash
