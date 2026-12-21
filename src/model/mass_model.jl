@@ -93,3 +93,44 @@ function run_mass_model(u0, dt::Real, time_range::AbstractVector, p, time_span;
     end
     return current
 end
+
+"""Names of the 14 state variables, in the order of the state vector."""
+const MASS_MODEL_STATE_NAMES = (:rE, :rI, :vE, :vI, :pEE, :gEE, :pIE, :gIE,
+                                :pEI, :gEI, :pII, :gII, :xE, :xI)
+
+"""
+    run_mass_model_states(u0, dt, duration_ms, p; sample_every_ms = 1.0, rng)
+        -> (times_ms, states)
+
+The same Euler-Maruyama integration as `run_mass_model`, but keeping every
+state variable instead of only the summed synaptic current. Runs from time 0
+to `duration_ms` and saves the state every `sample_every_ms` (a multiple of
+`dt`). `states` is time × 14, columns in `MASS_MODEL_STATE_NAMES` order.
+Used to look at what the populations do (scripts/plot_local_node.jl), not
+by the fitting.
+"""
+function run_mass_model_states(u0, dt::Real, duration_ms::Real, p;
+                               sample_every_ms::Real = 1.0,
+                               rng::AbstractRNG = Random.default_rng())
+    steps_per_sample = round(Int, sample_every_ms / dt)
+    isapprox(steps_per_sample * dt, sample_every_ms; rtol = 1e-9) ||
+        throw(ArgumentError("sample_every_ms must be a multiple of dt"))
+    n_samples = floor(Int, duration_ms / sample_every_ms) + 1
+    times_ms = collect(0:n_samples - 1) .* sample_every_ms
+    states = fill(NaN, n_samples, 14)
+
+    u = SVector{14,Float64}(u0)
+    states[1, :] .= u
+    noise_scale_E = p.σE * sqrt(dt)
+    noise_scale_I = p.σI * sqrt(dt)
+    for sample in 2:n_samples
+        for _ in 1:steps_per_sample
+            noise = SVector{14,Float64}(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+                                        noise_scale_E * randn(rng), noise_scale_I * randn(rng))
+            u = u + dt * mass_model_drift(u, p) + noise
+        end
+        all(isfinite, u) || break       # blew up: the rest stays NaN
+        states[sample, :] .= u
+    end
+    return times_ms, states
+end

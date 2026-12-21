@@ -206,6 +206,11 @@ julia scripts/generation_report.jl 12 8          # top 8
 # fitness of phenotype 3 in generation 12
 julia scripts/fitness_of_phenotype.jl 12 3
 
+# what the local node's populations do (rates, potentials, gEE gEI gIE gII, noise)
+./run scripts/plot_local_node.jl                                   # best of GA_data_pooled's latest generation, 5 s
+./run scripts/plot_local_node.jl GA_data_pooled/generations/Gen40 2  # best of Gen40, 2 s
+./run scripts/plot_local_node.jl GA_data_rec1/generations/Gen30/Phenotype3/phenotype3.json 10 7   # 10 s, noise seed 7
+
 # violin plots in Python (seaborn look)
 python scripts/plot_violins.py 12
 python scripts/plot_violins.py 12 --top 8 --rank mean --out gen12.pdf
