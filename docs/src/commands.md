@@ -85,6 +85,7 @@ julia scripts/download_mica_mics.jl                 # Schaefer 100 (recommended)
 julia scripts/download_mica_mics.jl aparc           # or another parcellation
 julia scripts/download_mica_mics.jl --list          # the parcellation names
 python scripts/plot_connectome.py data/connectome_mica_mics_schaefer100
+python3 scripts/check_region_order.py data/connectome_mica_mics_schaefer100   # rows vs atlas positions: catches misordered regions
 
 # fit coupling and velocity so the beta AEC matches the fMRI FC
 julia -t auto programs/fc_fit.jl --model.phenotype=GA_data/generations/Gen70 \

@@ -151,6 +151,21 @@ def network_legend(axis, labels):
         axis.legend(fontsize=6, frameon=False, loc="best")
 
 
+def network_strip_legend(figure, labels):
+    """Legend for the coloured strip down the left edge of each matrix: the
+    network of each row (left hemisphere first, then right). Returns the top
+    of the space left for the plots."""
+    present = [n for n in NETWORK_ORDER if any(network_of(label) == n for label in labels)]
+    if not present:
+        return 0.97
+    handles = [plt.Rectangle((0, 0), 1, 1, color=NETWORK_COLOURS[n]) for n in present]
+    figure.legend(handles, present, loc="upper center", bbox_to_anchor=(0.5, 0.965), ncol=len(present),
+                  frameon=False, fontsize=9,
+                  title="colour strip left of each matrix: network of each row (left hemisphere, then right)",
+                  title_fontsize=9)
+    return 0.93
+
+
 # ------------------------------------------------------------------ connectome
 
 def plot_connectome(folder, out):
@@ -171,7 +186,10 @@ def plot_connectome(folder, out):
     participant_fc = os.path.join(folder, "fc_participant_vs_group.csv")
     participant_fc = np.loadtxt(participant_fc, delimiter=",", ndmin=1) if os.path.isfile(participant_fc) else None
     figure, axes = plt.subplots(3, 3, figsize=(15, 14))
-    draw_matrix(axes[0, 0], figure, log_weights, labels, "structure: log(1 + weight)")
+    # full range, like a plain imshow: a percentile range made single regions stand out as stripes
+    off_diagonal = upper(log_weights)
+    draw_matrix(axes[0, 0], figure, log_weights, labels, "structure: log(1 + weight)",
+                limits=(off_diagonal.min(), off_diagonal.max()))
     if lengths is not None:
         draw_matrix(axes[0, 1], figure, np.where(weights > 0, lengths, np.nan), labels,
                     "tract length (mm); white: connection not in the group SC", cmap="magma")
@@ -217,7 +235,7 @@ def plot_connectome(folder, out):
     off = ~np.eye(len(labels), dtype=bool)
     figure.suptitle(f"{os.path.basename(os.path.normpath(folder))}: {len(labels)} regions, "
                     f"{100 * (weights[off] > 0).mean():.0f}% of pairs connected")
-    figure.tight_layout()
+    figure.tight_layout(rect=(0, 0, 1, network_strip_legend(figure, labels)))
     out = out or os.path.join(folder, "connectome.png")
     figure.savefig(out, dpi=150)
     print(f"Saved {out}")
@@ -290,7 +308,7 @@ def plot_top(fit_dir, n_top, out):
         axes[0, k].title.set_fontsize(8)
         draw_scatter(axes[1, k], upper(target), upper(model), target_name, "model AEC", size=2)
     figure.suptitle(f"{fit_dir}: best {len(models)} candidates against the {target_name}")
-    figure.tight_layout()
+    figure.tight_layout(rect=(0, 0, 1, network_strip_legend(figure, labels)))
     out = out or os.path.join(fit_dir, f"fc_fit_top{len(models)}.png")
     figure.savefig(out, dpi=150)
     print(f"Saved {out}")
