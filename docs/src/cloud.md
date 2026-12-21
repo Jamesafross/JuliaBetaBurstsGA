@@ -248,11 +248,11 @@ MICA-MICs fMRI FC; see the network docs) can run on the same VM as the GA:
     julia scripts/download_mica_mics.jl     # once, on your computer
     cloud/gcp.sh fc-fit                     # copies data/connectome_mica_mics_*/ up and starts it
     cloud/gcp.sh fc-log                     # follow it
-    cloud/gcp.sh pull                       # FC_fit_mica_mics_bold/ comes back with the GA runs
+    cloud/gcp.sh pull                       # FC_fit_mica_mics_local/ comes back with the GA runs
     cloud/gcp.sh fc-halt                    # stop it (the GA carries on)
 
 Without arguments it fits the Schaefer 100 connectome to its fMRI FC
-(`--fc_fit.target=fmri`, BOLD-like FC over 7 min runs, out_dir `FC_fit_mica_mics_bold`), starting from the best
+(`--fc_fit.target=fmri`, BOLD-like FC over 7 min runs; G, velocity and the drives and noise η_0E, η_0I, σE, σI fitted, 60 candidates per generation; out_dir `FC_fit_mica_mics_local`), starting from the best
 phenotype of the pooled GA's latest finished generation. Any fc_fit.jl
 arguments replace those, e.g.
 `cloud/gcp.sh fc-fit --connectome.dir=data/connectome_mica_mics_aparc --connectome.region_order=as_saved --fc_fit.target=fmri --fc_fit.out_dir=FC_fit_aparc --model.phenotype=GA_data_pooled/generations/Gen40`.
@@ -263,7 +263,7 @@ keeps priority and loses at most those cores while the fit runs. A fit needs
 no HMM, so it is light: about one 120 s network simulation per candidate,
 7 candidates per generation. It restarts at boot like the GA, carrying on
 from its last generation; the VM switches off only once both have ended.
-Each generation saves a figure, `FC_fit_mica_mics_bold/generations/Gen<g>/fc_fit.png`.
+Each generation saves a figure, `FC_fit_mica_mics_local/generations/Gen<g>/fc_fit.png`.
 
 ## 13. No machines in the zone, and on-demand VMs
 
