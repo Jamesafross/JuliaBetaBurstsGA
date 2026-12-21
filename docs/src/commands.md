@@ -95,7 +95,7 @@ python scripts/plot_connectome.py --fit FC_fit_mica_mics_bold --top 4   # the 4 
 # (the fit also saves FC_fit_mica_mics_bold/generations/Gen<g>/fc_fit.png every generation)
 
 # how the model FC changes with the coupling G (one run per G, the GA's best phenotype)
-julia -t auto scripts/fc_coupling_sweep.jl 0,1,2,5,10,20,40 --model.phenotype=GA_data_pooled/generations/Gen70 \
+julia -t auto scripts/fc_coupling_sweep.jl 0,1,2,5,10,20,40 --model.phenotype=GA_data_pooled \
     --connectome.dir=data/connectome_mica_mics_schaefer100 --connectome.region_order=as_saved
 # -> FC_sweep/<time>/fc_sweep.png (matrices, r with the fMRI FC and mean FC against G) and fc_sweep.csv
 

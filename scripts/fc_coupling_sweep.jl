@@ -3,8 +3,11 @@
 #   julia -t auto scripts/fc_coupling_sweep.jl [G values] [--section.key=value ...]
 #
 #   julia -t auto scripts/fc_coupling_sweep.jl 0,1,2,5,10,20,40 \
-#       --model.phenotype=GA_data_pooled/generations/Gen70 \
+#       --model.phenotype=GA_data_pooled \
 #       --connectome.dir=data/connectome_mica_mics_schaefer100 --connectome.region_order=as_saved
+#
+# --model.phenotype takes a phenotype<i>.json, a Gen<g> folder or a run
+# folder (its latest finished generation's best phenotype).
 #
 # For each G (default 0,0.5,1,2,4,8,16,32,64) the network is run once with
 # the starting phenotype in every region, for [fc_fit] duration_ms, and its FC
