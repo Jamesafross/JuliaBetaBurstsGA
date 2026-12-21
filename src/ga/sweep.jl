@@ -137,7 +137,8 @@ with bursts, and the fitness against the MEG data when it can be computed.
 function sweep_phenotype(phenotype::Phenotype, phenotype_dir::AbstractString, settings; seed)
     solver = settings.solver_parameters
     mkpath(phenotype_dir)
-    signals = monte_carlo_loop(phenotype, solver.dt, solver.time_range, solver.time_span, solver.num_trials; seed)
+    signals, e_beta = simulate_trials(phenotype, solver, 1:solver.num_trials; seed)
+    write_e_beta(phenotype_dir, e_beta)
     n_blown_up = count(trial -> !all(isfinite, trial), eachrow(signals))
     n_blown_up > 0 && return (status = "blew_up", means = no_burst_stats(), n_valid = 0, fitness = NaN,
                               msg = "$n_blown_up/$(solver.num_trials) trials blew up")

@@ -56,12 +56,14 @@ statistics held in memory (`fitness_of_trials`). Keyword arguments as in
 function meg_reference(meg_data_dir::AbstractString; stats = (:duration, :power, :num_bursts),
                        scale::Symbol = :meg_std, weights = ntuple(_ -> 1.0, length(stats)),
                        recording::Integer = 0, width_weight::Real = 0.0,
-                       width_weights = ntuple(_ -> 1.0, length(stats)))
+                       width_weights = ntuple(_ -> 1.0, length(stats)), e_beta_weight::Real = 0.0,
+                       e_beta_band = (13.0, 30.0))
     values = [read_meg_stat(joinpath(meg_data_dir, "real_data_$(getproperty(BURST_STAT_SUFFIXES, name)).txt"), recording)
               for name in stats]
     divisors = [stat_scale(v, scale) for v in values]
     return (; stats = Tuple(stats), values, divisors, weights = collect(Float64, weights),
-            width_weight = Float64(width_weight), width_weights = collect(Float64, width_weights))
+            width_weight = Float64(width_weight), width_weights = collect(Float64, width_weights),
+            e_beta_weight = Float64(e_beta_weight))
 end
 
 """
@@ -82,6 +84,7 @@ function fitness_of_trials(meg, burst_stats, trials::AbstractVector{<:Integer})
             total += meg.weights[k] * meg.width_weight * meg.width_weights[k] * width_term(meg.values[k], model_values)
         end
     end
+    meg.e_beta_weight > 0 && (total += meg.e_beta_weight * e_beta_term(burst_stats.e_beta[trials]))
     return total
 end
 
@@ -315,10 +318,10 @@ short error message if something failed.
 function run_one_trial(phenotype::Phenotype, solver::SolverParameters, sampling_rate, trial::Integer; seed)
     stage = "simulation"
     try
-        signal = simulate_trials(phenotype, solver, trial:trial; seed)
+        signal, e_beta = simulate_trials(phenotype, solver, trial:trial; seed)
         all(isfinite, signal) || return :blew_up
         stage = "HMM"
-        return burst_stats_of_trials(signal, sampling_rate, trial:trial; threaded = false)
+        return burst_stats_of_trials(signal, sampling_rate, trial:trial; threaded = false, e_beta)
     catch e
         e isa InterruptException && rethrow()
         return "$stage failed on trial $trial: $(first(sprint(showerror, e), 120))"

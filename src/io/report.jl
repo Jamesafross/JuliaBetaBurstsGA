@@ -149,7 +149,9 @@ function fmt_fitness_options()
     width_weights = get(fitness_options, :width_weights, ())
     factors = all(==(1), width_weights) ? "" : " (per stat: $(join(fmt.(width_weights), ", ")))"
     width = width_weight > 0 ? " + width terms (IQR) × $width_weight$factors" : ""
-    return "$(join(fitness_options_stats(), ", ")) scaled by $(get(fitness_options, :scale, :meg_std))$width, against $against"
+    e_beta_weight = get(fitness_options, :e_beta_weight, 0.0)
+    e_beta = e_beta_weight > 0 ? " + E-beta term × $e_beta_weight" : ""
+    return "$(join(fitness_options_stats(), ", ")) scaled by $(get(fitness_options, :scale, :meg_std))$width$e_beta, against $against"
 end
 
 """
@@ -157,7 +159,7 @@ Short column label for a fitness term, e.g. `:duration` -> "dur" and its
 width term `:duration_width` -> "dur_w".
 """
 function short_stat(name::Symbol)
-    labels = (duration = "dur", power = "pow", num_bursts = "rate", interval = "int")
+    labels = (duration = "dur", power = "pow", num_bursts = "rate", interval = "int", e_beta = "Ebeta")
     text = string(name)
     if endswith(text, "_width")
         stat = Symbol(chopsuffix(text, "_width"))
@@ -264,10 +266,12 @@ fitness_options_stats() = Tuple(get(fitness_options, :stats, (:duration, :power,
 
 """
 The names of the separate fitness terms (from the global `fitness_options`):
-the statistics, then their width terms if `[fitness] width_weight > 0`.
+the statistics, then their width terms if `[fitness] width_weight > 0`, then
+the E-beta term if `[fitness] e_beta_weight > 0`.
 """
 fitness_options_term_names() =
-    fitness_term_names(fitness_options_stats(), get(fitness_options, :width_weight, 0.0))
+    fitness_term_names(fitness_options_stats(), get(fitness_options, :width_weight, 0.0),
+                       get(fitness_options, :e_beta_weight, 0.0))
 
 """
     append_progress_csv(path, row::NamedTuple)

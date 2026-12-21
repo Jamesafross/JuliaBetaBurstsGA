@@ -93,18 +93,35 @@ function log_hmm_problems(phenotype_dir::AbstractString, stats)
 end
 
 """
+File the per-trial E-beta ratios (`e_beta_ratio`) of a phenotype are saved to,
+next to its burst statistics. There is no MEG counterpart.
+"""
+const E_BETA_FILE = "pop_current_e_beta.txt"
+
+"""
     write_burst_stats(dir, stats; prefix = "pop_current")
 
 Write each statistic as one space-delimited row to
-`dir/<prefix>_<suffix>.txt`, the format `calculate_fitness` reads.
+`dir/<prefix>_<suffix>.txt`, the format `calculate_fitness` reads, and, if
+`stats` has them, the trials' E-beta ratios to `dir/E_BETA_FILE`.
 """
 function write_burst_stats(dir::AbstractString, stats; prefix::AbstractString = "pop_current")
     mkpath(dir)
     for (name, suffix) in pairs(BURST_STAT_SUFFIXES)
         writedlm(joinpath(dir, "$(prefix)_$(suffix).txt"), permutedims(getproperty(stats, name)), ' ')
     end
+    haskey(stats, :e_beta) && write_e_beta(dir, stats.e_beta)
     return dir
 end
+
+"""
+    write_e_beta(dir, e_beta)
+
+Write the trials' E-beta ratios as one space-delimited row to `dir/E_BETA_FILE`
+(NaN for a trial without one).
+"""
+write_e_beta(dir::AbstractString, e_beta) =
+    writedlm(joinpath(dir, E_BETA_FILE), permutedims(collect(Float64, e_beta)), ' ')
 
 """
     run_hmm_on_phenotype(phenotype_dir, pop_current, fs; kwargs...) -> NamedTuple

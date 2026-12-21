@@ -910,12 +910,13 @@ end
 @testset "fitness options from config" begin
     o = fitness_options_from_config(Dict{String,Any}())
     @test o == (stats = (:duration, :power, :num_bursts), scale = :meg_std, weights = (1.0, 1.0, 1.0),
-                recording = 0, width_weight = 0.0, width_weights = (1.0, 1.0, 1.0))
+                recording = 0, width_weight = 0.0, width_weights = (1.0, 1.0, 1.0),
+                e_beta_weight = 0.0, e_beta_band = (13.0, 30.0))
     o = fitness_options_from_config(Dict("fitness" => Dict("stats" => ["duration", "interval"],
                                                             "scale" => "none", "weights" => [2, 1],
                                                             "recording" => 2, "width_weight" => 0.5)))
     @test o == (stats = (:duration, :interval), scale = :none, weights = (2.0, 1.0), recording = 2,
-                width_weight = 0.5, width_weights = (1.0, 1.0))
+                width_weight = 0.5, width_weights = (1.0, 1.0), e_beta_weight = 0.0, e_beta_band = (13.0, 30.0))
     o = fitness_options_from_config(Dict("fitness" => Dict("width_weight" => 1.0, "width_weights" => [1, 0, 1])))
     @test o.width_weights == (1.0, 0.0, 1.0)
     cfg = load_config(GA_CONFIG_DIR; use_local = false)
@@ -961,6 +962,74 @@ end
                       args = ["--fitness.width_weight=1"])["fitness"]["width_weight"] == 1.0
     @test_throws ConfigError load_config(GA_CONFIG_DIR; use_local = false,
                                          args = ["--fitness.width_weight=-1"])
+    # the E-beta term: on in config/ga/fitness.toml; a carried-on run keeps its own (0 if saved before it)
+    cfg = load_config(GA_CONFIG_DIR; use_local = false)
+    @test fitness_options_from_config(cfg).e_beta_weight == 1.0
+    @test fitness_options_from_config(cfg).e_beta_band == (13.0, 30.0)
+    write(joinpath(run_dir, "config_latest.toml"), "[fitness]\nwidth_weight = 1.0\n")
+    keep_e_beta_of_run!(cfg, run_dir)
+    @test cfg["fitness"]["e_beta_weight"] == 0.0
+    write(joinpath(run_dir, "config_latest.toml"), "[fitness]\ne_beta_weight = 0.5\ne_beta_band = [15.0, 25.0]\n")
+    keep_e_beta_of_run!(cfg, run_dir)
+    @test cfg["fitness"]["e_beta_weight"] == 0.5 && cfg["fitness"]["e_beta_band"] == [15.0, 25.0]
+    cfg["fitness"]["e_beta_weight"] = 2.0
+    keep_e_beta_of_run!(cfg, run_dir; args = ["--fitness.e_beta_weight=2"])     # command line wins
+    @test cfg["fitness"]["e_beta_weight"] == 2.0
+    @test_throws ConfigError load_config(GA_CONFIG_DIR; use_local = false, args = ["--fitness.e_beta_band=[30.0, 13.0]"])
+end
+
+@testset "E-beta term" begin
+    fs = 500.0
+    t = collect(0:1 / fs:20)
+    rng = MersenneTwister(5)
+    beta = sin.(2π * 20 .* t)
+    slow = cumsum(randn(rng, length(t))) ./ 50          # random walk: power at low frequencies
+    @test band_power_fraction(beta, fs, (13.0, 30.0)) > 0.95
+    @test band_power_fraction(slow, fs, (13.0, 30.0)) < 0.05
+    @test isnan(band_power_fraction(fill(2.0, length(t)), fs, (13.0, 30.0)))
+    output = beta .+ 0.1 .* randn(rng, length(t))
+    @test e_beta_ratio(beta .+ 0.01 .* slow, output, fs, (13.0, 30.0)) > 0.9    # E oscillates with the output
+    @test e_beta_ratio(slow, output, fs, (13.0, 30.0)) < 0.1                     # E only drifts
+    @test e_beta_term([1.0, 2.0]) == 0.0
+    @test e_beta_term([0.25, 0.75]) ≈ 0.5
+    @test e_beta_term([NaN, 1.0]) ≈ 0.5
+    @test e_beta_term(Float64[]) == 1.0
+    @test fitness_term_names((:duration,), 0.0, 1.0) == (:duration, :e_beta)
+    @test fitness_term_names((:duration,), 0.5, 1.0) == (:duration, :duration_width, :e_beta)
+    @test short_stat(:e_beta) == "Ebeta"
+    # in the fitness: read from the saved ratios; off by default
+    d = mktempdir()
+    rng = MersenneTwister(3)
+    for suffix in ("burst_duration", "burst_power", "num_bursts")
+        writedlm(joinpath(d, "real_data_$suffix.txt"), rand(rng, 2, 6), ' ')
+    end
+    stats = (duration = rand(rng, 4), power = rand(rng, 4), num_bursts = rand(rng, 4),
+             interval = fill(1.0, 4), e_beta = [0.0, 0.5, 1.5, NaN])
+    write_burst_stats(d, stats)
+    @test vec(readdlm(joinpath(d, E_BETA_FILE)))[1:3] == [0.0, 0.5, 1.5]
+    @test fitness_terms(d, d) == fitness_terms(d, d; e_beta_weight = 0.0)
+    with_e_beta = fitness_terms(d, d; e_beta_weight = 2.0)
+    @test keys(with_e_beta) == (:duration, :power, :num_bursts, :e_beta)
+    @test with_e_beta.e_beta ≈ 2.0 * (1.0 + 0.5 + 0.0 + 1.0) / 4
+    @test calculate_fitness(d, d; e_beta_weight = 2.0) ≈ calculate_fitness(d, d) + with_e_beta.e_beta
+    # counted with the width terms switched off too
+    set_width_terms_count!(false)
+    @test calculate_fitness(d, d; width_weight = 1.0, e_beta_weight = 2.0) ≈ calculate_fitness(d, d) + with_e_beta.e_beta
+    set_width_terms_count!(true)
+    # racing scores the same from the statistics in memory
+    meg = meg_reference(d; e_beta_weight = 2.0)
+    @test fitness_of_trials(meg, stats, 1:4) ≈ calculate_fitness(d, d; e_beta_weight = 2.0)
+    # the simulation fills one ratio per trial and leaves the signals unchanged
+    p = random_mass_model_parameters(MersenneTwister(7))
+    dt, tr, tspan = 0.01, collect(10.0:2.0:3000.0), (0.0, 3000.0)
+    ratios = fill(-1.0, 3)
+    X = monte_carlo_loop((params = p,), dt, tr, tspan, 3; seed = 4, e_beta = ratios)
+    @test X == monte_carlo_loop((params = p,), dt, tr, tspan, 3; seed = 4)
+    @test all(r -> isnan(r) || r >= 0, ratios)
+    rate_E = zeros(length(tr))
+    run_mass_model([zeros(12); 0.3; -0.2], dt, tr, p, tspan; rng = MersenneTwister(8), rate_E)
+    @test all(isfinite, rate_E) || all(isnan, run_mass_model([zeros(12); 0.3; -0.2], dt, tr, p, tspan;
+                                                             rng = MersenneTwister(8)))
 end
 
 @testset "HMM options from config" begin
@@ -1141,7 +1210,7 @@ if get(ENV, "GA_TEST_FAST", "0") != "1"
 
     # prior coordinates: with "parameters" u is the linear position between the bounds,
     # so a log-coded parameter's gene sits high (u = 0.5 is the middle value, near the top decade)
-    log_gene = findlast(is_log_scaled, collect(GA_PARAM_ORDER))     # ΔI (not gene 1 or 2, which the toy problem fits)
+    log_gene = findfirst(==(:ΔE), collect(GA_PARAM_ORDER))     # log-coded over more than a decade (not gene 1 or 2, which the toy problem fits)
     linear_gene = findfirst(!is_log_scaled, collect(GA_PARAM_ORDER))
     low, high = PARAM_BOUNDS[GA_PARAM_ORDER[log_gene]]
     middle = prior_to_chromosome(fill(0.5, n_genes), "parameters")

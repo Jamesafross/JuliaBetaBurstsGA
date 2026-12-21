@@ -30,11 +30,13 @@ include(joinpath(project_root, "src", "load_code.jl"))
 const cfg = load_config(; args = ARGS)
 
 # A run that is carried on (restart.jl, and pipeline.jl, which carries on the
-# run in its folder) keeps the [fitness] width settings and the [solver]
-# output_currents it started with (width_weight 0 and "all" for runs started
-# before these existed; see keep_width_weight_of_run! and keep_output_currents_of_run!).
+# run in its folder) keeps the [fitness] width and E-beta settings and the
+# [solver] output_currents it started with (width_weight 0, e_beta_weight 0
+# and "all" for runs started before these existed; see keep_width_weight_of_run!,
+# keep_e_beta_of_run! and keep_output_currents_of_run!).
 if basename(PROGRAM_FILE) in ("restart.jl", "pipeline.jl")
     keep_width_weight_of_run!(cfg, joinpath(project_root, cfg["output"]["out_dir"]); args = ARGS)
+    keep_e_beta_of_run!(cfg, joinpath(project_root, cfg["output"]["out_dir"]); args = ARGS)
     keep_output_currents_of_run!(cfg, joinpath(project_root, cfg["output"]["out_dir"]); args = ARGS)
 end
 

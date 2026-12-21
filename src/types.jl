@@ -86,7 +86,9 @@ const PARAM_BOUNDS = Dict{Symbol,Tuple{Float64,Float64}}(
 
     # population excitability and membrane time constants
     :ΔE     => (0.02, 1.0),
-    :ΔI     => (0.02, 2.0),     # upper 1 → 2 (2026-12-13): GA had it at 0.84
+    :ΔI     => (1.0, 2.0),      # upper 1 → 2 (2026-12-13): GA had it at 0.84. Lower 0.02 → 1
+                                # (2026-12-21): with little spread the I population rings at its own
+                                # firing rate (damping ∝ ΔI) and makes beta without E; see e_beta.jl
     :η_0E   => (-5.0, 10.0),
     :η_0I   => (-5.0, 10.0),
     :τE     => (5.0, 20.0),

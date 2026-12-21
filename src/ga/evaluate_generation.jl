@@ -40,29 +40,39 @@ function record_evaluation!(phenotype::Phenotype, phenotype_file::AbstractString
 end
 
 """
-    simulate_trials(phenotype, solver_parameters, trials; seed) -> Matrix
+    simulate_trials(phenotype, solver_parameters, trials; seed) -> (signals, e_beta)
 
 Simulate the trials numbered `trials` (a range such as `11:20`) of one
-phenotype: one row per trial. Trial `j` always gets the same noise, whichever
+phenotype. `signals` has one row per trial; `e_beta` holds each trial's
+`e_beta_ratio` (how beta-heavy the E rate is compared with the output, in
+`[fitness] e_beta_band`). Trial `j` always gets the same noise, whichever
 batch it is run in.
 """
-simulate_trials(phenotype::Phenotype, solver::SolverParameters, trials::AbstractUnitRange; seed = nothing) =
-    monte_carlo_loop(phenotype, solver.dt, solver.time_range, solver.time_span, length(trials);
-                     seed, first_trial = first(trials))
+function simulate_trials(phenotype::Phenotype, solver::SolverParameters, trials::AbstractUnitRange;
+                         seed = nothing)
+    e_beta = fill(NaN, length(trials))
+    signals = monte_carlo_loop(phenotype, solver.dt, solver.time_range, solver.time_span, length(trials);
+                               seed, first_trial = first(trials), e_beta,
+                               e_beta_band = get(fitness_options, :e_beta_band, (13.0, 30.0)))
+    return signals, e_beta
+end
 
 """
-    burst_stats_of_trials(signals, sampling_rate, trials) -> NamedTuple
+    burst_stats_of_trials(signals, sampling_rate, trials; e_beta = nothing) -> NamedTuple
 
 Run the HMM burst pipeline on the simulated `signals` of the trials numbered
 `trials` (one row each), fitting the rows in parallel if `threaded`. Trial
-`j` always gets the same HMM seed, whichever batch it is run in.
+`j` always gets the same HMM seed, whichever batch it is run in. The trials'
+`e_beta` ratios (from `simulate_trials`), if given, are kept with the
+statistics as `e_beta`.
 """
 function burst_stats_of_trials(signals::AbstractMatrix, sampling_rate, trials::AbstractUnitRange;
-                               threaded::Bool = true)
+                               threaded::Bool = true, e_beta = nothing)
     hmm_seed = get(hmm_options, :seed, 1)
     # HMMMAR seeds row r with seed + r: offset it so trial j keeps its seed
-    return hmm_burst_stats(signals, sampling_rate; hmm_options..., seed = hmm_seed + first(trials) - 1,
-                           threaded)
+    stats = hmm_burst_stats(signals, sampling_rate; hmm_options..., seed = hmm_seed + first(trials) - 1,
+                            threaded)
+    return e_beta === nothing ? stats : merge(stats, (; e_beta = collect(Float64, e_beta)))
 end
 
 """
@@ -100,7 +110,7 @@ function evaluate_phenotype(phenotype::Phenotype, phenotype_dir::AbstractString,
         stats = nothing
         for (batch, trials) in enumerate(batches)
             stage = "simulation"
-            signals = simulate_trials(phenotype, solver, trials; seed)
+            signals, e_beta = simulate_trials(phenotype, solver, trials; seed)
             if !all(isfinite, signals)
                 n_blown_up = count(trial -> !all(isfinite, trial), eachrow(signals))
                 return result(PENALTY_FITNESS, nothing,
@@ -109,7 +119,7 @@ function evaluate_phenotype(phenotype::Phenotype, phenotype_dir::AbstractString,
             end
             push!(simulations, signals)
             stage = "HMM"
-            batch_stats = burst_stats_of_trials(signals, sampling_rate, trials)
+            batch_stats = burst_stats_of_trials(signals, sampling_rate, trials; e_beta)
             stats = stats === nothing ? batch_stats : map(vcat, stats, batch_stats)
             write_burst_stats(phenotype_dir, stats)
             if batch == 1 && length(batches) > 1

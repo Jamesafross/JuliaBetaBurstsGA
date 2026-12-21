@@ -20,3 +20,11 @@ width_from_generation = 0  # > 1: fit without the width terms first and switch t
                            # every score is cleared and the elites are scored again under the new
                            # fitness. 0: they count from the start. restart.jl keeps the width
                            # settings the run started with.
+e_beta_weight = 1.0        # > 0 adds a term that asks the E population to take part in the beta rhythm:
+                           # per trial, ratio = beta fraction of the E rate's power / beta fraction of
+                           # the output's power, term = this weight × mean over trials of max(0, 1 - ratio)
+                           # (column Ebeta). Without it the GA can make beta from the I population alone,
+                           # ringing at its own firing rate while E stays flat (src/model/e_beta.jl).
+                           # 0: off (every run before 21 Dec 2026; restart.jl keeps the run's value).
+                           # The ratios are saved either way, as pop_current_e_beta.txt.
+e_beta_band = [13.0, 30.0] # Hz, the beta band of the ratio

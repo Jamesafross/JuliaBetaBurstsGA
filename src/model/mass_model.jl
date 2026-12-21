@@ -79,15 +79,19 @@ the E population only, or onto both populations, as `OUTPUT_CURRENTS` says.
 end
 
 """
-    run_mass_model(u0, dt, time_range, p, time_span; rng) -> Vector{Float64}
+    run_mass_model(u0, dt, time_range, p, time_span; rng, rate_E = nothing) -> Vector{Float64}
 
 Euler-Maruyama integration of the neural mass model from `time_span[1]`
-with step `dt` (ms), returning the summed synaptic current at the times in
-`time_range` (which must lie on the step grid). Returns NaNs if the state
-becomes non-finite.
+with step `dt` (ms), returning the output signal (`mass_model_current`) at
+the times in `time_range` (which must lie on the step grid). Returns NaNs if
+the state becomes non-finite.
+
+If `rate_E` is a vector (as long as `time_range`), it is filled with the E
+firing rate rE at the same times, for `e_beta_ratio`.
 """
 function run_mass_model(u0, dt::Real, time_range::AbstractVector, p, time_span;
-                           rng::AbstractRNG = Random.default_rng())
+                           rng::AbstractRNG = Random.default_rng(),
+                           rate_E::Union{Nothing,AbstractVector} = nothing)
     start_time = Float64(time_span[1])
     # The step number at which each output time is reached.
     output_steps = round.(Int, (time_range .- start_time) ./ dt)
@@ -102,6 +106,7 @@ function run_mass_model(u0, dt::Real, time_range::AbstractVector, p, time_span;
     next_output = 1
     if output_steps[1] == 0
         current[1] = mass_model_current(u, p)
+        rate_E === nothing || (rate_E[1] = u[1])
         next_output = 2
     end
     for step in 1:output_steps[end]
@@ -115,6 +120,7 @@ function run_mass_model(u0, dt::Real, time_range::AbstractVector, p, time_span;
                 return current
             end
             current[next_output] = value
+            rate_E === nothing || (rate_E[next_output] = u[1])
             next_output += 1
             next_output > length(output_steps) && break
         end

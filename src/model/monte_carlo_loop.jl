@@ -2,7 +2,8 @@
 
 """
     monte_carlo_loop(phenotype, dt, time_range, time_span, mc_trials;
-                     seed = nothing, first_trial = 1) -> Matrix
+                     seed = nothing, first_trial = 1, e_beta = nothing,
+                     e_beta_band = (13.0, 30.0)) -> Matrix
 
 Simulate `mc_trials` independent trials of the neural mass model (threaded),
 each starting from rest with random Ornstein-Uhlenbeck inputs. Returns
@@ -13,11 +14,17 @@ same seed gives every phenotype the same noise (common random numbers),
 whatever the threading. `first_trial` numbers the rows from another trial:
 row `r` is trial `first_trial + r - 1`, so trials can be run in batches and
 still get the same draws as one call for all of them.
+
+If `e_beta` is a vector (one entry per trial), entry `r` is set to trial
+`r`'s `e_beta_ratio` in `e_beta_band` (Hz): how beta-heavy the E firing
+rate is compared with the output. NaN for a trial that blew up.
 """
 function monte_carlo_loop(phenotype, dt, time_range, time_span, mc_trials;
-                          seed = nothing, first_trial::Integer = 1)
+                          seed = nothing, first_trial::Integer = 1,
+                          e_beta::Union{Nothing,AbstractVector} = nothing, e_beta_band = (13.0, 30.0))
     pop_current = zeros(mc_trials, length(time_range))
     params = phenotype.params
+    sampling_rate = e_beta === nothing ? NaN : 1000 / (time_range[2] - time_range[1])   # time_range in ms
     Threads.@threads for row in 1:mc_trials
         trial = first_trial + row - 1
         rng = seed === nothing ? Random.default_rng() : Xoshiro(hash((seed, trial)))
@@ -25,7 +32,13 @@ function monte_carlo_loop(phenotype, dt, time_range, time_span, mc_trials;
         initial_state = zeros(14)
         initial_state[13] = randn(rng)
         initial_state[14] = randn(rng)
-        pop_current[row, :] .= run_mass_model(initial_state, dt, time_range, params, time_span; rng)
+        rate_E = e_beta === nothing ? nothing : zeros(length(time_range))
+        pop_current[row, :] .= run_mass_model(initial_state, dt, time_range, params, time_span; rng, rate_E)
+        if e_beta !== nothing
+            output = view(pop_current, row, :)
+            e_beta[row] = all(isfinite, output) ?
+                          e_beta_ratio(rate_E, output, sampling_rate, e_beta_band) : NaN
+        end
     end
     return pop_current
 end
