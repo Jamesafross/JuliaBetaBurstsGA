@@ -237,12 +237,15 @@ Both micapipe file formats are read (0.1 `.txt`, 0.2 `.shape.gii`). The
 matrices go to `data/mica_mics/extracted_<PARCELLATION>/` (a rerun only
 fetches what is missing), then one group connectome is written:
 
-- cortex only: the empty medial-wall parcels are dropped and the last
-  regions of the matrix are kept as the cortex (micapipe puts subcortex,
-  hippocampus and, in 0.2, cerebellum first), checked against the
-  parcellation size; `--non-cortical-rows N` sets the count by hand. The
-  script prints which rows it kept and warns if SC and FC agree less than
-  usual (a sign that their regions don't line up);
+- cortex only: micapipe puts subcortex, hippocampus (and, in 0.2,
+  cerebellum) first, then the cortex with a medial-wall row per hemisphere.
+  In MICA-MICs the SC medial-wall rows carry streamlines, so they can't be
+  spotted as empty; the script tries every way the cortex can sit at the end
+  of the matrices (no / one / two medial-wall rows, before or after each
+  hemisphere) and keeps the one where the group SC and FC agree best, since
+  a shift of even one region breaks that agreement. The scores are printed
+  (`r = … SC: … | FC: …`, best first) so the choice can be checked;
+  `--non-cortical-rows N` sets the rows by hand;
 - `weights.csv`: mean SIFT2-weighted streamline count over all
   participants. Which connections are kept (`--sc-group`):
   - `distance` (default, recommended): distance-dependent consensus (Betzel
