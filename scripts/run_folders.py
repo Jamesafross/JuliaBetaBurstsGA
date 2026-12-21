@@ -3,7 +3,8 @@
 A run folder (GA_data, GA_data_rec1, CMAES_from_ga, Network_fit, ...) keeps
 its generations in a subfolder, run/generations/Gen<g>. Runs saved before
 that keep them directly in the run folder (run/Gen<g>); both are read.
-Same rules as src/io/generation_folders.jl.
+Same rules as src/io/generation_folders.jl. Also reads which MEG recording
+a run was fitted to.
 """
 
 import os
@@ -31,3 +32,20 @@ def generation_folders(run_dir):
             if match and os.path.isdir(os.path.join(parent, name)):
                 found.setdefault(int(match.group(1)), os.path.join(parent, name))
     return found
+
+
+def run_recording(run_dir):
+    """The MEG recording a run was fitted to: [fitness] recording in the run's
+    config_latest.toml (0, all recordings, if it isn't set or there is no file)."""
+    path = os.path.join(run_dir, "config_latest.toml")
+    if not os.path.isfile(path):
+        return 0
+    with open(path) as f:
+        section = ""
+        for line in f:
+            line = line.strip()
+            if line.startswith("["):
+                section = line.strip("[]")
+            elif section == "fitness" and re.match(r"recording\s*=", line):
+                return int(line.split("=")[1].split("#")[0])
+    return 0

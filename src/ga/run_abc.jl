@@ -227,19 +227,6 @@ function start_abc_population(settings; restart_gen = nothing)
     return population, previous_gen + 1
 end
 
-"""The `Gen<g>` numbers in a run folder (finished or not), from either folder layout."""
-function generation_numbers(run_dir::AbstractString)
-    numbers = Int[]
-    for folder in (run_dir, joinpath(run_dir, GENERATIONS_FOLDER))
-        isdir(folder) || continue
-        for name in readdir(folder)
-            m = match(r"^Gen(\d+)$", name)
-            m === nothing || push!(numbers, parse(Int, m.captures[1]))
-        end
-    end
-    return sort!(unique!(numbers))
-end
-
 """Epsilon for display: `none (prior)` in the first generation, where it is infinite."""
 fmt_epsilon(epsilon::Real) = isfinite(epsilon) ? fmt(epsilon) : "none (prior)"
 

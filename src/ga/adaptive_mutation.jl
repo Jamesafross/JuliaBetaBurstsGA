@@ -1,8 +1,8 @@
 # Adaptive mutation: the mutation rate and strength stay low while the GA is
 # improving and ramp up when the best fitness has stagnated for a while.
-# All the numbers come from [mutation] in config/ga/ga.toml (see
-# mutation_settings_from_config); DEFAULT_MUTATION_SETTINGS (src/types.jl) are
-# the values the GA used before they were configurable.
+# All the numbers come from [mutation] in config/ga/ga.toml;
+# DEFAULT_MUTATION_SETTINGS (src/types.jl) are the values the GA used before
+# they were configurable.
 
 """
     mutation_for_stagnation(stagnation, mutation_settings) -> (mutation_rate, mutation_strength)

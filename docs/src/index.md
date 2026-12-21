@@ -31,7 +31,7 @@ script started on one thread prints a warning.
     julia -t auto test/runtests.jl               # tests
 
 Other scripts in `scripts/`: `generation_report.jl GEN`, `convert_meg_to_jld2.jl`,
-`fitness_of_phenotype.jl GEN PH`, `threshold_test_data.jl`.
+`fitness_of_phenotype.jl GEN PH`.
 
 Copyable examples of every command are in [Command examples](@ref); the other tools are described in [Scripts](@ref).
 
@@ -61,6 +61,7 @@ Copyable examples of every command are in [Command examples](@ref); the other to
     config/                every setting, one small file per topic (see config/README.md)
       ga/                  GA, CMA-ES, sweep and pipeline settings
       network/             network model and network fit settings
+    cloud/                 run per_recording.jl on a Google Cloud spot VM (cloud.md)
     programs/              what you start (each has its usage at the top)
       main.jl              GA from a random population
       restart.jl           carry on a GA from a saved generation
@@ -80,7 +81,7 @@ Copyable examples of every command are in [Command examples](@ref); the other to
       types.jl             MassModelParameters, Phenotype, SolverParameters, bounds
       model/               neural mass model, Euler-Maruyama, parameter bounds
       ga/                  run_ga!, evaluation, fitness, selection, operators, CMA-ES
-      bursts/              HMM burst statistics, MEG reference, threshold method
+      bursts/              HMM burst statistics, MEG reference
       network/             78-region network model, connectome, network fits
       io/                  settings, logging, JSON output, reports, plots, email
     test/                  runtests.jl (and test_network.jl)

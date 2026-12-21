@@ -32,10 +32,7 @@ function write_log_line(level, message)
 end
 
 """Write an `INFO` line to the log file."""
-log_info(message)  = write_log_line("INFO",  message)
+log_info(message) = write_log_line("INFO",  message)
 
 """Write a `WARN` line to the log file."""
-log_warn(message)  = write_log_line("WARN",  message)
-
-"""Write an `ERROR` line to the log file."""
-log_error(message) = write_log_line("ERROR", message)
+log_warn(message) = write_log_line("WARN", message)

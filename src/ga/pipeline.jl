@@ -6,32 +6,6 @@
 # file that lets a stopped pipeline carry on: GA_data/pipeline_state.json.
 
 """
-    pipeline_settings_from_config(cfg) -> NamedTuple
-
-The `[pipeline]` settings:
-
-- `target_fitness`: switch once the best elite's mean fitness is at or
-  below this (0 turns it off);
-- `max_generations`: switch after this many GA generations
-  (0: `[ga] num_generations`);
-- `plateau_generations`: switch once the best elite mean has not improved
-  for this many generations (0 turns it off);
-- `plateau_tolerance`: the relative drop that counts as an improvement,
-  e.g. 0.01 = 1%, so noise-sized changes don't reset the count;
-- `min_evaluations`: a phenotype's mean fitness counts only once it has been
-  scored this many times (one lucky score is not enough);
-- `network_out_dir`: output folder of the network fit;
-- `network_threads`: Julia threads for the network fit (0: as many as the GA).
-
-Keys left out take their value from `DEFAULT_PIPELINE_SETTINGS`.
-"""
-function pipeline_settings_from_config(cfg::AbstractDict)
-    section = get(cfg, "pipeline", Dict{String,Any}())
-    return NamedTuple{keys(DEFAULT_PIPELINE_SETTINGS)}(
-        Tuple(get(section, String(name), default) for (name, default) in pairs(DEFAULT_PIPELINE_SETTINGS)))
-end
-
-"""
     best_elite(population; min_evaluations) -> (phenotype, index) or (nothing, nothing)
 
 The phenotype with the lowest mean fitness among those scored at least
@@ -80,7 +54,7 @@ end
 Why the GA should stop and hand over to the network fit, or `nothing` to
 carry on. `best_means` holds the best elite mean fitness of every GA
 generation so far (see `best_elite`) and `n_generations_done` how many GA
-generations have run; `settings` comes from `pipeline_settings_from_config`
+generations have run; `settings` comes from `settings_from_section(cfg, "pipeline", DEFAULT_PIPELINE_SETTINGS)`
 (with `max_generations` already filled in). The conditions are checked in
 the order target, plateau, maximum.
 """

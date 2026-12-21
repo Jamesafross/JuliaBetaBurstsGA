@@ -1337,8 +1337,8 @@ end
 
 @testset "summary emails" begin
     # off unless [email] enabled = true
-    default_email = email_settings_from_config(
-        check_config(read_config_files(GA_CONFIG_DIR)))
+    default_email = settings_from_section(
+        check_config(read_config_files(GA_CONFIG_DIR)), "email", DEFAULT_EMAIL_SETTINGS)
     @test !default_email.enabled && !email_due(default_email, 1, 3)
     email = merge(default_email, (enabled = true, every_n_generations = 5, to = "a@x.org, b@y.org",
                                   username_env = "GA_TEST_NO_SUCH_USER", password_env = "GA_TEST_NO_SUCH_PASSWORD"))
@@ -1376,8 +1376,8 @@ end
 end
 
 @testset "GA to network pipeline" begin
-    settings = merge(pipeline_settings_from_config(
-        check_config(read_config_files(GA_CONFIG_DIR))),
+    settings = merge(settings_from_section(
+        check_config(read_config_files(GA_CONFIG_DIR)), "pipeline", DEFAULT_PIPELINE_SETTINGS),
         (target_fitness = 0.0, max_generations = 50, plateau_generations = 3, plateau_tolerance = 0.02))
 
     # only phenotypes scored min_evaluations times count, so one lucky score can't win

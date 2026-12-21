@@ -98,23 +98,6 @@ def generation_folders(run_dir, first_gen, last_gen):
                   if gen >= first_gen and (last_gen is None or gen <= last_gen))
 
 
-def run_recording(run_dir):
-    """The MEG recording a run was fitted to: [fitness] recording in the run's
-    config_latest.toml (0, all recordings, if it isn't set or there is no file)."""
-    path = os.path.join(run_dir, "config_latest.toml")
-    if not os.path.isfile(path):
-        return 0
-    with open(path) as f:
-        section = ""
-        for line in f:
-            line = line.strip()
-            if line.startswith("["):
-                section = line.strip("[]")
-            elif section == "fitness" and re.match(r"recording\s*=", line):
-                return int(line.split("=")[1].split("#")[0])
-    return 0
-
-
 def read_meg_values(path, recording):
     """MEG values of one statistic: all recordings (recording 0) or only row
     `recording` (one row per recording, as in meg_data/real_data_files.txt)."""
@@ -366,7 +349,7 @@ def main():
     args = parser.parse_args()
     run_dirs, last_gen = split_inputs(args.inputs)
 
-    recording = args.recording if args.recording is not None else run_recording(run_dirs[0])
+    recording = args.recording if args.recording is not None else run_folders.run_recording(run_dirs[0])
     meg = {stat: read_meg_values(os.path.join(args.meg, f"real_data_{suffix}.txt"), recording)
            for stat, (suffix, _) in STATS.items()}
 

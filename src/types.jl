@@ -191,7 +191,7 @@ const DEFAULT_RANKING_SETTINGS = (
 
 """
 The `[pipeline]` settings used for keys the config leaves out (see
-`pipeline_settings_from_config`). They only matter when pipeline.jl is run.
+`settings_from_section`). They only matter when pipeline.jl is run.
 """
 const DEFAULT_PIPELINE_SETTINGS = (
     target_fitness = 0.0,                       # switch at this best elite mean fitness (0: off)

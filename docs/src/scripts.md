@@ -59,6 +59,5 @@ the same `--section.key=value` overrides. Examples you can copy are in
 
 | command | what it does |
 |---|---|
-| `scripts/threshold_test_data.jl` | compare threshold-based burst statistics with the HMM ones on a few random phenotypes |
 
 All Julia scripts are run as `julia -t auto scripts/<name>.jl` (or `julia scripts/<name>.jl` with `JULIA_NUM_THREADS=auto` set).

@@ -13,6 +13,7 @@ using Base64, CairoMakie
 
 """
 Email settings when `[email]` is missing: off. See config/ga for each key.
+Read with `settings_from_section(cfg, "email", DEFAULT_EMAIL_SETTINGS)`.
 """
 const DEFAULT_EMAIL_SETTINGS = (
     enabled = false,
@@ -26,17 +27,6 @@ const DEFAULT_EMAIL_SETTINGS = (
     attach_plots = true,
     subject_prefix = "[GA]",
 )
-
-"""
-    email_settings_from_config(cfg) -> NamedTuple
-
-The `[email]` settings, with `DEFAULT_EMAIL_SETTINGS` for anything missing.
-"""
-function email_settings_from_config(cfg::AbstractDict)
-    section = get(cfg, "email", Dict{String,Any}())
-    return NamedTuple{keys(DEFAULT_EMAIL_SETTINGS)}(
-        Tuple(get(section, String(name), default) for (name, default) in pairs(DEFAULT_EMAIL_SETTINGS)))
-end
 
 """
     email_recipients(email) -> Vector{String}

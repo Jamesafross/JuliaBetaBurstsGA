@@ -33,7 +33,7 @@ include(joinpath(@__DIR__, "..", "src", "setup", "init.jl"))
 const STATE_PATH = joinpath(ga_data_dir, "pipeline_state.json")
 const START_PHENOTYPE_PATH = joinpath(ga_data_dir, "pipeline_start_phenotype.json")
 
-pipeline_config = pipeline_settings_from_config(cfg)
+pipeline_config = settings_from_section(cfg, "pipeline", DEFAULT_PIPELINE_SETTINGS)
 pipeline_settings = merge(pipeline_config, (
     max_generations = pipeline_config.max_generations == 0 ? ga_settings.num_generations :
                       pipeline_config.max_generations,))
