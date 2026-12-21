@@ -77,6 +77,26 @@ julia -t auto programs/fc_fit.jl --fc_fit.target="meg" --fc_fit.out_dir=FC_fit_m
 python scripts/plot_fc.py 10 --fit-dir FC_fit
 ```
 
+## Fit the network's FC to fMRI FC on the MICA-MICs connectome
+
+```bash
+# once: download MICA-MICs from OSF and make the group connectome + fMRI FC
+julia scripts/download_mica_mics.jl                 # Schaefer 100 (recommended)
+julia scripts/download_mica_mics.jl aparc           # or another parcellation
+julia scripts/download_mica_mics.jl --list          # the parcellation names
+python scripts/plot_connectome.py data/connectome_mica_mics_schaefer100
+
+# fit coupling and velocity so the beta AEC matches the fMRI FC
+julia -t auto programs/fc_fit.jl --model.phenotype=GA_data/generations/Gen70 \
+    --connectome.dir=data/connectome_mica_mics_schaefer100 --connectome.region_order=as_saved \
+    --fc_fit.target=fmri --fc_fit.out_dir=FC_fit_mica_mics
+python scripts/plot_connectome.py --fit FC_fit_mica_mics        # latest generation
+
+# the burst fit on the same connectome (MEG burst stats, regions pooled)
+julia -t auto programs/network_fit.jl --connectome.dir=data/connectome_mica_mics_schaefer100 \
+    --connectome.region_order=as_saved --fit.out_dir=Network_fit_mica_mics
+```
+
 ## GA then network fit (pipeline)
 
 ```bash

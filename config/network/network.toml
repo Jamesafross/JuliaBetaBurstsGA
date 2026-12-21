@@ -7,8 +7,9 @@
 phenotype = "GA_data/generations/Gen1"
 
 [connectome]
-dir = "data/connectome"           # made by scripts/download_connectome.jl
-region_order = "nottingham"       # "nottingham" (all left, then all right) or "aal" (L/R alternating)
+dir = "data/connectome"           # made by scripts/download_connectome.jl (or download_mica_mics.jl)
+region_order = "nottingham"       # "nottingham" (all left, then all right), "aal" (L/R alternating),
+                                  # or "as_saved" for other parcellations (e.g. data/connectome_mica_mics_schaefer100)
 weight_transform = "log"          # "log" (log(1 + streamlines)) or "none"
 weight_normalisation = "mean_input"   # "mean_input" (average total input = 1), "max" or "none"
 

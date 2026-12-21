@@ -1,5 +1,7 @@
 # Fitting the network's beta functional connectivity (FC) to a target
-# matrix with CMA-ES: the structural connectome (by default) or the MEG FC.
+# matrix with CMA-ES: the structural connectome (by default), the MEG FC, or
+# the resting-state fMRI FC saved with the connectome (fc.csv, e.g. MICA-MICs
+# from scripts/download_mica_mics.jl).
 #
 # This is a separate optimisation from network_fit.jl, which fits the burst
 # statistics. Here a candidate's score is only how similar its beta
@@ -11,7 +13,7 @@
 #
 # with similarity "pearson", "spearman" or "eigenmodes" (see
 # src/network/structure_function.jl). Every candidate's AEC is also compared
-# with the structure and the MEG by every measure, for the record.
+# with the structure, the MEG and the fMRI FC by every measure, for the record.
 #
 # What is fitted (the genes) is the same kind of thing as in the burst fit
 # (see `fit_genes` in network_model_fit.jl): global coupling, conduction
@@ -43,29 +45,36 @@ function fc_fit_settings_from_config(config::AbstractDict; project_root::Abstrac
 end
 
 """
-    fc_targets(settings, structure, meg_aec) -> NamedTuple
+    fc_targets(settings, structure, meg_aec, fmri_fc = nothing) -> NamedTuple
 
 The matrices the candidates are compared with: `structure` (the scaled
-structural weights the network uses), `meg_aec` (or `nothing`), its
-eigenmodes `modes`, and `target`, the one the fitness uses. Throws if the
-fit targets the MEG and there is no MEG AEC.
+structural weights the network uses), `meg_aec` and `fmri_fc` (each may be
+`nothing`), the structure's eigenmodes `modes`, and `target`, the one the
+fitness uses. Throws if the fit targets a matrix that isn't there.
 """
-function fc_targets(settings, structure::AbstractMatrix, meg_aec)
+function fc_targets(settings, structure::AbstractMatrix, meg_aec, fmri_fc = nothing)
     if settings.target == "meg" && meg_aec === nothing
         throw(ArgumentError("[fc_fit] target = \"meg\" needs the MEG beta AEC " *
                             "(run scripts/meg_functional_connectivity.jl, see [analysis] meg_fc)"))
     end
+    if settings.target == "fmri" && fmri_fc === nothing
+        throw(ArgumentError("[fc_fit] target = \"fmri\" needs fc.csv in the connectome folder " *
+                            "(made by scripts/download_mica_mics.jl; see [connectome] dir)"))
+    end
+    if fmri_fc !== nothing && size(fmri_fc) != size(structure)
+        throw(ArgumentError("the fMRI FC is $(size(fmri_fc, 1)) regions, the connectome $(size(structure, 1))"))
+    end
     modes = structural_eigenmodes(structure; basis = settings.eigenmode_basis)
-    target = settings.target == "structure" ? structure : meg_aec
-    return (; structure, meg_aec, modes, target)
+    target = settings.target == "structure" ? structure : settings.target == "meg" ? meg_aec : fmri_fc
+    return (; structure, meg_aec, fmri_fc, modes, target)
 end
 
 """
     compare_fc(aec, targets, settings) -> Dict{String,Float64}
 
 Similarity of a candidate's AEC to the structure (every measure) and to the
-MEG AEC (Pearson and Spearman), keyed like `"structure_pearson"`. Comparisons
-that can't be made are left out.
+MEG AEC and fMRI FC (Pearson and Spearman), keyed like `"structure_pearson"`
+or `"fmri_spearman"`. Comparisons that can't be made are left out.
 """
 function compare_fc(aec::AbstractMatrix, targets, settings)
     comparisons = Dict{String,Float64}()
@@ -74,9 +83,10 @@ function compare_fc(aec::AbstractMatrix, targets, settings)
                                                               modes = targets.modes,
                                                               n_modes = settings.n_eigenmodes)
     end
-    if targets.meg_aec !== nothing
+    for (name, matrix) in (("meg", targets.meg_aec), ("fmri", get(targets, :fmri_fc, nothing)))
+        matrix === nothing && continue
         for measure in ("pearson", "spearman")
-            comparisons["meg_$measure"] = matrix_similarity(aec, targets.meg_aec; measure)
+            comparisons["$(name)_$measure"] = matrix_similarity(aec, matrix; measure)
         end
     end
     return comparisons
@@ -189,14 +199,16 @@ fc_fit_settings_id(genes::Vector{FitGene}, settings) =
 
 Write what scripts/plot_fc.py needs next to the candidates:
 `region_labels.txt`, `structure.csv` (the scaled structural weights),
-`meg_beta_aec.csv` (if there is one) and `fc_target.txt` (what the fit
-targets: "structure" or "meg").
+`meg_beta_aec.csv` and `fmri_fc.csv` (if there are) and `fc_target.txt`
+(what the fit targets: "structure", "meg" or "fmri").
 """
 function save_fc_fit_reference(out_dir::AbstractString, connectome::Connectome, targets, settings)
     mkpath(out_dir)
     writedlm(joinpath(out_dir, "region_labels.txt"), connectome.labels)
     writedlm(joinpath(out_dir, "structure.csv"), targets.structure, ',')
     targets.meg_aec === nothing || writedlm(joinpath(out_dir, "meg_beta_aec.csv"), targets.meg_aec, ',')
+    fmri_fc = get(targets, :fmri_fc, nothing)
+    fmri_fc === nothing || writedlm(joinpath(out_dir, "fmri_fc.csv"), fmri_fc, ',')
     write(joinpath(out_dir, "fc_target.txt"), settings.target * "\n")
     return out_dir
 end
@@ -265,6 +277,7 @@ function run_fc_fit!(setup; io::IO = stdout)
             best_structure_spearman = best_similarity("structure_spearman"),
             best_structure_eigenmodes = best_similarity("structure_eigenmodes"),
             best_meg_pearson = best_similarity("meg_pearson"),
+            best_fmri_pearson = best_similarity("fmri_pearson"),
             sigma = state.sigma,
             minutes = round(elapsed / 60; digits = 2),
         ))

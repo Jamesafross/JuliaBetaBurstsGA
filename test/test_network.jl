@@ -35,6 +35,48 @@
     inputs = network_inputs(scaled, conduction_delays_ms(connectome, 10.0), 0.1)
     @test inputs.sources[1] == [2, 3] && inputs.delay_steps[1] == [10, 20]
     @test inputs.longest_delay_steps == 30
+
+    # any parcellation: kept in its saved order, with its fMRI FC if saved
+    @test load_connectome(dir; region_order = "as_saved").labels == ["a", "b", "c"]
+    @test load_connectome_fc(dir) === nothing
+    writedlm(joinpath(dir, "fc.csv"), [1 0.2 0.1; 0.2 1 0.3; 0.1 0.3 1], ',')
+    @test load_connectome_fc(dir)[2, 3] == 0.3
+end
+
+@testset "group connectome (MICA-MICs)" begin
+    # upper-triangle files are mirrored, full ones kept symmetric
+    file = tempname()
+    writedlm(file, [0 2 3; 0 0 4; 0 0 0.0], ' ')
+    @test read_connectivity_matrix(file) == [0 2 3; 2 0 4; 3 4 0.0]
+    writedlm(file, [1 0.5; 0.5 1], ',')
+    @test read_connectivity_matrix(file) == [1 0.5; 0.5 1]
+
+    # 1 subcortical row, then 4 cortical parcels of which parcel 2 (a medial wall) is empty
+    function participant_sc(w)
+        m = zeros(5, 5)
+        m[1, 2:end] .= 9                       # subcortical connections: dropped
+        m[[2, 4, 5], [2, 4, 5]] = [0 w 1; w 0 2; 1 2 0]
+        return m
+    end
+    sc = [participant_sc(w) for w in (3.0, 0.0, 6.0)]
+    rows = common_cortical_rows(sc, 1)
+    @test rows == [2, 4, 5]
+    weights, lengths = group_structural_connectivity([m[rows, rows] for m in sc],
+                                                     [fill(10.0 * k, 3, 3) for k in 1:3]; consensus = 0.5)
+    @test weights[1, 2] ≈ 3 && weights[2, 3] ≈ 2      # mean over everyone (zeros included)
+    @test lengths[1, 2] ≈ 20                            # mean over the 2 who have it (10 and 30)
+    @test all(iszero, diag(weights)) && all(iszero, diag(lengths))
+    rare, _ = group_structural_connectivity([m[rows, rows] for m in sc], [ones(3, 3) for _ in 1:3]; consensus = 0.9)
+    @test rare[1, 2] == 0 && rare[2, 3] > 0             # in 2 of 3 participants only
+
+    fc = group_functional_connectivity([[1 0.5; 0.5 1], [1 -0.5; -0.5 1]])
+    @test abs(fc[1, 2]) < 1e-12 && fc[1, 1] == 1
+    @test group_functional_connectivity([[1 0.2; 0.2 1], [1 0.6; 0.6 1]])[1, 2] ≈ tanh((atanh(0.2) + atanh(0.6)) / 2)
+
+    @test parcellation_size("schaefer100") == 100 && parcellation_size("glasser360") == 360
+    @test parcellation_size("aparc") == 68 && parcellation_size("economo") === nothing
+    labels = schaefer_labels(["1\t7Networks_LH_Vis_1\t120 18 131 0", "2\t7Networks_RH_SalVentAttn_Med_3\t1 2 3 0", ""])
+    @test labels == ["Vis_1_L", "SalVentAttn_Med_3_R"] && schaefer_network(labels[2]) == "SalVentAttn"
 end
 
 params = random_mass_model_parameters(Xoshiro(36))      # a parameter set with a beta rhythm
@@ -252,6 +294,14 @@ end
     @test_throws ConfigError load_network_config(NETWORK_CONFIG_DIR;
                                                  args = ["--fc_fit.measure=\"eigenmodes\"", "--fc_fit.target=\"meg\""])
     @test_throws ArgumentError fc_targets(merge(settings, (target = "meg",)), uneven.weights, nothing)
+    @test_throws ArgumentError fc_targets(merge(settings, (target = "fmri",)), uneven.weights, nothing)
+    @test_throws ArgumentError fc_targets(merge(settings, (target = "fmri",)), uneven.weights, nothing, ones(2, 2))
+    fmri_fc = [1 0.4 0.2; 0.4 1 0.1; 0.2 0.1 1]
+    fmri_targets = fc_targets(merge(settings, (target = "fmri",)), uneven.weights, nothing, fmri_fc)
+    @test fmri_targets.target === fmri_fc
+    fmri_comparisons = compare_fc(fmri_fc, fmri_targets, merge(settings, (target = "fmri",)))
+    @test fmri_comparisons["fmri_pearson"] ≈ 1
+    @test fc_fitness(fmri_comparisons, merge(settings, (target = "fmri",))) ≈ 0 atol = 1e-12
 
     # fitness = 1 - the chosen similarity
     targets = fc_targets(settings, uneven.weights, nothing)

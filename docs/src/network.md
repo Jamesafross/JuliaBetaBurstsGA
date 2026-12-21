@@ -173,8 +173,9 @@ HMM is run, so a candidate costs about one network simulation. Settings are
 in `[fc_fit]` in `config/network/fc_fit.toml`:
 
 - `target`: `"structure"` (the connectome weights as the network uses them,
-  i.e. after `[connectome]` weight_transform) or `"meg"` (the MEG beta AEC,
-  `[analysis] meg_fc`).
+  i.e. after `[connectome]` weight_transform), `"meg"` (the MEG beta AEC,
+  `[analysis] meg_fc`) or `"fmri"` (`fc.csv` in the connectome folder; see
+  the MICA-MICs section below).
 - `measure`:
   - `"pearson"`: correlation of the upper triangles (each connection once);
   - `"spearman"`: the same on ranks, so the skewed spread of structural
@@ -212,6 +213,67 @@ against what it was fitted to (the structure by default; `--against meg`
 for the MEG).
 
 Code: `src/network/structure_fc_fit.jl`, `src/network/structure_function.jl`.
+
+## Fitting to resting-state fMRI FC on the MICA-MICs connectome
+
+MICA-MICs (Royer et al. 2022, *Scientific Data* 9:569; https://osf.io/j532r/)
+shares processed SC, tract lengths and resting-state fMRI FC for 50 healthy
+adults in 18 parcellations, so the network can be put on a measured
+connectome with a measured FC to fit, without running tractography.
+
+    julia scripts/download_mica_mics.jl                   # once: data/connectome_mica_mics_schaefer100/
+    python scripts/plot_connectome.py data/connectome_mica_mics_schaefer100
+    julia -t auto programs/fc_fit.jl --model.phenotype=GA_data/generations/Gen70 \
+        --connectome.dir=data/connectome_mica_mics_schaefer100 --connectome.region_order=as_saved \
+        --fc_fit.target=fmri --fc_fit.out_dir=FC_fit_mica_mics
+    python scripts/plot_connectome.py --fit FC_fit_mica_mics
+
+`download_mica_mics.jl [PARCELLATION]` finds the participants' matrix files
+through the OSF API (no login), downloads them to `data/mica_mics/` (a rerun
+only fetches what is missing), and writes one group connectome:
+
+- cortex only: the first 14 rows of each matrix (7 subcortical structures
+  incl. hippocampus per hemisphere) and the empty medial-wall parcels are
+  dropped, and the number left is checked against the parcellation
+  (`--non-cortical-rows N` if that check fails);
+- `weights.csv`: mean SIFT2-weighted streamline count, connections kept if at
+  least half the participants have them (`--consensus`);
+- `tract_lengths_mm.csv`: mean edge length over those who have it;
+- `fc.csv`: Fisher-z mean of the fMRI correlations;
+- `labels.txt`: for Schaefer, `Vis_1_L` etc. (network, hemisphere), from the
+  atlas authors; otherwise numbered.
+
+`--list` shows the parcellation names; `--local DIR` builds from files you
+already have (e.g. from the CONP portal), without downloading.
+
+**Parcellation.** `schaefer100` is the default and the recommended start:
+100 cortical regions, close to the 78 AAL regions the model has been run on
+(so similar cost), and its 7 resting-state networks make the plots readable
+(within/between-network FC). `aparc` (68, Desikan-Killiany) is cheaper and
+anatomical; `schaefer200`/`schaefer400` or `glasser360` for finer scales,
+at roughly proportional cost.
+
+`region_order = "as_saved"` uses the connectome in its saved order (any
+parcellation). The MEG beta AEC is in AAL 78, so with another parcellation
+it is not compared (said in the log); the burst statistics are pooled over
+regions and still compared with the MEG as before, so `network_fit.jl`
+also runs on this connectome.
+
+`target = "fmri"` fits the model's beta AEC to `fc.csv` (fitness 1 −
+Pearson r, or `measure = "spearman"`); every candidate is also compared with
+the structure, and `progress.csv` has `best_fmri_pearson`. Envelope (AEC)
+FC of band-limited activity is the usual model counterpart of fMRI FC, which
+reflects slow (< 0.1 Hz) co-fluctuations: the AEC is computed on 1 s
+envelope windows (`[analysis] envelope_window_s`), so it is the slow part
+that is compared.
+
+`plot_connectome.py FOLDER` draws the connectome (SC, tract lengths, FC by
+hemisphere and network; SC-FC and FC-distance scatters; region strengths).
+`plot_connectome.py --fit FIT_DIR [GEN]` draws a fit: progress, model AEC
+next to the fMRI FC, every pair, network-by-network means, and region
+strengths. `plot_fc.py GEN --fit-dir FIT_DIR` also works (`--against fmri`).
+
+Code: `src/network/group_connectome.jl`, `scripts/download_mica_mics.jl`.
 
 Code: `src/network/` (`connectome.jl`, `network_model.jl`,
 `regional_heterogeneity.jl`, `functional_connectivity.jl`,
