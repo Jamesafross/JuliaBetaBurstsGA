@@ -23,4 +23,5 @@ population_size = 0        # 0 = 4 + 3 ln(number of genes)
 start_sigma = 0.2
 num_trials = 1             # network runs per candidate (their AECs averaged)
 evaluate_mean = true       # also score the distribution mean each generation (Phenotype1)
+plots = true               # save Gen<g>/fc_fit.png every generation (target, best AEC, mean of the best 5, progress)
 seed = 1

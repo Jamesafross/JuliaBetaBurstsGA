@@ -12,8 +12,14 @@
 #                                                        # (DIR holds the sub-HC* folders)
 #
 # Options:
-#   --consensus 0.5         keep a structural connection if at least this share
-#                           of the participants have it
+#   --sc-group distance     how the group SC picks its connections:
+#                           "distance" (default): distance-dependent consensus
+#                           (Betzel et al. 2019): in each tract-length bin, keep as
+#                           many connections as a participant has there, the most
+#                           consistent ones, so long-range tracts survive;
+#                           "consensus": keep those at least --consensus of the
+#                           participants have
+#   --consensus 0.5         the share for --sc-group consensus
 #   --non-cortical-rows N   rows before the cortex in each matrix; by default
 #                           ("auto") the empty parcels (medial walls) are dropped
 #                           and the cortex is the last regions of the matrix (the
@@ -70,7 +76,7 @@ matrix_file_pattern(parcellation) = Regex("_atlas-$(parcellation)_desc-(sc|edgeL
 # ---------------------------------------------------------------- arguments
 
 function parse_arguments(args)
-    options = Dict{String,Any}("parcellation" => "schaefer100", "consensus" => 0.5,
+    options = Dict{String,Any}("parcellation" => "schaefer100", "consensus" => 0.5, "sc_group" => "distance",
                                "non_cortical_rows" => nothing, "local" => nothing, "list" => false,
                                "whole" => false)
     i = 1
@@ -80,11 +86,12 @@ function parse_arguments(args)
             options["list"] = true
         elseif arg == "--whole"
             options["whole"] = true
-        elseif arg in ("--local", "--consensus", "--non-cortical-rows")
+        elseif arg in ("--local", "--consensus", "--non-cortical-rows", "--sc-group")
             i < length(args) || error("$arg needs a value")
             value = args[i += 1]
             arg == "--local" && (options["local"] = abspath(value))
             arg == "--consensus" && (options["consensus"] = parse(Float64, value))
+            arg == "--sc-group" && (options["sc_group"] = value)
             arg == "--non-cortical-rows" && (options["non_cortical_rows"] = value == "auto" ? nothing : parse(Int, value))
         elseif startswith(arg, "--")
             error("unknown option $arg")
@@ -288,16 +295,24 @@ function build_group_connectome(options)
     end
     n_regions = length(sc_rows)
 
-    weights, lengths_mm = group_structural_connectivity([m[sc_rows, sc_rows] for m in sc_full],
-                                                        [m[sc_rows, sc_rows] for m in length_full];
-                                                        consensus = options["consensus"])
-    fc = group_functional_connectivity([m[fc_rows, fc_rows] for m in fc_full])
     labels = region_labels(parcellation, n_regions)
+    sc_cortex = [m[sc_rows, sc_rows] for m in sc_full]
+    weights, lengths_mm = group_structural_connectivity(sc_cortex, [m[sc_rows, sc_rows] for m in length_full];
+                                                        method = options["sc_group"], consensus = options["consensus"],
+                                                        hemisphere = [label[end] for label in labels])
+    fc_cortex = [m[fc_rows, fc_rows] for m in fc_full]
+    fc = group_functional_connectivity(fc_cortex)
 
     out_dir = joinpath(PROJECT_ROOT, "data", "connectome_mica_mics_$(parcellation)")
     save_connectome(out_dir, Connectome(labels, weights, lengths_mm))
     writedlm(joinpath(out_dir, "fc.csv"), fc, ',')
     writedlm(joinpath(out_dir, "subjects.txt"), [p[1] for p in participants])
+    # for the plots: how many participants have each connection, and how much
+    # each participant's FC is like the group's
+    writedlm(joinpath(out_dir, "sc_consistency.csv"), mean([m .> 0 for m in sc_cortex]), ',')
+    upper_pairs = triu(trues(n_regions, n_regions), 1)
+    writedlm(joinpath(out_dir, "fc_participant_vs_group.csv"),
+             [cor(m[upper_pairs], fc[upper_pairs]) for m in fc_cortex], ',')
     write(joinpath(out_dir, "README.md"), readme_text(parcellation, length(participants), n_regions, options))
 
     off_diagonal = .!I(n_regions)
@@ -324,8 +339,11 @@ readme_text(parcellation, n_participants, n_regions, options) = """
     using it. Participants consented to open sharing of their anonymised data.
 
     - `weights.csv`: structural connectivity (micapipe SIFT2-weighted streamline
-      counts), mean over participants, kept where at least $(options["consensus"]) of them
-      have the connection.
+      counts), mean over participants; connections chosen by
+      $(options["sc_group"] == "distance" ? "distance-dependent consensus (Betzel et al. 2019, Network Neuroscience 3:475)" :
+        "consensus: at least $(options["consensus"]) of the participants have them").
+    - `sc_consistency.csv`: share of participants with each connection;
+      `fc_participant_vs_group.csv`: each participant's FC correlation with the group FC.
     - `tract_lengths_mm.csv`: mean edge length (mm) over the participants who have it.
     - `fc.csv`: resting-state fMRI FC, Pearson r, Fisher z mean over participants.
     - `labels.txt`: $n_regions cortical regions (left hemisphere, then right); for

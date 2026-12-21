@@ -72,6 +72,26 @@ end
     rare, _ = group_structural_connectivity([m[rows, rows] for m in sc], [ones(3, 3) for _ in 1:3]; consensus = 0.9)
     @test rare[1, 2] == 0 && rare[2, 3] > 0             # in 2 of 3 participants only
 
+    # distance-dependent consensus: per length bin, as many connections as a
+    # participant has there, the most consistent first
+    lengths4 = [0 10 20 90; 10 0 30 80; 20 30 0 70; 90 80 70 0.0]
+    function four(edges)
+        m = falses(4, 4)
+        for (i, j) in edges
+            m[i, j] = m[j, i] = true
+        end
+        return m
+    end
+    present = [four([(1, 2), (1, 4)]), four([(1, 2), (2, 4)]), four([(1, 2), (1, 4)])]
+    mask = distance_consensus_mask(present, lengths4, ["L", "L", "L", "L"]; n_bins = 2)
+    @test mask[1, 2] && mask[1, 4] && !mask[2, 4] && !mask[1, 3]   # 1 short and 1 long kept
+    @test sum(mask) ÷ 2 == 2                                         # a participant's density
+    sc4 = [Float64.(m) for m in present]
+    w, _ = group_structural_connectivity(sc4, [lengths4 for _ in 1:3]; method = "distance",
+                                         hemisphere = ["L", "L", "L", "L"])
+    @test w[1, 4] ≈ 2 / 3 && w[2, 4] == 0
+    @test_throws ArgumentError group_structural_connectivity(sc4, [lengths4 for _ in 1:3]; method = "distance")
+
     fc = group_functional_connectivity([[1 0.5; 0.5 1], [1 -0.5; -0.5 1]])
     @test abs(fc[1, 2]) < 1e-12 && fc[1, 1] == 1
     @test group_functional_connectivity([[1 0.2; 0.2 1], [1 0.6; 0.6 1]])[1, 2] ≈ tanh((atanh(0.2) + atanh(0.6)) / 2)

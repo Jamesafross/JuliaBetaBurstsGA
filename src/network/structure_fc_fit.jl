@@ -39,7 +39,7 @@ global coupling starts at `[coupling] global_coupling`.
 function fc_fit_settings_from_config(config::AbstractDict; project_root::AbstractString)
     fit = config["fc_fit"]
     objective = (target = fit["target"], measure = fit["measure"], eigenmode_basis = fit["eigenmode_basis"],
-                 n_eigenmodes = fit["n_eigenmodes"], duration_ms = fit["duration_ms"])
+                 n_eigenmodes = fit["n_eigenmodes"], duration_ms = fit["duration_ms"], plots = fit["plots"])
     return merge(objective, shared_fit_settings(fit, config; project_root),
                  (start_global_coupling = config["coupling"]["global_coupling"],))
 end
@@ -224,7 +224,8 @@ and the targets (see fc_fit.jl). Each generation:
    first, with `evaluate_mean`);
 2. simulate and score them all on the same noise;
 3. update the CMA-ES distribution from the ranking (failures last);
-4. write `Gen<g>/summary.txt`, `progress.csv` and the state.
+4. write `Gen<g>/summary.txt`, `progress.csv`, `Gen<g>/fc_fit.png` (with
+   `[fc_fit] plots`; see fc_fit_plots.jl) and the state.
 """
 function run_fc_fit!(setup; io::IO = stdout)
     settings, genes = setup.settings, setup.genes
@@ -281,6 +282,14 @@ function run_fc_fit!(setup; io::IO = stdout)
             sigma = state.sigma,
             minutes = round(elapsed / 60; digits = 2),
         ))
+        if get(settings, :plots, false) && results[best].aec !== nothing
+            try
+                plot_fc_fit_generation(joinpath(gen_dir, "fc_fit.png"), settings.out_dir, gen, results[best].aec,
+                                       setup.targets, settings, setup.connectome.labels)
+            catch e
+                log_info("FC fit gen $gen: figure not made: $(sprint(showerror, e))")
+            end
+        end
         save_cmaes_state_files("fit_state.json", settings.out_dir, gen_dir, state; generation = gen, settings_id)
     end
     return state

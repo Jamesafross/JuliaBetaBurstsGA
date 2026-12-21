@@ -7,14 +7,17 @@ Run by hand (not part of any run). Needs numpy and matplotlib.
 
     python scripts/plot_connectome.py data/connectome_mica_mics_schaefer100
 
-   Saves connectome.png in that folder, six panels:
+   Saves connectome.png in that folder:
      - structural weights (log 1 + w), tract lengths and fMRI FC as matrices,
        regions ordered left then right hemisphere and, for Schaefer, by
        network (lines between hemispheres and networks);
      - FC against structural weight for every pair of regions (connected
        pairs; their correlation is the usual "SC-FC coupling", ~0.3-0.5);
      - FC against tract length (FC falls with distance);
-     - each region's total structural input against its total FC.
+     - each region's total structural input against its total FC;
+     - how the group was made (if download_mica_mics.jl saved it): the share
+       of participants with each connection, each participant's FC
+       correlation with the group FC, and the spread of group weights.
 
 2. An FC fit (programs/fc_fit.jl) on that connectome:
 
@@ -32,6 +35,15 @@ Run by hand (not part of any run). Needs numpy and matplotlib.
        as one block matrix each), so you can see which systems the model
        gets right;
      - each region's total model AEC against its total target FC.
+
+3. The best few candidates of a whole FC fit against the target:
+
+    python scripts/plot_connectome.py --fit FC_fit_mica_mics --top 4
+
+   Saves fc_fit_top4.png in the fit folder: the target, the N best
+   candidates (lowest fitness over all generations so far) and the mean of
+   their AECs as matrices in the same region order, each with its scatter
+   against the target and its correlation, and their coupling and velocity.
 
 Region names come from labels.txt (connectome) or region_labels.txt (fit).
 Schaefer names look like "Vis_1_L": network first, hemisphere last.
@@ -192,7 +204,10 @@ def plot_connectome(folder, out):
     log_weights = np.log1p(weights)
     colours = [NETWORK_COLOURS.get(network_of(label), "C0") for label in labels]
 
-    figure, axes = plt.subplots(2, 3, figsize=(15, 9.5))
+    consistency = take(read_matrix(os.path.join(folder, "sc_consistency.csv")))
+    participant_fc = os.path.join(folder, "fc_participant_vs_group.csv")
+    participant_fc = np.loadtxt(participant_fc, delimiter=",", ndmin=1) if os.path.isfile(participant_fc) else None
+    figure, axes = plt.subplots(3, 3, figsize=(15, 14))
     draw_matrix(axes[0, 0], figure, log_weights, labels, "structure: log(1 + weight)")
     if lengths is not None:
         draw_matrix(axes[0, 1], figure, np.where(weights > 0, lengths, np.nan), labels,
@@ -214,6 +229,28 @@ def plot_connectome(folder, out):
     else:
         for axis in axes[1]:
             axis.axis("off")
+    if consistency is not None:
+        draw_matrix(axes[2, 0], figure, consistency, labels, "share of participants with the connection",
+                    cmap="cividis")
+    else:
+        axes[2, 0].axis("off")
+    if participant_fc is not None:
+        axes[2, 1].hist(participant_fc, bins=15, color="C1")
+        axes[2, 1].set_xlabel("participant FC vs group FC (r)")
+        axes[2, 1].set_ylabel("participants")
+        axes[2, 1].set_title(f"{participant_fc.size} participants: median r {np.median(participant_fc):.2f}")
+    else:
+        axes[2, 1].axis("off")
+    kept = upper(weights) > 0
+    axes[2, 2].hist(upper(log_weights)[kept], bins=40, color="C0")
+    axes[2, 2].set_xlabel("log(1 + group weight), kept connections")
+    axes[2, 2].set_ylabel("connections")
+    if lengths is not None:
+        twin = axes[2, 2].inset_axes([0.58, 0.55, 0.38, 0.4])
+        twin.hist(upper(lengths)[kept], bins=30, color="C3")
+        twin.set_title("tract length (mm)", fontsize=7)
+        twin.tick_params(labelsize=6)
+    axes[2, 2].set_title("group weights")
     off = ~np.eye(len(labels), dtype=bool)
     figure.suptitle(f"{os.path.basename(os.path.normpath(folder))}: {len(labels)} regions, "
                     f"{100 * (weights[off] > 0).mean():.0f}% of pairs connected")
@@ -323,15 +360,89 @@ def plot_fit(fit_dir, gen, phenotype, out):
     print(f"Saved {out}")
 
 
+def all_candidates(fit_dir):
+    """(fitness, generation, number, folder) of every scored candidate with a
+    beta_aec.csv, best first; repeats of the same genes (the CMA-ES mean can
+    be scored again) are kept once."""
+    found, seen = [], set()
+    for gen in range(1, 10000):
+        gen_dir = run_folders.generation_dir(fit_dir, gen)
+        if not os.path.isdir(gen_dir):
+            if gen > 1 and not os.path.isdir(run_folders.generation_dir(fit_dir, gen + 1)):
+                break
+            continue
+        for name in os.listdir(gen_dir):
+            if not name.startswith("Phenotype"):
+                continue
+            number = int(name[len("Phenotype"):])
+            folder = os.path.join(gen_dir, name)
+            json_path = os.path.join(folder, f"network{number}.json")
+            if not (os.path.isfile(json_path) and os.path.isfile(os.path.join(folder, "beta_aec.csv"))):
+                continue
+            with open(json_path) as f:
+                info = json.load(f)
+            key = tuple(np.round(info.get("genes", []), 6))
+            if info["fitness"] >= 1e8 or key in seen:
+                continue
+            seen.add(key)
+            found.append((info["fitness"], gen, number, folder, info.get("values", {})))
+    return sorted(found, key=lambda c: c[0])
+
+
+def plot_top(fit_dir, n_top, out):
+    """The target, the n_top best candidates and their mean, with scatters."""
+    candidates = all_candidates(fit_dir)[:n_top]
+    if not candidates:
+        sys.exit(f"no scored candidates in {fit_dir}")
+    target_kind = open(os.path.join(fit_dir, "fc_target.txt")).read().strip() \
+        if os.path.isfile(os.path.join(fit_dir, "fc_target.txt")) else "structure"
+    target_file, target_name = {"fmri": ("fmri_fc.csv", "fMRI FC"), "meg": ("meg_beta_aec.csv", "MEG AEC"),
+                                "structure": ("structure.csv", "structure")}[target_kind]
+    target = read_matrix(os.path.join(fit_dir, target_file))
+    models = [read_matrix(os.path.join(c[3], "beta_aec.csv")) for c in candidates]
+    labels = read_labels(os.path.join(fit_dir, "region_labels.txt"), target.shape[0])
+    order = region_order(labels)
+    reorder = lambda m: m[np.ix_(order, order)]
+    target, models = reorder(target), [reorder(m) for m in models]
+    labels = [labels[i] for i in order]
+    mean_model = np.mean(models, axis=0)
+
+    columns = len(models) + 2
+    figure, axes = plt.subplots(2, columns, figsize=(3.6 * columns, 7.4))
+    draw_matrix(axes[0, 0], figure, target, labels, f"target: {target_name}",
+                cmap="RdBu_r" if target_kind == "fmri" else "viridis", symmetric=target_kind == "fmri")
+    axes[1, 0].axis("off")
+    for k, (model, candidate) in enumerate(zip(models + [mean_model], candidates + [None]), start=1):
+        if candidate is None:
+            title = f"mean of the top {len(models)}"
+        else:
+            fitness, gen, number, _, values = candidate
+            g, v = values.get("global_coupling"), values.get("conduction_velocity")
+            title = f"#{k}: Gen {gen} P{number}, fit {fitness:.3f}"
+            if g is not None and v is not None:
+                title += f"\nG {g:.2f}, v {v:.1f} m/s"
+        draw_matrix(axes[0, k], figure, model, labels, title)
+        axes[0, k].title.set_fontsize(8)
+        draw_scatter(axes[1, k], upper(target), upper(model), target_name, "model AEC", size=2)
+    figure.suptitle(f"{fit_dir}: best {len(models)} candidates against the {target_name}")
+    figure.tight_layout()
+    out = out or os.path.join(fit_dir, f"fc_fit_top{len(models)}.png")
+    figure.savefig(out, dpi=150)
+    print(f"Saved {out}")
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("folder", nargs="?", help="connectome folder (labels.txt, weights.csv, ...)")
     p.add_argument("gen", nargs="?", type=int, help="with --fit: generation (default: the latest)")
     p.add_argument("--fit", metavar="FIT_DIR", help="plot an FC fit's output folder instead")
     p.add_argument("--phenotype", type=int, help="with --fit: candidate number (default: the best)")
+    p.add_argument("--top", type=int, help="with --fit: plot the best N candidates of the whole fit instead")
     p.add_argument("--out", help="output file")
     args = p.parse_args()
-    if args.fit:
+    if args.fit and args.top:
+        plot_top(args.fit, args.top, args.out)
+    elif args.fit:
         gen = args.gen if args.gen is not None else (int(args.folder) if args.folder and args.folder.isdigit() else None)
         plot_fit(args.fit, gen, args.phenotype, args.out)
     elif args.folder:

@@ -29,6 +29,8 @@ Network_fit/
 network_fit_log.txt
 network_fit_log.txt.old
 FC_fit/
+FC_fit_*/
+fc_fit_console.txt
 fc_fit_log.txt
 fc_fit_log.txt.old
 data/connectome/*.csv
