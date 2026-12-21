@@ -85,3 +85,4 @@ Pipeline_network_fit/
 # Google Cloud settings for cloud/gcp.sh (see cloud/gcp.env.example)
 cloud/gcp.env
 per_recording_cloud.txt
+FC_sweep/
