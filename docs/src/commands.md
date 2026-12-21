@@ -94,6 +94,11 @@ julia -t auto programs/fc_fit.jl --model.phenotype=GA_data/generations/Gen70 \
 python scripts/plot_connectome.py --fit FC_fit_mica_mics_bold --top 4   # the 4 best of the whole fit vs the fMRI FC
 # (the fit also saves FC_fit_mica_mics_bold/generations/Gen<g>/fc_fit.png every generation)
 
+# how the model FC changes with the coupling G (one run per G, the GA's best phenotype)
+julia -t auto scripts/fc_coupling_sweep.jl 0,1,2,5,10,20,40 --model.phenotype=GA_data_pooled/generations/Gen70 \
+    --connectome.dir=data/connectome_mica_mics_schaefer100 --connectome.region_order=as_saved
+# -> FC_sweep/<time>/fc_sweep.png (matrices, r with the fMRI FC and mean FC against G) and fc_sweep.csv
+
 # on the cloud VM, next to the GA runs (low priority, 8 threads)
 cloud/gcp.sh fc-fit            # MICA-MICs Schaefer 100 vs fMRI FC, from the pooled GA's best phenotype
 cloud/gcp.sh fc-log
