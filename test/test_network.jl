@@ -61,6 +61,9 @@ end
     sc = [participant_sc(w) for w in (3.0, 0.0, 6.0)]
     rows = common_cortical_rows(sc, 1)
     @test rows == [2, 4, 5]
+    @test cortical_rows(sc; n_non_cortical = 1) == [2, 4, 5]
+    @test cortical_rows(sc; n_cortical = 2) == [4, 5]          # auto: last non-empty rows
+    @test_throws ErrorException cortical_rows(sc)
     weights, lengths = group_structural_connectivity([m[rows, rows] for m in sc],
                                                      [fill(10.0 * k, 3, 3) for k in 1:3]; consensus = 0.5)
     @test weights[1, 2] ≈ 3 && weights[2, 3] ≈ 2      # mean over everyone (zeros included)

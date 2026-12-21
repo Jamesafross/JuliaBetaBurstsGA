@@ -228,14 +228,21 @@ connectome with a measured FC to fit, without running tractography.
         --fc_fit.target=fmri --fc_fit.out_dir=FC_fit_mica_mics
     python scripts/plot_connectome.py --fit FC_fit_mica_mics
 
-`download_mica_mics.jl [PARCELLATION]` finds the participants' matrix files
-through the OSF API (no login), downloads them to `data/mica_mics/` (a rerun
-only fetches what is missing), and writes one group connectome:
+`download_mica_mics.jl [PARCELLATION]` finds the micapipe zips on OSF
+(`MICs/derivatives/micapipe/micapipe_MICs_v1.*.zip`) through the OSF API (no
+login) and has `scripts/mica_mics_zip.py` (Python + numpy) read only the
+matrices out of them with HTTP range requests, so a few MB are downloaded
+rather than the whole archive (`--whole` downloads it all if OSF refuses).
+Both micapipe file formats are read (0.1 `.txt`, 0.2 `.shape.gii`). The
+matrices go to `data/mica_mics/extracted_<PARCELLATION>/` (a rerun only
+fetches what is missing), then one group connectome is written:
 
-- cortex only: the first 14 rows of each matrix (7 subcortical structures
-  incl. hippocampus per hemisphere) and the empty medial-wall parcels are
-  dropped, and the number left is checked against the parcellation
-  (`--non-cortical-rows N` if that check fails);
+- cortex only: the empty medial-wall parcels are dropped and the last
+  regions of the matrix are kept as the cortex (micapipe puts subcortex,
+  hippocampus and, in 0.2, cerebellum first), checked against the
+  parcellation size; `--non-cortical-rows N` sets the count by hand. The
+  script prints which rows it kept and warns if SC and FC agree less than
+  usual (a sign that their regions don't line up);
 - `weights.csv`: mean SIFT2-weighted streamline count, connections kept if at
   least half the participants have them (`--consensus`);
 - `tract_lengths_mm.csv`: mean edge length over those who have it;
