@@ -14,8 +14,15 @@
 # Options:
 #   --consensus 0.5         keep a structural connection if at least this share
 #                           of the participants have it
-#   --non-cortical-rows 14  rows before the cortex in each matrix (7 subcortical
-#                           structures + hippocampus per hemisphere, as in the paper)
+#   --non-cortical-rows N   rows before the cortex in each matrix; by default
+#                           ("auto") the empty parcels (medial walls) are dropped
+#                           and the cortex is the last regions of the matrix (the
+#                           subcortex, hippocampus and cerebellum come first)
+#   --whole                 download the whole zip if OSF won't serve it in parts
+#
+# Needs python3 with numpy (as the plot scripts): scripts/mica_mics_zip.py
+# reads the matrices out of the micapipe zips on OSF with HTTP range requests,
+# so only a few MB are downloaded, not the whole archive.
 #
 # Writes data/connectome_mica_mics_<PARCELLATION>/:
 #   labels.txt, weights.csv, tract_lengths_mm.csv   the connectome, as
@@ -23,20 +30,20 @@
 #   fc.csv                  group resting-state fMRI FC (Pearson r, Fisher z mean)
 #   subjects.txt            the participants used
 #   README.md               source, licence and how it was made
-# and keeps the downloaded participant files in data/mica_mics/ (a rerun
-# downloads only what is missing).
+# and keeps the participants' matrices in data/mica_mics/extracted_<PARCELLATION>/
+# (a rerun fetches only what is missing).
 #
 # Then use it with --connectome.dir=data/connectome_mica_mics_<PARCELLATION>
 # --connectome.region_order=as_saved (see docs/src/network.md).
 #
 # Source: Royer et al. (2022) "An open MRI dataset for multiscale
 # neuroscience", Scientific Data 9:569, https://doi.org/10.1038/s41597-022-01682-y;
-# OSF project https://osf.io/j532r/ (also on the CONP portal). Files are
-# found through the OSF API (https://api.osf.io/v2/), no login needed.
-# Matrices are micapipe output, named like
-#   sub-HC001/ses-01/dwi/sub-HC001_ses-01_space-dwinative_atlas-schaefer100_desc-sc.txt
-#   sub-HC001/ses-01/dwi/..._atlas-schaefer100_desc-edgeLength.txt
-#   sub-HC001/ses-01/func/sub-HC001_ses-01_space-fsnative_atlas-schaefer100_desc-fc.txt
+# OSF project https://osf.io/j532r/ (also on the CONP portal). The micapipe
+# output is in MICs/derivatives/micapipe/micapipe_MICs_v1.*.zip, found through
+# the OSF API (https://api.osf.io/v2/), no login needed. Inside, the matrices
+# are micapipe 0.1 text files (..._atlas-schaefer100_desc-sc.txt,
+# _desc-edgeLength.txt, _desc-fc.txt) or micapipe 0.2 GIFTI files
+# (..._atlas-schaefer-100_..._full-connectome.shape.gii etc.); both are read.
 
 include(joinpath(@__DIR__, "..", "src", "setup", "activate_project.jl"))
 
@@ -59,24 +66,26 @@ schaefer_order_url(n) = "https://raw.githubusercontent.com/ThomasYeoLab/CBIG/" *
     "brain_parcellation/Schaefer2018_LocalGlobal/Parcellations/MNI/Schaefer2018_$(n)Parcels_7Networks_order.txt"
 
 matrix_file_pattern(parcellation) = Regex("_atlas-$(parcellation)_desc-(sc|edgeLength|fc)\\.txt\$")
-const ANY_MATRIX_FILE = r"_atlas-([A-Za-z0-9.\-]+)_desc-(sc|edgeLength|fc)\.txt$"
 
 # ---------------------------------------------------------------- arguments
 
 function parse_arguments(args)
     options = Dict{String,Any}("parcellation" => "schaefer100", "consensus" => 0.5,
-                               "non_cortical_rows" => 14, "local" => nothing, "list" => false)
+                               "non_cortical_rows" => nothing, "local" => nothing, "list" => false,
+                               "whole" => false)
     i = 1
     while i <= length(args)
         arg = args[i]
         if arg == "--list"
             options["list"] = true
+        elseif arg == "--whole"
+            options["whole"] = true
         elseif arg in ("--local", "--consensus", "--non-cortical-rows")
             i < length(args) || error("$arg needs a value")
             value = args[i += 1]
             arg == "--local" && (options["local"] = abspath(value))
             arg == "--consensus" && (options["consensus"] = parse(Float64, value))
-            arg == "--non-cortical-rows" && (options["non_cortical_rows"] = parse(Int, value))
+            arg == "--non-cortical-rows" && (options["non_cortical_rows"] = value == "auto" ? nothing : parse(Int, value))
         elseif startswith(arg, "--")
             error("unknown option $arg")
         else
@@ -124,49 +133,65 @@ function osf_nodes()
 end
 
 """
-    find_matrix_files(wanted) -> Vector{(path, download_url)}
+    find_micapipe_zips() -> Vector{(name, download_url, size_bytes)}
 
-Walk the OSF storage of the project and its components and collect the
-files whose name matches `wanted` (a Regex), as (path in the project,
-download link). Archives are reported, not opened.
+The micapipe zips of the project (MICs/derivatives/micapipe/micapipe_MICs_v*.zip),
+oldest version first. Looks along that path first, then walks the whole
+project storage if the folders have moved.
 """
-function find_matrix_files(wanted::Regex)
-    found = Tuple{String,String}[]
-    for (node, title) in osf_nodes()
-        println("Looking in OSF component \"$title\" ($node) ...")
-        walk(url) = for item in osf_list(url)
-            name = String(item.attributes.name)
-            if item.attributes.kind == "folder"
-                name in FOLDERS_TO_SKIP && continue
-                walk(String(item.relationships.files.links.related.href))
-            elseif occursin(wanted, name)
-                push!(found, (lstrip(String(item.attributes.materialized_path), '/'), String(item.links.download)))
-                length(found) % 25 == 0 && println("  $(length(found)) files found so far")
-            elseif occursin(r"\.(zip|tar|tar\.gz|tgz)$", name)
-                println("  (archive $(item.attributes.materialized_path) not opened)")
+function find_micapipe_zips()
+    zips = Tuple{String,String,Int}[]
+    is_micapipe_zip(item) = item.attributes.kind == "file" && occursin(r"^micapipe.*\.zip$"i, String(item.attributes.name))
+    record(item) = push!(zips, (String(item.attributes.name), String(item.links.download),
+                                something(item.attributes.size, 0)))
+
+    # the usual place: MICs/derivatives/micapipe in the main project
+    url = "$OSF_API/nodes/$OSF_PROJECT/files/osfstorage/"
+    for folder in ("MICs", "derivatives", "micapipe")
+        items = osf_list(url)
+        next_folder = findfirst(i -> i.attributes.kind == "folder" && i.attributes.name == folder, items)
+        next_folder === nothing && (url = nothing; break)
+        url = String(items[next_folder].relationships.files.links.related.href)
+    end
+    url === nothing || foreach(record, filter(is_micapipe_zip, osf_list(url)))
+
+    if isempty(zips)       # moved: look everywhere
+        for (node, title) in osf_nodes()
+            println("Looking in OSF component \"$title\" ($node) ...")
+            walk(url) = for item in osf_list(url)
+                if item.attributes.kind == "folder"
+                    String(item.attributes.name) in FOLDERS_TO_SKIP || walk(String(item.relationships.files.links.related.href))
+                elseif is_micapipe_zip(item)
+                    record(item)
+                end
+            end
+            try
+                walk("$OSF_API/nodes/$node/files/osfstorage/")
+            catch e
+                println("  could not list it: $(first(sprint(showerror, e), 120))")
             end
         end
-        try
-            walk("$OSF_API/nodes/$node/files/osfstorage/")
-        catch e
-            println("  could not list it: $(first(sprint(showerror, e), 120))")
-        end
-        isempty(found) || return found          # the derivatives component had them
     end
-    return found
+    return sort(zips; by = first)
 end
 
-"""Download the files not already in `DOWNLOAD_DIR` (keeping their OSF paths)."""
-function download_missing(files)
-    for (k, (path, url)) in enumerate(files)
-        target = joinpath(DOWNLOAD_DIR, path)
-        isfile(target) && continue
-        mkpath(dirname(target))
-        print("\r  downloading $k / $(length(files))")
-        download(url, target * ".part")
-        mv(target * ".part", target; force = true)
+"""
+    extract_from_zips(zips, parcellation, out_dir; list_only = false, whole = false)
+
+Run scripts/mica_mics_zip.py, which reads only the matrices out of the zips
+(HTTP range requests) and saves them as text in `out_dir`. Python and numpy
+are needed (set PYTHON to choose the interpreter).
+"""
+function extract_from_zips(zips, parcellation, out_dir; list_only = false, whole = false)
+    for (name, _, size_bytes) in zips
+        println("  $name ($(round(size_bytes / 1e9; digits = 1)) GB on OSF)")
     end
-    println("\r  all $(length(files)) files in $DOWNLOAD_DIR")
+    python = get(ENV, "PYTHON", Sys.iswindows() ? "python" : "python3")
+    helper = joinpath(@__DIR__, "mica_mics_zip.py")
+    urls = [url for (_, url, _) in zips]
+    options = list_only ? ["--list"] : ["--parcellation", parcellation, "--out", out_dir]
+    whole && push!(options, "--whole")
+    run(`$python $helper $options $urls`)
 end
 
 # ---------------------------------------------------------------- local files
@@ -218,24 +243,21 @@ end
 # ---------------------------------------------------------------- main
 
 function list_parcellations()
-    println("Listing the parcellations of the first participant ...")
-    files = find_matrix_files(ANY_MATRIX_FILE)
-    first_participant = participant(first(files)[1])
-    names = sort(unique(match(ANY_MATRIX_FILE, basename(p))[1] for (p, _) in files
-                        if participant(p) == first_participant))
-    println("Parcellations: ", join(names, ", "))
+    println("Finding the micapipe zips on OSF ...")
+    zips = find_micapipe_zips()
+    isempty(zips) && error("no micapipe*.zip found in the OSF project $OSF_PROJECT")
+    extract_from_zips(zips, "", ""; list_only = true)
 end
 
 function build_group_connectome(options)
     parcellation = options["parcellation"]
     wanted = matrix_file_pattern(parcellation)
     if options["local"] === nothing
-        files = find_matrix_files(wanted)
-        isempty(files) && error("no *_atlas-$(parcellation)_desc-{sc,edgeLength,fc}.txt files on OSF. " *
-                                "Check the name with --list.")
-        println("Found $(length(files)) matrix files for $parcellation")
-        download_missing(files)
-        source_dir = DOWNLOAD_DIR
+        println("Finding the micapipe zips on OSF ...")
+        zips = find_micapipe_zips()
+        isempty(zips) && error("no micapipe*.zip found in the OSF project $OSF_PROJECT")
+        source_dir = joinpath(DOWNLOAD_DIR, "extracted_$(parcellation)")
+        extract_from_zips(zips, parcellation, source_dir; whole = options["whole"])
     else
         source_dir = options["local"]
     end
@@ -248,16 +270,18 @@ function build_group_connectome(options)
     length_full = [read_connectivity_matrix(p[3]) for p in participants]
     fc_full = [read_connectivity_matrix(p[4]) for p in participants]
     n_skip = options["non_cortical_rows"]
+    expected = parcellation_size(parcellation)
     println("matrix sizes: SC $(size(sc_full[1], 1)), edge length $(size(length_full[1], 1)), FC $(size(fc_full[1], 1)); " *
-            "dropping the first $n_skip rows and the empty parcels (medial walls)")
+            (n_skip === nothing ? "keeping the last $expected non-empty regions (the cortex)" :
+                                  "dropping the first $n_skip rows and the empty parcels (medial walls)"))
 
-    sc_rows = common_cortical_rows(sc_full, n_skip)
-    fc_rows = common_cortical_rows(fc_full, n_skip)
+    sc_rows = cortical_rows(sc_full; n_non_cortical = n_skip, n_cortical = expected)
+    fc_rows = cortical_rows(fc_full; n_non_cortical = n_skip, n_cortical = expected)
+    println("  SC: cortex = rows $(first(sc_rows))-$(last(sc_rows)) without $(setdiff(first(sc_rows):last(sc_rows), sc_rows)); " *
+            "FC: rows $(first(fc_rows))-$(last(fc_rows)) without $(setdiff(first(fc_rows):last(fc_rows), fc_rows))")
     length(sc_rows) == length(fc_rows) ||
         error("SC keeps $(length(sc_rows)) cortical regions, FC $(length(fc_rows)): they don't line up. " *
-              "SC dropped rows $(setdiff((n_skip + 1):size(sc_full[1], 1), sc_rows)), " *
-              "FC dropped $(setdiff((n_skip + 1):size(fc_full[1], 1), fc_rows)).")
-    expected = parcellation_size(parcellation)
+              "Give the number of rows before the cortex with --non-cortical-rows N.")
     if expected !== nothing && length(sc_rows) != expected
         error("$(length(sc_rows)) cortical regions left, but $parcellation has $expected. " *
               "Try another --non-cortical-rows (now $n_skip).")
@@ -285,6 +309,8 @@ function build_group_connectome(options)
             "max $(round(maximum(lengths_mm); digits = 1)) mm")
     println("  FC: mean r $(round(mean(fc[off_diagonal]); digits = 3)); SC-FC correlation (log SC, connected pairs) " *
             "$(round(sc_fc; digits = 3)) (usually 0.3-0.5)")
+    sc_fc < 0.2 && println("  WARNING: SC and FC agree less than usual: their regions may not line up " *
+                           "(check the rows above, or try --non-cortical-rows)")
     println("Plot it:  python scripts/plot_connectome.py $(relpath(out_dir, PROJECT_ROOT))")
 end
 
@@ -304,8 +330,9 @@ readme_text(parcellation, n_participants, n_regions, options) = """
     - `fc.csv`: resting-state fMRI FC, Pearson r, Fisher z mean over participants.
     - `labels.txt`: $n_regions cortical regions (left hemisphere, then right); for
       Schaefer, network names from the atlas authors (ThomasYeoLab/CBIG).
-    - The first $(options["non_cortical_rows"]) rows of each matrix (subcortex,
-      hippocampus) and the empty medial-wall parcels were removed.
+    - Cortex only: the subcortical/hippocampal (and cerebellar) rows before the
+      cortex and the empty medial-wall parcels were removed
+      (--non-cortical-rows $(something(options["non_cortical_rows"], "auto"))).
     - `subjects.txt`: the participants used.
     """
 

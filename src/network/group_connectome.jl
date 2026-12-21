@@ -5,8 +5,9 @@
 #   - edge lengths: mean tract length of each connection (mm),
 #   - functional connectivity (FC): resting-state fMRI correlations.
 #
-# Each participant's matrix holds subcortical rows first, then the cortical
-# parcels, with the medial wall as an empty parcel in each hemisphere. The
+# Each participant's matrix holds subcortical (and hippocampal, cerebellar)
+# rows first, then the cortical parcels, with the medial wall as an empty
+# parcel in each hemisphere. The
 # network model is cortical only, so the subcortical rows and the empty
 # parcels are dropped, then the participants are averaged:
 #
@@ -68,6 +69,26 @@ function common_cortical_rows(matrices::AbstractVector{<:AbstractMatrix}, n_non_
         counts[kept] .+= 1
     end
     return findall(>=(length(matrices) / 2), counts)
+end
+
+"""
+    cortical_rows(matrices; n_non_cortical = nothing, n_cortical = nothing) -> Vector{Int}
+
+Which rows of the participants' matrices are the cortical regions.
+
+- With `n_non_cortical`: the rows after the first `n_non_cortical`, without
+  the empty parcels (see `common_cortical_rows`).
+- Without it ("auto"): drop the empty parcels (the medial walls) from the
+  whole matrix and keep the last `n_cortical` rows, since micapipe puts the
+  subcortex, hippocampus (and, in later versions, cerebellum) before the
+  cortex. This works whatever the number of those rows.
+"""
+function cortical_rows(matrices::AbstractVector{<:AbstractMatrix}; n_non_cortical = nothing, n_cortical = nothing)
+    n_non_cortical === nothing || return common_cortical_rows(matrices, n_non_cortical)
+    n_cortical === nothing && error("unknown number of cortical parcels: give --non-cortical-rows N")
+    rows = common_cortical_rows(matrices, 0)
+    length(rows) >= n_cortical || error("only $(length(rows)) non-empty regions, fewer than the $n_cortical cortical parcels")
+    return rows[(end - n_cortical + 1):end]
 end
 
 """
