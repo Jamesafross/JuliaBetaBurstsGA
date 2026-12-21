@@ -93,6 +93,76 @@ function cortical_rows(matrices::AbstractVector{<:AbstractMatrix}; n_non_cortica
 end
 
 """
+    cortical_layouts(n_rows, n_cortical) -> Vector{Pair{String,Vector{Int}}}
+
+The ways the last rows of a micapipe matrix can hold `n_cortical` parcels
+(left hemisphere then right), as `description => rows`. micapipe puts the
+subcortex (and hippocampus, cerebellum) first, then the cortex, with a
+medial-wall parcel per hemisphere that may or may not be there, be empty, or
+be merged into one:
+
+- no medial walls: the last `n_cortical` rows;
+- one medial wall (merged) before the cortex, or between the hemispheres;
+- two medial walls: before each hemisphere, or after each hemisphere.
+
+Used when the medial walls can't simply be spotted as empty rows (in some
+micapipe versions they carry streamlines), to try each layout.
+"""
+function cortical_layouts(n_rows::Integer, n_cortical::Integer)
+    half = n_cortical ÷ 2
+    layouts = Pair{String,Vector{Int}}[]
+    add(name, offsets, block) = n_rows >= block && push!(layouts, name => (n_rows - block) .+ offsets)
+    add("no medial walls", collect(1:n_cortical), n_cortical)
+    add("one medial wall, before the cortex", collect(2:(n_cortical + 1)), n_cortical + 1)
+    add("one medial wall, between the hemispheres", [1:half; (half + 2):(n_cortical + 1)], n_cortical + 1)
+    add("medial wall before each hemisphere", [2:(half + 1); (half + 3):(n_cortical + 2)], n_cortical + 2)
+    add("medial wall after each hemisphere", [1:half; (half + 2):(n_cortical + 1)], n_cortical + 2)
+    return layouts
+end
+
+"""
+    structure_function_agreement(sc, fc) -> Float64
+
+Correlation of log(1 + SC) with FC over the pairs of regions (upper
+triangle): high (≈ 0.3-0.6 for group matrices) when the SC and FC rows are
+the same regions, and much lower when one is shifted against the other.
+"""
+function structure_function_agreement(sc::AbstractMatrix, fc::AbstractMatrix)
+    pairs = triu(trues(size(sc)), 1)
+    x, y = log1p.(max.(sc[pairs], 0)), fc[pairs]
+    usable = isfinite.(x) .& isfinite.(y)
+    return count(usable) > 2 ? cor(x[usable], y[usable]) : NaN
+end
+
+"""
+    choose_cortical_rows(sc_matrices, fc_matrices, n_cortical) -> (sc_rows, fc_rows, table)
+
+Pick the cortex rows of the SC and FC matrices: every layout of
+`cortical_layouts` (and the empty-row rule of `cortical_rows`) for each,
+scored by how well the group SC and FC agree on those rows
+(`structure_function_agreement`); the best pair wins. `table` lists every
+pair tried with its score, best first, so the choice can be checked.
+"""
+function choose_cortical_rows(sc_matrices::AbstractVector{<:AbstractMatrix},
+                              fc_matrices::AbstractVector{<:AbstractMatrix}, n_cortical::Integer)
+    candidates(matrices) = begin
+        layouts = cortical_layouts(size(first(matrices), 1), n_cortical)
+        empty_rule = try
+            ["empty rows dropped, last $n_cortical" => cortical_rows(matrices; n_cortical)]
+        catch
+            Pair{String,Vector{Int}}[]
+        end
+        unique(p -> p.second, [empty_rule; layouts])
+    end
+    sc_mean, fc_mean = mean(sc_matrices), mean(fc_matrices)
+    table = [(score = structure_function_agreement(sc_mean[s.second, s.second], fc_mean[f.second, f.second]),
+              sc = s, fc = f) for s in candidates(sc_matrices) for f in candidates(fc_matrices)]
+    sort!(table; by = t -> isfinite(t.score) ? -t.score : Inf)
+    best = first(table)
+    return best.sc.second, best.fc.second, table
+end
+
+"""
     group_structural_connectivity(sc_matrices, length_matrices; method = "consensus",
                                   consensus = 0.5, hemisphere, n_bins = 40) -> (weights, lengths_mm)
 

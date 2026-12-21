@@ -64,6 +64,26 @@ end
     @test cortical_rows(sc; n_non_cortical = 1) == [2, 4, 5]
     @test cortical_rows(sc; n_cortical = 2) == [4, 5]          # auto: last non-empty rows
     @test_throws ErrorException cortical_rows(sc)
+
+    # medial walls that carry streamlines: the layout where SC and FC agree wins
+    @test length(cortical_layouts(10, 4)) == 5
+    @test cortical_layouts(10, 4)[4] == ("medial wall before each hemisphere" => [6, 7, 9, 10])
+    rng = Xoshiro(3)
+    points = randn(rng, 8, 3)
+    closeness = [exp(-sum(abs2, points[i, :] - points[j, :])) for i in 1:8, j in 1:8]
+    function with_walls(cortex, wall_value)     # 2 subcortical rows, then [wall, 4 L, wall, 4 R]
+        m = fill(0.3, 12, 12)
+        cortex_rows = [4:7; 9:12]
+        m[cortex_rows, cortex_rows] = cortex
+        m[3, :] .= m[:, 3] .= wall_value
+        m[8, :] .= m[:, 8] .= wall_value
+        return m
+    end
+    sc_walls = [with_walls(100 .* closeness, 5.0)]
+    fc_walls = [with_walls(closeness, 0.0)]
+    sc_rows, fc_rows, table = choose_cortical_rows(sc_walls, fc_walls, 8)
+    @test sc_rows == [4:7; 9:12] && fc_rows == [4:7; 9:12]
+    @test first(table).score > 0.8
     weights, lengths = group_structural_connectivity([m[rows, rows] for m in sc],
                                                      [fill(10.0 * k, 3, 3) for k in 1:3]; consensus = 0.5)
     @test weights[1, 2] ≈ 3 && weights[2, 3] ≈ 2      # mean over everyone (zeros included)

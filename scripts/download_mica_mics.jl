@@ -20,10 +20,12 @@
 #                           "consensus": keep those at least --consensus of the
 #                           participants have
 #   --consensus 0.5         the share for --sc-group consensus
-#   --non-cortical-rows N   rows before the cortex in each matrix; by default
-#                           ("auto") the empty parcels (medial walls) are dropped
-#                           and the cortex is the last regions of the matrix (the
-#                           subcortex, hippocampus and cerebellum come first)
+#   --non-cortical-rows N   rows before the cortex in each matrix. By default
+#                           ("auto") every way the cortex can sit at the end of
+#                           the matrices (with or without medial-wall rows, which
+#                           may carry streamlines) is tried, and the one where the
+#                           group SC and FC agree best is used; the scores are
+#                           printed so the choice can be checked
 #   --whole                 download the whole zip if OSF won't serve it in parts
 #
 # Needs python3 with numpy (as the plot scripts): scripts/mica_mics_zip.py
@@ -282,8 +284,18 @@ function build_group_connectome(options)
             (n_skip === nothing ? "keeping the last $expected non-empty regions (the cortex)" :
                                   "dropping the first $n_skip rows and the empty parcels (medial walls)"))
 
-    sc_rows = cortical_rows(sc_full; n_non_cortical = n_skip, n_cortical = expected)
-    fc_rows = cortical_rows(fc_full; n_non_cortical = n_skip, n_cortical = expected)
+    if n_skip === nothing && expected !== nothing
+        # try each way the cortex can sit in the matrices; keep the one where
+        # the group SC and FC agree best (a shift of one region ruins it)
+        sc_rows, fc_rows, table = choose_cortical_rows(sc_full, fc_full, expected)
+        println("  cortex rows: SC-FC agreement for each layout (SC layout | FC layout), best first:")
+        for t in first(table, 6)
+            println("    r = $(rpad(round(t.score; digits = 3), 6))  SC: $(t.sc.first) | FC: $(t.fc.first)")
+        end
+    else
+        sc_rows = cortical_rows(sc_full; n_non_cortical = n_skip, n_cortical = expected)
+        fc_rows = cortical_rows(fc_full; n_non_cortical = n_skip, n_cortical = expected)
+    end
     println("  SC: cortex = rows $(first(sc_rows))-$(last(sc_rows)) without $(setdiff(first(sc_rows):last(sc_rows), sc_rows)); " *
             "FC: rows $(first(fc_rows))-$(last(fc_rows)) without $(setdiff(first(fc_rows):last(fc_rows), fc_rows))")
     length(sc_rows) == length(fc_rows) ||
