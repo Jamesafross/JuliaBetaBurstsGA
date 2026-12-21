@@ -72,9 +72,6 @@ const CONFIG_SCHEMA = Dict{String,Vector{ConfigKey}}(
         ConfigKey("n_selected", Int, REQUIRED; check = >=(2), rule = "≥ 2"),
         ConfigKey("n_children", Int, REQUIRED; check = >=(0), rule = "≥ 0"),
         ConfigKey("n_elite_offspring", Int, REQUIRED; check = >=(0), rule = "≥ 0"),
-        # not used by the code (see [mutation] instead); kept for old configs
-        ConfigKey("mutation_rate", Float64, 0.05),
-        ConfigKey("crossover_rate", Float64, 0.8),
     ],
     # mutation, crossover and selection pressure (adaptive_mutation.jl, genetic_operators.jl);
     # the defaults are DEFAULT_MUTATION_SETTINGS, the GA's settings before they were configurable
@@ -543,39 +540,17 @@ function solver_parameters_from_config(cfg::AbstractDict)
 end
 
 """
-    mutation_settings_from_config(cfg) -> NamedTuple
+    settings_from_section(cfg, section, defaults) -> NamedTuple
 
-The `[mutation]` settings, with the same names as `DEFAULT_MUTATION_SETTINGS`
-(whose values are used for keys the config leaves out).
+The settings of one config section as a NamedTuple with the names of
+`defaults` (such as `DEFAULT_MUTATION_SETTINGS`). Each value is taken from
+`cfg[section]` and converted to the type of its default; keys the config
+leaves out keep their default.
 """
-function mutation_settings_from_config(cfg::AbstractDict)
-    section = get(cfg, "mutation", Dict{String,Any}())
-    return NamedTuple{keys(DEFAULT_MUTATION_SETTINGS)}(
-        Tuple(get(section, String(name), default) for (name, default) in pairs(DEFAULT_MUTATION_SETTINGS)))
-end
-
-"""
-    diversity_settings_from_config(cfg) -> NamedTuple
-
-The `[diversity]` settings, with the same names as `DEFAULT_DIVERSITY_SETTINGS`
-(whose values are used for keys the config leaves out).
-"""
-function diversity_settings_from_config(cfg::AbstractDict)
-    section = get(cfg, "diversity", Dict{String,Any}())
-    return NamedTuple{keys(DEFAULT_DIVERSITY_SETTINGS)}(
-        Tuple(get(section, String(name), default) for (name, default) in pairs(DEFAULT_DIVERSITY_SETTINGS)))
-end
-
-"""
-    ranking_settings_from_config(cfg) -> NamedTuple
-
-The `[ranking]` settings, with the same names as `DEFAULT_RANKING_SETTINGS`
-(whose values fill in missing keys).
-"""
-function ranking_settings_from_config(cfg::AbstractDict)
-    section = get(cfg, "ranking", Dict{String,Any}())
-    return NamedTuple{keys(DEFAULT_RANKING_SETTINGS)}(
-        Tuple(Float64(get(section, String(name), default)) for (name, default) in pairs(DEFAULT_RANKING_SETTINGS)))
+function settings_from_section(cfg::AbstractDict, section::AbstractString, defaults::NamedTuple)
+    given = get(cfg, section, Dict{String,Any}())
+    return NamedTuple{keys(defaults)}(
+        Tuple(convert(typeof(default), get(given, String(name), default)) for (name, default) in pairs(defaults)))
 end
 
 """
@@ -607,13 +582,13 @@ function ga_settings_from_config(cfg::AbstractDict; project_root::AbstractString
         meg_data_dir      = joinpath(project_root, "meg_data"),
         early_stop        = early_stop_from_config(cfg),
         racing            = racing_from_config(cfg),
-        mutation          = mutation_settings_from_config(cfg),
-        diversity         = diversity_settings_from_config(cfg),
-        ranking           = ranking_settings_from_config(cfg),
+        mutation          = settings_from_section(cfg, "mutation", DEFAULT_MUTATION_SETTINGS),
+        diversity         = settings_from_section(cfg, "diversity", DEFAULT_DIVERSITY_SETTINGS),
+        ranking           = settings_from_section(cfg, "ranking", DEFAULT_RANKING_SETTINGS),
         width_from_generation = get(get(cfg, "fitness", Dict{String,Any}()), "width_from_generation", 0),
         mode              = Symbol(get(ga, "mode", "single")),
         nsga2             = nsga2_settings_from_config(cfg),
-        email             = email_settings_from_config(cfg),
+        email             = settings_from_section(cfg, "email", DEFAULT_EMAIL_SETTINGS),
     )
     @assert settings.n_elites_min + settings.n_elites_mean + settings.n_children <= settings.pop_size "elites + children must fit in the population"
     return settings

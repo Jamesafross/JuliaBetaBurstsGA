@@ -26,7 +26,7 @@ const API_FOLDERS = [
     # folder     page title                    what is in it
     ("model",   "The neural mass model",      "The single-region neural mass model, its parameters and the Euler-Maruyama solver."),
     ("ga",      "Genetic algorithm",          "The GA loop, the multi-objective (NSGA-II) selection, the CMA-ES optimiser, evaluation of a generation, fitness, selection, duplicate checks, diversity, mutation, crossover, the genotype coding and the parameter sweep."),
-    ("bursts",  "Burst statistics",           "Burst statistics from the HMM (through HMMMAR.jl), the MEG reference and the older threshold method."),
+    ("bursts",  "Burst statistics",           "Burst statistics from the HMM (through HMMMAR.jl) and the MEG reference."),
     ("io",      "Config, logging and output", "Reading and checking config.toml, the log, saving and loading phenotypes, generation reports and plots."),
     ("network", "Network",                    "The 78-region network: connectome, network model, fitting the network to the MEG, regional heterogeneity, functional connectivity, analysis, settings and plots."),
 ]

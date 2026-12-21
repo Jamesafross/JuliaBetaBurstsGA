@@ -37,7 +37,6 @@ import argparse
 import json
 import math
 import os
-import re
 import sys
 
 import numpy as np
@@ -86,23 +85,6 @@ def meg_recording(meg_dir, suffix, k):
     """Values of one statistic for MEG recording k (row k of real_data_<suffix>.txt)."""
     rows = read_stat_rows(os.path.join(meg_dir, f"real_data_{suffix}.txt"))
     return rows[k] if k < len(rows) else np.array([])
-
-
-def run_recording(run_dir):
-    """The MEG recording a run was fitted to: [fitness] recording in the run's
-    config_latest.toml (0, all recordings, if it isn't set or there is no file)."""
-    path = os.path.join(run_dir, "config_latest.toml")
-    if not os.path.isfile(path):
-        return 0
-    with open(path) as f:
-        section = ""
-        for line in f:
-            line = line.strip()
-            if line.startswith("["):
-                section = line.strip("[]")
-            elif section == "fitness" and re.match(r"recording\s*=", line):
-                return int(line.split("=")[1].split("#")[0])
-    return 0
 
 
 def recording_names(meg_dir):
@@ -270,7 +252,7 @@ def main():
         p.error("give a generation number, --gens or --meg-only")
 
     # MEG groups: all regions together, the recording the run was fitted to, or one group per recording
-    recording = a.recording if a.recording is not None else (0 if a.meg_only else run_recording(a.ga_data))
+    recording = a.recording if a.recording is not None else (0 if a.meg_only else run_folders.run_recording(a.ga_data))
     if a.by_recording:
         meg_groups = [(name, lambda suffix, k=k: meg_recording(a.meg, suffix, k))
                       for k, name in enumerate(recording_names(a.meg))]

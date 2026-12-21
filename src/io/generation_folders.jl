@@ -24,23 +24,31 @@ function generation_dir(run_dir::AbstractString, gen::Integer)
 end
 
 """
-    finished_generations(run_dir) -> Vector{Int}
+    generation_numbers(run_dir) -> Vector{Int}
 
-The generations of a run that finished (their `Gen<g>` folder has a
-`gen_info.json`), in order, from both folder layouts. Empty if there are none.
+The numbers of every `Gen<g>` folder of a run (finished or not), from both
+folder layouts, in order. Empty if there are none.
 """
-function finished_generations(run_dir::AbstractString)
-    generations = Int[]
+function generation_numbers(run_dir::AbstractString)
+    numbers = Int[]
     for folder in (run_dir, joinpath(run_dir, GENERATIONS_FOLDER))
         isdir(folder) || continue
         for name in readdir(folder)
             m = match(r"^Gen(\d+)$", name)
-            m !== nothing && isfile(joinpath(folder, name, "gen_info.json")) &&
-                push!(generations, parse(Int, m.captures[1]))
+            m === nothing || push!(numbers, parse(Int, m.captures[1]))
         end
     end
-    return sort!(unique!(generations))
+    return sort!(unique!(numbers))
 end
+
+"""
+    finished_generations(run_dir) -> Vector{Int}
+
+The generations of a run that finished (their `Gen<g>` folder has a
+`gen_info.json`), in order. Empty if there are none.
+"""
+finished_generations(run_dir::AbstractString) =
+    filter(gen -> isfile(joinpath(generation_dir(run_dir, gen), "gen_info.json")), generation_numbers(run_dir))
 
 """
     find_generation_path(path) -> String

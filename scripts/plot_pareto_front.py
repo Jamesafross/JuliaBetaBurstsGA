@@ -42,7 +42,6 @@ import argparse
 import csv
 import itertools
 import os
-import re
 
 import matplotlib.pyplot as plt
 import numpy as np
