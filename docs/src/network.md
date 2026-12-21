@@ -243,10 +243,24 @@ fetches what is missing), then one group connectome is written:
   parcellation size; `--non-cortical-rows N` sets the count by hand. The
   script prints which rows it kept and warns if SC and FC agree less than
   usual (a sign that their regions don't line up);
-- `weights.csv`: mean SIFT2-weighted streamline count, connections kept if at
-  least half the participants have them (`--consensus`);
+- `weights.csv`: mean SIFT2-weighted streamline count over all
+  participants. Which connections are kept (`--sc-group`):
+  - `distance` (default, recommended): distance-dependent consensus (Betzel
+    et al. 2019, *Network Neuroscience* 3:475). Long tracts are tracked less
+    reliably, so a plain "at least half of the participants" threshold keeps
+    mostly short ones and gives a group network more local than anyone's.
+    Here, in each tract-length bin (within and between hemispheres
+    separately), the group keeps as many connections as a participant has
+    there on average, the most consistent first: the group network has a
+    participant's density and length distribution.
+  - `consensus`: kept if at least `--consensus` (0.5) of the participants
+    have them.
+- `sc_consistency.csv` (share of participants with each connection) and
+  `fc_participant_vs_group.csv` (each participant's FC vs the group FC),
+  drawn by `plot_connectome.py`;
 - `tract_lengths_mm.csv`: mean edge length over those who have it;
-- `fc.csv`: Fisher-z mean of the fMRI correlations;
+- `fc.csv`: Fisher-z mean of the fMRI correlations (atanh, average, tanh),
+  the standard way to average correlations (a plain mean is pulled towards 0);
 - `labels.txt`: for Schaefer, `Vis_1_L` etc. (network, hemisphere), from the
   atlas authors; otherwise numbered.
 
@@ -276,9 +290,23 @@ that is compared.
 
 `plot_connectome.py FOLDER` draws the connectome (SC, tract lengths, FC by
 hemisphere and network; SC-FC and FC-distance scatters; region strengths).
-`plot_connectome.py --fit FIT_DIR [GEN]` draws a fit: progress, model AEC
-next to the fMRI FC, every pair, network-by-network means, and region
-strengths. `plot_fc.py GEN --fit-dir FIT_DIR` also works (`--against fmri`).
+It also shows how the group was made: the share of participants with each
+connection, how alike each participant's FC is to the group's, and the
+spread of group weights and tract lengths.
+
+The FC fit saves `Gen<g>/fc_fit.png` itself after every generation (`[fc_fit]
+plots = true`): the target, the generation's best AEC, the mean AEC of the 5
+best candidates so far (with its r), fit progress, every pair, and region
+means. By hand:
+
+- `plot_connectome.py --fit FIT_DIR [GEN]`: one generation's best, with
+  network-by-network means;
+- `plot_connectome.py --fit FIT_DIR --top 4`: the 4 best candidates of the
+  whole fit and their mean, each next to the target with its scatter and r,
+  and their coupling and velocity (`FIT_DIR/fc_fit_top4.png`);
+- `plot_fc.py GEN --fit-dir FIT_DIR` (`--against fmri`).
+
+On the cloud VM, next to the GA: `cloud/gcp.sh fc-fit` (see the cloud guide).
 
 Code: `src/network/group_connectome.jl`, `scripts/download_mica_mics.jl`.
 

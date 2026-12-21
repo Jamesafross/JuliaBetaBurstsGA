@@ -11,9 +11,10 @@
 # network model is cortical only, so the subcortical rows and the empty
 # parcels are dropped, then the participants are averaged:
 #
-#   - SC: mean weight over everyone, keeping only connections that at least
-#     `consensus` of the participants have (the usual "consensus" threshold,
-#     which removes rare, probably false, tracts);
+#   - SC: mean weight over everyone, keeping the connections chosen by
+#     distance-dependent consensus (default: the most consistent connections
+#     in each tract-length bin, so long-range tracts survive) or by a plain
+#     consensus threshold (at least half of the participants have it);
 #   - edge lengths: mean over the participants who have the connection;
 #   - FC: Fisher z mean (atanh, average, tanh back).
 
@@ -92,27 +93,87 @@ function cortical_rows(matrices::AbstractVector{<:AbstractMatrix}; n_non_cortica
 end
 
 """
-    group_structural_connectivity(sc_matrices, length_matrices; consensus = 0.5) -> (weights, lengths_mm)
+    group_structural_connectivity(sc_matrices, length_matrices; method = "consensus",
+                                  consensus = 0.5, hemisphere, n_bins = 40) -> (weights, lengths_mm)
 
-Group SC and tract lengths from the participants' (already cut) matrices:
-the weight of a connection is its mean over all participants, kept only if at
-least `consensus` (a fraction) of them have it; its length is the mean over
-the participants who have it. Missing connections get weight 0 and length 0.
+Group SC and tract lengths from the participants' (already cut) matrices.
+The weight of a connection is its mean over all participants; its length is
+the mean over the participants who have it. Which connections are kept:
+
+- `method = "consensus"`: those at least `consensus` (a fraction) of the
+  participants have;
+- `method = "distance"`: distance-dependent consensus (see
+  `distance_consensus_mask`; needs `hemisphere`), which keeps the
+  participants' density and their share of long tracts.
+
+Connections not kept get weight 0 and length 0.
 """
 function group_structural_connectivity(sc_matrices::AbstractVector{<:AbstractMatrix},
-                                       length_matrices::AbstractVector{<:AbstractMatrix}; consensus::Real = 0.5)
+                                       length_matrices::AbstractVector{<:AbstractMatrix}; consensus::Real = 0.5,
+                                       method::AbstractString = "consensus", hemisphere = nothing, n_bins::Integer = 40)
     present = [sc .> 0 for sc in sc_matrices]
-    share_present = mean(present)
-    weights = mean(sc_matrices)
-    weights[share_present .< consensus] .= 0
-    weights[diagind(weights)] .= 0
-
     n_with = sum(present)
     length_sum = sum(lengths .* p for (lengths, p) in zip(length_matrices, present))
     lengths_mm = ifelse.(n_with .> 0, length_sum ./ max.(n_with, 1), 0.0)
+
+    weights = mean(sc_matrices)
+    if method == "consensus"
+        keep = mean(present) .>= consensus
+    elseif method == "distance"
+        hemisphere === nothing && throw(ArgumentError("method \"distance\" needs each region's hemisphere"))
+        keep = distance_consensus_mask(present, lengths_mm, hemisphere; n_bins, tie_break = weights)
+    else
+        throw(ArgumentError("unknown group SC method \"$method\" (\"consensus\" or \"distance\")"))
+    end
+    weights[.!keep] .= 0
+    weights[diagind(weights)] .= 0
     lengths_mm[weights .== 0] .= 0
     lengths_mm[diagind(lengths_mm)] .= 0
     return weights, lengths_mm
+end
+
+"""
+    distance_consensus_mask(present, lengths_mm, hemisphere; n_bins = 40) -> BitMatrix
+
+Which connections the group SC keeps, by distance-dependent consensus
+(Betzel et al. 2019, "Distance-dependent consensus thresholds for generating
+group-representative structural brain networks", Network Neuroscience 3:475).
+
+A plain consensus threshold (keep what ≥ half the participants have) keeps
+mostly short tracts, because long tracts are tracked less reliably and so
+less consistently, which makes the group network shorter-range than any
+participant's. Here the connections are split by tract length (`n_bins`
+equal-count bins), separately within and between hemispheres, and in each
+bin the group keeps as many connections as a participant has there on
+average, choosing the most consistent ones (ties broken by mean weight).
+The group network then has the participants' typical density and their
+distribution of tract lengths.
+
+`present`: one BitMatrix per participant (connection there or not);
+`lengths_mm`: group tract lengths; `hemisphere`: "L"/"R" per region.
+"""
+function distance_consensus_mask(present::AbstractVector{<:AbstractMatrix{Bool}}, lengths_mm::AbstractMatrix,
+                                 hemisphere::AbstractVector; n_bins::Integer = 40,
+                                 tie_break::AbstractMatrix = zeros(size(lengths_mm)))
+    n = size(lengths_mm, 1)
+    consistency = mean(present)
+    keep = falses(n, n)
+    pairs = [(i, j) for i in 1:n for j in (i + 1):n if consistency[i, j] > 0]
+    for same_side in (true, false)
+        group = filter(p -> (hemisphere[p[1]] == hemisphere[p[2]]) == same_side, pairs)
+        isempty(group) && continue
+        sorted = sort(group; by = p -> lengths_mm[p...])
+        bins = Iterators.partition(sorted, cld(length(sorted), n_bins))
+        for bin in bins
+            # how many of these connections a participant has, on average
+            n_keep = round(Int, mean(sum(m[p...] for p in bin) for m in present))
+            ranked = sort(collect(bin); by = p -> (-consistency[p...], -tie_break[p...]))
+            for (i, j) in ranked[1:min(n_keep, length(ranked))]
+                keep[i, j] = keep[j, i] = true
+            end
+        end
+    end
+    return keep
 end
 
 """

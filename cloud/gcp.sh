@@ -8,7 +8,12 @@
 #                              `run pooled --ga.num_trials=96` (runs already going stop and carry on later)
 #   cloud/gcp.sh status        is the VM running, was it pre-empted, which generation each run is at
 #   cloud/gcp.sh log [K]       follow per_recording.txt, or GA_data_rec<K>/console.txt (K = pooled: GA_data_pooled)
-#   cloud/gcp.sh pull          copy GA_data_rec*/ and GA_data_pooled/ back here (only what changed)
+#   cloud/gcp.sh pull          copy GA_data_rec*/, GA_data_pooled/ and FC_fit*/ back here (only what changed)
+#   cloud/gcp.sh fc-fit [ARGS] (re)start programs/fc_fit.jl on the VM next to the GA, at low priority, with
+#                              these ARGS (default: the MICA-MICs Schaefer 100 fit to the fMRI FC, from the
+#                              pooled GA's best phenotype); copies data/connectome_mica_mics_*/ up first
+#   cloud/gcp.sh fc-log        follow the FC fit's output
+#   cloud/gcp.sh fc-halt       stop the FC fit (the GA runs carry on)
 #   cloud/gcp.sh start         start the VM again (after a pre-emption, stop or budget stop): the runs carry on.
 #                              No machines left in its zone: tries other machine types, then moves it (with its disk)
 #   cloud/gcp.sh move          move the VM and its disk to another zone of the region
@@ -366,6 +371,9 @@ show_status() {
         sed 's/^/  pre-empted at /'
     if [ "$state" = "RUNNING" ]; then
         on_vm "systemctl is-active ga-runs.service | sed 's/^/  runs: /'; \
+               systemctl is-enabled -q ga-fc-fit.service 2> /dev/null && \
+                   { systemctl is-active ga-fc-fit.service | sed 's/^/  FC fit: /'; \
+                     grep -a '^Generation ' $VM_REPO/fc_fit_console.txt | tail -n 1 | sed 's/^/    /'; }; \
                echo \"  started with: per_recording.jl \$(cat ~/ga_run_args 2> /dev/null)\"; \
                grep -aE '^(Starting|Fitting) ' $VM_REPO/per_recording.txt | tail -n 1 | sed 's/^/  /'; \
                systemctl is-active -q ga-runs.service || \
@@ -395,9 +403,51 @@ follow_log() {
 pull_results() {
     require_running_vm
     refresh_ssh_config
-    rsync -avz --include="GA_data_rec*/***" --include="GA_data_pooled/***" --exclude="*" "$SSH_HOST:$VM_REPO/" "$repo_dir/"
+    rsync -avz --include="GA_data_rec*/***" --include="GA_data_pooled/***" --include="FC_fit*/***" \
+        --exclude="*" "$SSH_HOST:$VM_REPO/" "$repo_dir/"
     rsync -avz "$SSH_HOST:$VM_REPO/per_recording.txt" "$repo_dir/per_recording_cloud.txt" || true
-    echo "Copied into $repo_dir/GA_data_rec*/ and GA_data_pooled/"
+    echo "Copied into $repo_dir/GA_data_rec*/, GA_data_pooled/ and FC_fit*/"
+}
+
+# ---- FC fit next to the GA ---------------------------------------------------
+# programs/fc_fit.jl as a second service (ga-fc-fit) on the same VM. It runs
+# at nice 10 on FC_FIT_THREADS threads (default 8), so the GA runs keep
+# priority and slow down only by the cores the fit takes. It restarts at boot
+# like the GA (carrying on from its last generation) and switches the VM off
+# when it ends and the GA runs have ended too.
+FC_FIT_THREADS="${FC_FIT_THREADS:-8}"
+DEFAULT_FC_FIT_ARGS=(--connectome.dir=data/connectome_mica_mics_schaefer100 --connectome.region_order=as_saved
+                     --fc_fit.target=fmri --fc_fit.out_dir=FC_fit_mica_mics)
+
+start_fc_fit() {
+    require_running_vm
+    refresh_ssh_config
+    local connectomes=("$repo_dir"/data/connectome_mica_mics_*/)
+    [ -d "${connectomes[0]}" ] || { echo "No data/connectome_mica_mics_*/ here: run julia scripts/download_mica_mics.jl first"; exit 1; }
+    on_vm "mkdir -p $VM_REPO/data"
+    for connectome in "${connectomes[@]}"; do rsync -az "${connectome%/}" "$SSH_HOST:$VM_REPO/data/"; done
+    on_vm "git -C $VM_REPO pull -q --ff-only origin $GCP_BRANCH || echo 'Could not update the code on the VM: run cloud/gcp.sh setup'"
+    [ $# -gt 0 ] || set -- "${DEFAULT_FC_FIT_ARGS[@]}"
+    local quoted
+    quoted="$(printf '%q ' "$@")"
+    # the same Julia as the GA service
+    on_vm "julia_bin=\$(systemctl show -p Environment ga-runs.service | grep -o 'JULIA_BIN=[^ ]*' | cut -d= -f2); \
+           cp $VM_REPO/cloud/run_fc_fit_on_vm.sh ~/run_fc_fit_on_vm.sh && chmod +x ~/run_fc_fit_on_vm.sh; \
+           printf '%s\n' '[Unit]' 'Description=JuliaBetaBurstsGA FC fit (programs/fc_fit.jl)' \
+               'After=network-online.target' 'Wants=network-online.target' '' '[Service]' \
+               \"User=\$(whoami)\" \"WorkingDirectory=\$HOME/$VM_REPO\" \"Environment=JULIA_BIN=\$julia_bin\" \
+               'Environment=FC_FIT_THREADS=$FC_FIT_THREADS' \"ExecStart=\$HOME/run_fc_fit_on_vm.sh\" 'Restart=no' '' \
+               '[Install]' 'WantedBy=multi-user.target' | sudo tee /etc/systemd/system/ga-fc-fit.service > /dev/null; \
+           sudo systemctl daemon-reload; \
+           echo $(printf '%q' "$quoted") > ~/fc_fit_args && sudo systemctl enable ga-fc-fit.service && \
+           sudo systemctl restart ga-fc-fit.service"
+    echo "Waiting for the FC fit to start (up to 3 minutes) ..."
+    on_vm "for i in \$(seq 36); do sleep 5; \
+               tail -n 30 $VM_REPO/fc_fit_console.txt | grep -q '^\(FC fit:\|Generation \)' && break; \
+               systemctl is-active -q ga-fc-fit.service || break; \
+           done; tail -n 12 $VM_REPO/fc_fit_console.txt; \
+           systemctl is-active -q ga-fc-fit.service || echo 'The FC fit has STOPPED: see the error above.'"
+    echo "Follow it with: cloud/gcp.sh fc-log    Results: cloud/gcp.sh pull (FC_fit_mica_mics/, a figure per generation)"
 }
 
 # ---- Budget guard: a budget that stops the VMs, not only emails -------------
@@ -541,6 +591,9 @@ case "${1:-}" in
     status) show_status ;;
     log)    shift; follow_log "$@" ;;
     pull)   pull_results ;;
+    fc-fit) shift; start_fc_fit "$@" ;;
+    fc-log) require_running_vm; on_vm "tail -n 40 -f $VM_REPO/fc_fit_console.txt" ;;
+    fc-halt) require_running_vm; on_vm "sudo systemctl disable --now ga-fc-fit.service" && echo "FC fit stopped; the GA runs carry on." ;;
     start)  start_vm ;;
     move)   move_vm ;;
     halt)   require_running_vm; on_vm "sudo systemctl disable --now ga-runs.service" && echo "Runs stopped; the VM is still on (and billed)." ;;
