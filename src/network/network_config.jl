@@ -219,10 +219,18 @@ end
     load_phenotype_parameters(path) -> (params, description)
 
 Model parameters from a `phenotype<i>.json` file, or, for a `Gen<g>` folder,
-from its phenotype with the best (lowest) mean fitness.
+from its phenotype with the best (lowest) mean fitness. A run folder (e.g.
+`GA_data_pooled`) means its latest finished generation.
 """
 function load_phenotype_parameters(path::AbstractString)
     path = find_generation_path(path)   # GA_data/Gen70 also finds GA_data/generations/Gen70
+    ispath(path) || error("no phenotype at $path (a phenotype<i>.json file, a Gen<g> folder or a run folder such as GA_data_pooled)")
+    if isdir(path) && !occursin(r"^Gen\d+$", basename(normpath(path)))
+        # a run folder: its latest finished generation
+        finished = finished_generations(path)
+        isempty(finished) && error("no finished generation in $path")
+        path = generation_dir(path, last(finished))
+    end
     if isdir(path)
         json_files = String[]
         for folder in readdir(path; join = true)
