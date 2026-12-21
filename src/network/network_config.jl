@@ -7,7 +7,7 @@
 const ORTHOGONALISATION_METHODS = ("pairwise", "symmetric", "none")
 
 # [fc_fit] choices (see src/network/structure_fc_fit.jl and structure_function.jl)
-const FC_TARGETS = ("structure", "meg")
+const FC_TARGETS = ("structure", "meg", "fmri")
 const SIMILARITY_MEASURES = ("pearson", "spearman", "eigenmodes")
 const EIGENMODE_BASES = ("laplacian", "adjacency")
 
@@ -19,8 +19,8 @@ const NETWORK_CONFIG_SCHEMA = Dict{String,Vector{ConfigKey}}(
     ],
     "connectome" => [
         ConfigKey("dir", String, "data/connectome"),
-        ConfigKey("region_order", String, "nottingham"; check = in(("nottingham", "aal")),
-                  rule = "\"nottingham\" or \"aal\""),
+        ConfigKey("region_order", String, "nottingham"; check = in(("nottingham", "aal", "as_saved")),
+                  rule = "\"nottingham\", \"aal\" or \"as_saved\" (any parcellation, in its saved order)"),
         ConfigKey("weight_transform", String, "log"; check = in(("log", "none")),
                   rule = "\"log\" or \"none\""),
         ConfigKey("weight_normalisation", String, "mean_input";
@@ -88,10 +88,10 @@ const NETWORK_CONFIG_SCHEMA = Dict{String,Vector{ConfigKey}}(
         ConfigKey("seed", Int, 1),
     ],
     "fc_fit" => [
-        # fc_fit.jl: CMA-ES fit of the network's beta FC to the structure or the MEG FC
+        # fc_fit.jl: CMA-ES fit of the network's beta FC to the structure, the MEG FC or the fMRI FC
         ConfigKey("out_dir", String, "FC_fit"),
         ConfigKey("target", String, "structure"; check = in(FC_TARGETS),
-                  rule = join(repr.(FC_TARGETS), " or ")),
+                  rule = join(repr.(FC_TARGETS), ", ")),
         ConfigKey("measure", String, "pearson"; check = in(SIMILARITY_MEASURES),
                   rule = join(repr.(SIMILARITY_MEASURES), ", ")),
         ConfigKey("eigenmode_basis", String, "laplacian"; check = in(EIGENMODE_BASES),

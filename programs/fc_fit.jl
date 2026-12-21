@@ -1,5 +1,5 @@
-# Fit the 78-region network's beta functional connectivity to the
-# structural connectome (or to the MEG FC) with CMA-ES.
+# Fit the network's beta functional connectivity to the structural
+# connectome, the MEG FC or an fMRI FC (MICA-MICs) with CMA-ES.
 #
 #   julia -t auto programs/fc_fit.jl [--section.key=value ...]
 #
@@ -8,19 +8,25 @@
 #   julia -t auto programs/fc_fit.jl --model.phenotype=GA_data/generations/Gen70
 #   julia -t auto programs/fc_fit.jl --model.phenotype=Network_fit/generations/Gen30/Phenotype1/phenotype1.json
 #
+# On the MICA-MICs connectome (Schaefer 100), fitting its resting-state fMRI FC
+# (make the connectome first with scripts/download_mica_mics.jl):
+#   julia -t auto programs/fc_fit.jl --connectome.dir=data/connectome_mica_mics_schaefer100 \
+#       --connectome.region_order=as_saved --fc_fit.target=fmri --fc_fit.out_dir=FC_fit_mica_mics
+#
 # A separate optimisation from network_fit.jl (which fits the burst
 # statistics): each candidate's score is 1 - similarity of its beta AEC to
 # the target, so no HMM is run. Settings in [fc_fit] in config/network/fc_fit.toml:
 #
-#   target    "structure" (the connectome weights, as scaled in [connectome])
-#             or "meg" (the MEG beta AEC, [analysis] meg_fc)
+#   target    "structure" (the connectome weights, as scaled in [connectome]),
+#             "meg" (the MEG beta AEC, [analysis] meg_fc; AAL 78 only) or
+#             "fmri" (fc.csv in the connectome folder, e.g. MICA-MICs)
 #   measure   "pearson" / "spearman": correlation of the upper triangles;
 #             "eigenmodes": fraction of the FC's energy along the structural
 #             eigenmodes (eigenmode_basis "laplacian" or "adjacency",
 #             n_eigenmodes of them), i.e. how well FC = f(SC) holds
 #
 # Every candidate is also compared with the structure by all three measures
-# and with the MEG AEC (if there is one), for the record.
+# and with the MEG AEC and fMRI FC (where there are), for the record.
 #
 # By default only the global coupling and conduction velocity are fitted
 # (the local parameters of [model] phenotype are kept); [fc_fit]
@@ -36,7 +42,7 @@
 #   Gen<g>/summary.txt     best and mean fitness, the new mean
 #   progress.csv           one row per generation
 #   fit_state.json         CMA-ES state, for carrying on
-#   structure.csv, meg_beta_aec.csv, region_labels.txt, fc_target.txt
+#   structure.csv, meg_beta_aec.csv, fmri_fc.csv, region_labels.txt, fc_target.txt
 #                          for scripts/plot_fc.py
 #   network.toml           the settings used
 #
@@ -65,7 +71,8 @@ setup = (
     weights          = weights,
     network_settings = network_settings_from_config(config; duration_ms = fit_settings.duration_ms),
     fc               = fc_settings,
-    targets          = fc_targets(fit_settings, weights, fc_settings.meg_aec),
+    targets          = fc_targets(fit_settings, weights, fc_settings.meg_aec,
+                                  load_connectome_fc(project_path(config["connectome"]["dir"]))),
 )
 
 mkpath(fit_settings.out_dir)
@@ -78,7 +85,8 @@ println("  objective: 1 - $(fit_settings.measure) similarity of the beta AEC to 
 println("  fitting $(length(setup.genes)) genes: ", join((g.name for g in setup.genes), ", "))
 println("  $(fit_settings.num_trials) × $(setup.network_settings.duration_ms / 1000) s network run(s) per candidate, ",
         "region order $(config["connectome"]["region_order"])",
-        fc_settings.meg_aec === nothing ? "; no MEG AEC to compare with" : "")
+        fc_settings.meg_aec === nothing ? "; no MEG AEC to compare with" : "",
+        setup.targets.fmri_fc === nothing ? "" : "; fMRI FC from the connectome folder")
 println("  output in $(fit_settings.out_dir), details in $LOG_NAME")
 
 final_state = run_fc_fit!(setup)

@@ -5,7 +5,8 @@
 # [analysis]) to a target matrix with CMA-ES. No HMM is run, so it is much
 # cheaper than [fit]. fitness = 1 - similarity (0 = perfect).
 out_dir = "FC_fit"
-target = "structure"       # "structure" (the scaled connectome weights) or "meg" ([analysis] meg_fc)
+target = "structure"       # "structure" (the scaled connectome weights), "meg" ([analysis] meg_fc)
+                           # or "fmri" (fc.csv in [connectome] dir, e.g. MICA-MICs)
 measure = "pearson"        # "pearson" or "spearman" (upper triangles), or "eigenmodes" (structure only):
                            # fraction of the FC's energy along the structural eigenmodes
 eigenmode_basis = "laplacian"   # "laplacian" (normalised; connectome harmonics) or "adjacency"

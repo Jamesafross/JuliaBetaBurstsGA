@@ -4,6 +4,9 @@
 #
 # The 78-region AAL connectome is made by scripts/download_connectome.jl and
 # saved in data/connectome/ (see data/connectome/README.md for its source).
+# Connectomes in other parcellations (e.g. MICA-MICs, made by
+# scripts/download_mica_mics.jl) are used in their saved order
+# (region_order = "as_saved"), and may come with an fMRI FC (fc.csv).
 
 """
 The 78 cortical AAL regions (the 90 AAL cerebral regions without the
@@ -116,7 +119,8 @@ end
     load_connectome(dir; region_order = nothing) -> Connectome
 
 Read a connectome saved by `save_connectome`. With `region_order`
-(`"nottingham"` or `"aal"`), its regions are put in that 78-region AAL order.
+(`"nottingham"` or `"aal"`), its regions are put in that 78-region AAL order;
+with `nothing` or `"as_saved"` they stay in the saved order (any parcellation).
 """
 function load_connectome(dir::AbstractString; region_order = nothing)
     files = ("labels.txt", "weights.csv", "tract_lengths_mm.csv")
@@ -128,8 +132,21 @@ function load_connectome(dir::AbstractString; region_order = nothing)
     weights = readdlm(joinpath(dir, "weights.csv"), ',', Float64)
     tract_lengths_mm = readdlm(joinpath(dir, "tract_lengths_mm.csv"), ',', Float64)
     connectome = Connectome(labels, weights, tract_lengths_mm)
-    region_order === nothing && return connectome
+    region_order in (nothing, "as_saved") && return connectome
     return reorder_connectome(connectome, aal78_labels(region_order))
+end
+
+"""
+    load_connectome_fc(dir) -> Union{Matrix{Float64},Nothing}
+
+The empirical (fMRI) functional connectivity saved with a connectome as
+`fc.csv` (same regions and order as `labels.txt`), or `nothing` if there is
+none (the AAL connectome has none).
+"""
+function load_connectome_fc(dir::AbstractString)
+    path = joinpath(dir, "fc.csv")
+    isfile(path) || return nothing
+    return readdlm(path, ',', Float64)
 end
 
 """

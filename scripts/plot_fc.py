@@ -35,6 +35,10 @@ Examples (from the repository root):
     python scripts/plot_fc.py 5 --fit-dir FC_fit
     python scripts/plot_fc.py 5 --fit-dir FC_fit --against meg
 
+    # an FC fit to the MICA-MICs fMRI FC (scripts/plot_connectome.py --fit
+    # draws more panels for that)
+    python scripts/plot_fc.py 5 --fit-dir FC_fit_mica_mics
+
 Without --fit-dir, the script looks in Network_fit and Pipeline_network_fit
 (pipeline.jl's network fit) and uses whichever has the generation; if both
 do, the one written to most recently.
@@ -211,7 +215,7 @@ def main():
     p.add_argument("--edges", type=float, default=0.02,
                    help="fraction of connections drawn on the circle (default 0.02)")
     p.add_argument("--out", help="output file (default: beta_fc.png in the phenotype's folder)")
-    p.add_argument("--against", choices=["meg", "structure"],
+    p.add_argument("--against", choices=["meg", "structure", "fmri"],
                    help="compare with the MEG AEC or the structural connectome (structure.csv, written by "
                         "fc_fit.jl); default: what the fit targeted (fc_target.txt), else meg")
     args = p.parse_args()
@@ -238,6 +242,10 @@ def main():
         reference, reference_name = read_matrix(os.path.join(args.fit_dir, "structure.csv")), "structural weight"
         if reference is None:
             sys.exit(f"no structure.csv in {args.fit_dir} (only fc_fit.jl writes it)")
+    elif args.against == "fmri":
+        reference, reference_name = read_matrix(os.path.join(args.fit_dir, "fmri_fc.csv")), "fMRI FC"
+        if reference is None:
+            sys.exit(f"no fmri_fc.csv in {args.fit_dir} (fc_fit.jl writes it when the connectome has an fc.csv)")
     else:
         reference, reference_name = read_matrix(os.path.join(args.fit_dir, "meg_beta_aec.csv")), "MEG AEC"
     if reference is not None and reference.shape != model_aec.shape:
@@ -252,7 +260,7 @@ def main():
     figure, axes = plt.subplots(1, n_panels, figsize=(5 * n_panels, 5.2))
     draw_matrix(axes[0], figure, model_aec, "model beta AEC", labels)
     if reference is not None:
-        title = "structural connectome" if args.against == "structure" else "MEG beta AEC"
+        title = {"structure": "structural connectome", "fmri": "fMRI FC"}.get(args.against, "MEG beta AEC")
         draw_matrix(axes[1], figure, reference, title, labels)
         r = draw_edge_scatter(axes[2], model_aec, reference, reference_name)
         print(f"model AEC vs {reference_name}: r = {r:.3f}")
