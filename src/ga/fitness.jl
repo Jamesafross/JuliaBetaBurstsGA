@@ -7,7 +7,9 @@
 # differs from the MEG spread, relative to the MEG spread. A GA run can fit
 # without the width terms first ([fitness] width_from_generation): they are
 # still computed and saved, but count towards the total only from then on
-# (`WIDTH_TERMS_COUNT`, `fitness_total`).
+# (`WIDTH_TERMS_COUNT`, `fitness_total`). Optionally ([fitness] e_beta_weight
+# > 0) an E-beta term asks the E population to take part in the beta rhythm
+# (src/model/e_beta.jl).
 
 """
     read_burst_stat(path) -> Vector{Float64}
@@ -66,6 +68,10 @@ Fitness settings from the optional `[fitness]` section in config/ga/fitness.toml
 - `width_weights`: one extra factor per statistic for its width term (empty:
   all 1), e.g. `[1, 0, 1]` keeps the duration and rate width terms and drops
   the amplitude one.
+- `e_beta_weight`: the weight of the E-beta term (`e_beta_term` of the
+  trials' `e_beta_ratio`s), named `e_beta`. 0 (the default without a
+  `[fitness]` section) turns it off; the ratios are still saved.
+- `e_beta_band`: the beta band (Hz) of the E-beta ratio, default 13-30.
 
 `[fitness] width_from_generation` is not in here: the GA reads it
 (`ga_settings_from_config`) and switches the width terms on with
@@ -80,7 +86,9 @@ function fitness_options_from_config(cfg::AbstractDict)
     width_weight = Float64(get(section, "width_weight", 0.0))
     width_weights = Tuple(Float64.(get(section, "width_weights", Float64[])))
     isempty(width_weights) && (width_weights = ntuple(_ -> 1.0, length(stats)))
-    return (; stats, scale, weights, recording, width_weight, width_weights)
+    e_beta_weight = Float64(get(section, "e_beta_weight", 0.0))
+    e_beta_band = Tuple(Float64.(get(section, "e_beta_band", [13.0, 30.0])))
+    return (; stats, scale, weights, recording, width_weight, width_weights, e_beta_weight, e_beta_band)
 end
 
 """
@@ -107,15 +115,16 @@ function fitness_total(terms::NamedTuple)
 end
 
 """
-    fitness_term_names(stats, width_weight) -> Tuple of Symbols
+    fitness_term_names(stats, width_weight, e_beta_weight = 0) -> Tuple of Symbols
 
 The names of the separate fitness terms, in order: one per statistic in
 `stats`, then, if `width_weight > 0`, one width term per statistic named
-`<stat>_width` (e.g. `:duration_width`).
+`<stat>_width` (e.g. `:duration_width`), then, if `e_beta_weight > 0`, the
+E-beta term `:e_beta`.
 """
-function fitness_term_names(stats, width_weight::Real)
-    width_weight > 0 || return Tuple(stats)
-    return (Tuple(stats)..., (width_term_name(name) for name in stats)...)
+function fitness_term_names(stats, width_weight::Real, e_beta_weight::Real = 0.0)
+    names = width_weight > 0 ? (Tuple(stats)..., (width_term_name(name) for name in stats)...) : Tuple(stats)
+    return e_beta_weight > 0 ? (names..., :e_beta) : names
 end
 
 """The name of the width term of statistic `name`, e.g. `:duration` -> `:duration_width`."""
@@ -177,18 +186,23 @@ end
 
 """
     fitness_terms(meg_data_dir, model_data_dir; stats, scale, weights, recording, width_weight,
-                  width_weights) -> NamedTuple
+                  width_weights, e_beta_weight, e_beta_band) -> NamedTuple
 
 The weighted, scaled Wasserstein-1 distance between the MEG and model
 distributions of each statistic in `stats` (MEG: all recordings, or only
 `recording`; see `read_meg_stat`). If `width_weight > 0`, also a width term
 per statistic (`width_term` × `width_weight` × the statistic's weight ×
-its `width_weights` factor), named `<stat>_width`. The names are `fitness_term_names(stats, width_weight)`.
+its `width_weights` factor), named `<stat>_width`. If `e_beta_weight > 0`,
+also the E-beta term, `e_beta_weight` × `e_beta_term` of the ratios saved in
+`model_data_dir/E_BETA_FILE`, named `e_beta` (`e_beta_band` is used when the
+ratios are computed, not here). The names are
+`fitness_term_names(stats, width_weight, e_beta_weight)`.
 """
 function fitness_terms(meg_data_dir::AbstractString, model_data_dir::AbstractString;
                        stats = (:duration, :power, :num_bursts), scale::Symbol = :meg_std,
                        weights = ntuple(_ -> 1.0, length(stats)), recording::Integer = 0,
-                       width_weight::Real = 0.0, width_weights = ntuple(_ -> 1.0, length(stats)))
+                       width_weight::Real = 0.0, width_weights = ntuple(_ -> 1.0, length(stats)),
+                       e_beta_weight::Real = 0.0, e_beta_band = (13.0, 30.0))
     length(weights) == length(stats) || throw(ArgumentError(
         "fitness weights ($(length(weights))) and stats ($(length(stats))) differ in length"))
     length(width_weights) == length(stats) || throw(ArgumentError(
@@ -206,8 +220,13 @@ function fitness_terms(meg_data_dir::AbstractString, model_data_dir::AbstractStr
         width_weight > 0 && push!(width_terms,
                                   weight * width_weight * width_factor * width_term(meg_values, model_values))
     end
-    names = fitness_term_names(stats, width_weight)
-    return NamedTuple{names}(Tuple(vcat(distance_terms, width_terms)))
+    e_beta_terms = Float64[]
+    if e_beta_weight > 0
+        ratios = vec(Float64.(readdlm(joinpath(model_data_dir, E_BETA_FILE))))
+        push!(e_beta_terms, e_beta_weight * e_beta_term(ratios))
+    end
+    names = fitness_term_names(stats, width_weight, e_beta_weight)
+    return NamedTuple{names}(Tuple(vcat(distance_terms, width_terms, e_beta_terms)))
 end
 
 """

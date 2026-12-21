@@ -153,6 +153,9 @@ const CONFIG_SCHEMA = Dict{String,Vector{ConfigKey}}(
                   rule = "all ≥ 0 (empty = all 1)"),
         ConfigKey("width_from_generation", Int, 0; check = >=(0),
                   rule = "≥ 0 (0 or 1 = width terms count from the start)"),
+        ConfigKey("e_beta_weight", Float64, 0.0; check = >=(0), rule = "≥ 0 (0 = no E-beta term)"),
+        ConfigKey("e_beta_band", Vector{Float64}, [13.0, 30.0];
+                  check = v -> length(v) == 2 && 0 < v[1] < v[2], rule = "[low, high] Hz, 0 < low < high"),
     ],
     "output" => [
         ConfigKey("save_timeseries", Bool, false),
@@ -520,6 +523,28 @@ function keep_width_weight_of_run!(cfg::AbstractDict, run_dir::AbstractString; a
         any(arg -> startswith(arg, "--fitness.$key="), args) && continue
         value = get(saved_fitness, key, default)
         cfg["fitness"][key] = default isa Vector ? Float64.(value) : convert(typeof(default), value)
+    end
+    return cfg
+end
+
+"""
+    keep_e_beta_of_run!(cfg, run_dir; args = String[]) -> cfg
+
+When a run is carried on (restart.jl, pipeline.jl), keep the `[fitness]`
+E-beta settings it started with, so its fitness values stay comparable:
+`e_beta_weight` and `e_beta_band` as saved in `run_dir/config_latest.toml`,
+or no E-beta term (weight 0) for a run saved before the term existed. A
+`--fitness.<key>=...` in `args` still wins for that key. Nothing changes if
+`run_dir` holds no saved config (a new run).
+"""
+function keep_e_beta_of_run!(cfg::AbstractDict, run_dir::AbstractString; args = String[])
+    saved_path = joinpath(run_dir, "config_latest.toml")
+    isfile(saved_path) || return cfg
+    saved_fitness = get(TOML.parsefile(saved_path), "fitness", Dict{String,Any}())
+    for (key, default) in ("e_beta_weight" => 0.0, "e_beta_band" => [13.0, 30.0])
+        any(arg -> startswith(arg, "--fitness.$key="), args) && continue
+        value = get(saved_fitness, key, default)
+        cfg["fitness"][key] = default isa Vector ? Float64.(value) : Float64(value)
     end
     return cfg
 end

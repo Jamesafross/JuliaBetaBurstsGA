@@ -332,6 +332,14 @@ python scripts/plot_fitness.py CMAES_rec1 --recording 1
 ./run programs/main.jl --fitness.width_weight=0 --output.out_dir=GA_data_no_width
 python scripts/plot_fitness.py GA_data_no_width
 
+# the fitness asks the E population to take part in the beta rhythm: [fitness] e_beta_weight (1 by
+# default) adds weight × mean over trials of max(0, 1 - ratio), ratio = beta fraction of the E rate's
+# power / beta fraction of the output's power (column Ebeta; each trial's ratio is saved in
+# Phenotype<i>/pop_current_e_beta.txt). 0 turns it off. restart.jl keeps the run's value (0 for older runs).
+# ΔI now starts at 1 (was 0.02), so start a new run folder: old chromosomes decode to other ΔI values.
+./run programs/main.jl --output.out_dir=GA_data_e_beta
+./run programs/main.jl --fitness.e_beta_weight=0 --output.out_dir=GA_data_no_e_beta
+
 # fit the network to the MEG burst statistics (CMA-ES), starting from GA generation 70
 julia -t auto programs/network_fit.jl --model.phenotype=GA_data/generations/Gen70
 julia -t auto programs/network_fit.jl --model.phenotype=GA_data/generations/Gen70 --fit.out_dir=Network_fit_G2 --fit.start_global_coupling=2
