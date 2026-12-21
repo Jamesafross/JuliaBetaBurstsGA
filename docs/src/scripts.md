@@ -30,6 +30,7 @@ the same `--section.key=value` overrides. Examples you can copy are in
 |---|---|
 | `scripts/generation_report.jl GEN [N_TOP]` | print a generation's report again and redraw its violin plot |
 | `scripts/fitness_of_phenotype.jl GEN PHENOTYPE` | print the fitness of one evaluated phenotype |
+| `scripts/plot_local_node.jl [WHERE] [SECONDS] [SEED]` | time series of one local node for a fitted phenotype: output signal, its beta band, rE, rI, vE/vI, conductances gEE/gEI/gIE/gII, noise inputs. WHERE = run folder (best of its latest generation; default `GA_data_pooled`), `Gen<g>` folder or `phenotype<i>.json`. Saves a PNG and a CSV of every variable next to the phenotype |
 | `scripts/population_diversity.jl GEN [N_TOP]` | how spread out a saved generation and its best phenotypes are (gene distances), to choose `[diversity] elite_min_distance` |
 | `scripts/gene_edges.jl GEN [N_TOP]` | where the best phenotypes sit within each parameter's bounds (values, genes, spread), flagging parameters pressed against a bound: candidates for a wider range |
 | `scripts/send_test_email.jl` | send one test email with the `[email]` settings, to check the SMTP login before a long run |

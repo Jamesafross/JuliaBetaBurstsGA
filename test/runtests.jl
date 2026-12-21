@@ -777,6 +777,11 @@ end
     end
     @test got ≈ ref nans = true
     @test_throws ArgumentError run_mass_model(u0, dt, [10.005], p, tspan)
+    # keeping every state variable gives the same trajectory, draw for draw
+    times, states = run_mass_model_states(u0, dt, 500.0, p; sample_every_ms = 10.0, rng = MersenneTwister(8))
+    @test times == collect(0.0:10.0:500.0) && size(states) == (51, 14)
+    @test [mass_model_current(SVector{14,Float64}(states[k, :]), p) for k in 2:51] ≈ ref nans = true
+    @test_throws ArgumentError run_mass_model_states(u0, dt, 500.0, p; sample_every_ms = 0.005)
     # a blow-up gives NaNs rather than an error
     bad = MassModelParameters(; (k => getfield(p, k) for k in GA_PARAM_ORDER)..., η_0E = 1e6)
     @test all(isnan, run_mass_model(u0, dt, tr, bad, tspan))
