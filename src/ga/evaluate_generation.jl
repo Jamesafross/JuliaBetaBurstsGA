@@ -115,7 +115,7 @@ function evaluate_phenotype(phenotype::Phenotype, phenotype_dir::AbstractString,
             if batch == 1 && length(batches) > 1
                 stage = "fitness"
                 partial = try
-                    sum(fitness_terms(meg_data_dir, phenotype_dir; fitness_options...))
+                    fitness_total(fitness_terms(meg_data_dir, phenotype_dir; fitness_options...))
                 catch e
                     is_no_bursts_error(e) || rethrow()
                     Inf     # no bursts in any trial of the first batch
@@ -131,7 +131,7 @@ function evaluate_phenotype(phenotype::Phenotype, phenotype_dir::AbstractString,
         SAVE_TIMESERIES && save_pop_current_jld2(phenotype_dir, reduce(vcat, simulations))
         stage = "fitness"
         terms = fitness_terms(meg_data_dir, phenotype_dir; fitness_options...)
-        return result(sum(terms), terms, nothing)
+        return result(fitness_total(terms), terms, nothing)
     catch e
         log_info("$(phenotype_dir): $stage FAILED: $(sprint(showerror, e))")
         log_info("stacktrace: $(sprint(Base.show_backtrace, catch_backtrace()))")

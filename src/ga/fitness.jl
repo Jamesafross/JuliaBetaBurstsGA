@@ -4,7 +4,10 @@
 # divided by a scale so the statistics are comparable, then summed. Lower is
 # better. Optionally ([fitness] width_weight > 0) each statistic also gets a
 # width term: how much the spread (interquartile range) of the model's values
-# differs from the MEG spread, relative to the MEG spread.
+# differs from the MEG spread, relative to the MEG spread. A GA run can fit
+# without the width terms first ([fitness] width_from_generation): they are
+# still computed and saved, but count towards the total only from then on
+# (`WIDTH_TERMS_COUNT`, `fitness_total`).
 
 """
     read_burst_stat(path) -> Vector{Float64}
@@ -60,6 +63,13 @@ Fitness settings from the optional `[fitness]` section in config/ga/fitness.toml
   statistic's weight. The width terms show up as their own fitness terms,
   named `<stat>_width` (`fitness_term_names`). 0 turns them off (the old
   fitness). config/ga sets 1; without a `[fitness]` section it is 0.
+- `width_weights`: one extra factor per statistic for its width term (empty:
+  all 1), e.g. `[1, 0, 1]` keeps the duration and rate width terms and drops
+  the amplitude one.
+
+`[fitness] width_from_generation` is not in here: the GA reads it
+(`ga_settings_from_config`) and switches the width terms on with
+`set_width_terms_count!`.
 """
 function fitness_options_from_config(cfg::AbstractDict)
     section = get(cfg, "fitness", Dict{String,Any}())
@@ -68,7 +78,32 @@ function fitness_options_from_config(cfg::AbstractDict)
     weights = Tuple(Float64.(get(section, "weights", ones(length(stats)))))
     recording = Int(get(section, "recording", 0))
     width_weight = Float64(get(section, "width_weight", 0.0))
-    return (; stats, scale, weights, recording, width_weight)
+    width_weights = Tuple(Float64.(get(section, "width_weights", Float64[])))
+    isempty(width_weights) && (width_weights = ntuple(_ -> 1.0, length(stats)))
+    return (; stats, scale, weights, recording, width_weight, width_weights)
+end
+
+"""
+Whether the width terms count towards the total fitness (`fitness_total`).
+Always true, except in a GA run before `[fitness] width_from_generation`
+(see `set_width_terms_count!`). The terms themselves are computed and saved
+either way.
+"""
+const WIDTH_TERMS_COUNT = Ref(true)
+
+"""Make the width terms count towards the total fitness (`true`) or not (`false`)."""
+set_width_terms_count!(count::Bool) = (WIDTH_TERMS_COUNT[] = count)
+
+"""
+    fitness_total(terms) -> Float64
+
+The fitness from its separate `terms` (as `fitness_terms` returns them): their
+sum, leaving out the width terms (`<stat>_width`) while
+`WIDTH_TERMS_COUNT[]` is false.
+"""
+function fitness_total(terms::NamedTuple)
+    WIDTH_TERMS_COUNT[] && return sum(terms)
+    return sum(value for (name, value) in pairs(terms) if !endswith(string(name), "_width"); init = 0.0)
 end
 
 """
@@ -141,24 +176,26 @@ function check_meg_reference(meg_data_dir::AbstractString; stats = (:duration, :
 end
 
 """
-    fitness_terms(meg_data_dir, model_data_dir; stats, scale, weights, recording, width_weight)
-        -> NamedTuple
+    fitness_terms(meg_data_dir, model_data_dir; stats, scale, weights, recording, width_weight,
+                  width_weights) -> NamedTuple
 
 The weighted, scaled Wasserstein-1 distance between the MEG and model
 distributions of each statistic in `stats` (MEG: all recordings, or only
 `recording`; see `read_meg_stat`). If `width_weight > 0`, also a width term
-per statistic (`width_term` × `width_weight` × the statistic's weight),
-named `<stat>_width`. The names are `fitness_term_names(stats, width_weight)`.
+per statistic (`width_term` × `width_weight` × the statistic's weight ×
+its `width_weights` factor), named `<stat>_width`. The names are `fitness_term_names(stats, width_weight)`.
 """
 function fitness_terms(meg_data_dir::AbstractString, model_data_dir::AbstractString;
                        stats = (:duration, :power, :num_bursts), scale::Symbol = :meg_std,
                        weights = ntuple(_ -> 1.0, length(stats)), recording::Integer = 0,
-                       width_weight::Real = 0.0)
+                       width_weight::Real = 0.0, width_weights = ntuple(_ -> 1.0, length(stats)))
     length(weights) == length(stats) || throw(ArgumentError(
         "fitness weights ($(length(weights))) and stats ($(length(stats))) differ in length"))
+    length(width_weights) == length(stats) || throw(ArgumentError(
+        "fitness width_weights ($(length(width_weights))) and stats ($(length(stats))) differ in length"))
     distance_terms = Float64[]
     width_terms = Float64[]
-    for (name, weight) in zip(stats, weights)
+    for (name, weight, width_factor) in zip(stats, weights, width_weights)
         suffix = getproperty(BURST_STAT_SUFFIXES, name)
         meg_values   = read_meg_stat(joinpath(meg_data_dir, "real_data_$(suffix).txt"), recording)
         model_values = read_burst_stat(joinpath(model_data_dir, "pop_current_$(suffix).txt"))
@@ -166,7 +203,8 @@ function fitness_terms(meg_data_dir::AbstractString, model_data_dir::AbstractStr
         (isfinite(divisor) && divisor > 0) || throw(ArgumentError(
             "cannot scale $name by :$scale (MEG value $divisor)"))
         push!(distance_terms, weight * EMD(meg_values, model_values) / divisor)
-        width_weight > 0 && push!(width_terms, weight * width_weight * width_term(meg_values, model_values))
+        width_weight > 0 && push!(width_terms,
+                                  weight * width_weight * width_factor * width_term(meg_values, model_values))
     end
     names = fitness_term_names(stats, width_weight)
     return NamedTuple{names}(Tuple(vcat(distance_terms, width_terms)))
@@ -175,11 +213,11 @@ end
 """
     calculate_fitness(meg_data_dir, model_data_dir; kwargs...) -> Float64
 
-Sum of `fitness_terms` (lower is better). Keyword arguments as in
-`fitness_options_from_config`.
+The total of `fitness_terms` (`fitness_total`; lower is better). Keyword
+arguments as in `fitness_options_from_config`.
 """
 calculate_fitness(meg_data_dir::AbstractString, model_data_dir::AbstractString; kwargs...) =
-    sum(fitness_terms(meg_data_dir, model_data_dir; kwargs...))
+    fitness_total(fitness_terms(meg_data_dir, model_data_dir; kwargs...))
 
 
 """Earth mover's distance: the Wasserstein-1 distance between two samples."""

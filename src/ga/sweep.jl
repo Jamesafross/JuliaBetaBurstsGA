@@ -154,7 +154,7 @@ function sweep_phenotype(phenotype::Phenotype, phenotype_dir::AbstractString, se
     n_valid = count(isfinite, stats.duration)
     n_valid == 0 && return (status = "no_bursts", means, n_valid, fitness = NaN, msg = "")
     fitness = try
-        sum(fitness_terms(settings.meg_data_dir, phenotype_dir; fitness_options...))
+        fitness_total(fitness_terms(settings.meg_data_dir, phenotype_dir; fitness_options...))
     catch
         NaN
     end
