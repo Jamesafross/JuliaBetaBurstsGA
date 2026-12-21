@@ -171,7 +171,10 @@ def plot_connectome(folder, out):
     participant_fc = os.path.join(folder, "fc_participant_vs_group.csv")
     participant_fc = np.loadtxt(participant_fc, delimiter=",", ndmin=1) if os.path.isfile(participant_fc) else None
     figure, axes = plt.subplots(3, 3, figsize=(15, 14))
-    draw_matrix(axes[0, 0], figure, log_weights, labels, "structure: log(1 + weight)")
+    # full range, like a plain imshow: a percentile range made single regions stand out as stripes
+    off_diagonal = upper(log_weights)
+    draw_matrix(axes[0, 0], figure, log_weights, labels, "structure: log(1 + weight)",
+                limits=(off_diagonal.min(), off_diagonal.max()))
     if lengths is not None:
         draw_matrix(axes[0, 1], figure, np.where(weights > 0, lengths, np.nan), labels,
                     "tract length (mm); white: connection not in the group SC", cmap="magma")
