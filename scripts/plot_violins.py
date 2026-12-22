@@ -261,6 +261,11 @@ def main():
     else:
         meg_groups = [("MEG", lambda suffix: read_stat(os.path.join(a.meg, f"real_data_{suffix}.txt")))]
 
+    missing_meg = [f"real_data_{STATS[key][0]}.txt" for key in a.stats
+                   if not any(values(STATS[key][0]).size for _, values in meg_groups)]
+    if missing_meg:
+        run_folders.warn_missing_meg(a.meg, missing_meg)
+
     # model groups: list of (label, dir) to compare against MEG
     entries = []
     if a.meg_only:

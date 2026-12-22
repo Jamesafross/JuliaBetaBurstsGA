@@ -129,14 +129,6 @@ def missing_meg_files(meg):
     return [f"real_data_{suffix}.txt" for stat, (suffix, _) in STATS.items() if meg[stat].size == 0]
 
 
-def warn_missing_meg(meg_dir, missing):
-    """Say which MEG reference files could not be read, and how to get them back."""
-    print(f"WARNING: no values read from {', '.join(missing)} in {os.path.abspath(meg_dir)}, "
-          "so those panels stay empty.")
-    print("  meg_data/ is not in git. Get the files back with `cloud/gcp.sh pull` (from the cloud VM, "
-          "while it is on)\n  or make them again with `./run scripts/make_meg_reference.jl`.")
-
-
 def read_phenotypes(gen_dir):
     """Every phenotype folder of a generation: list of dicts with its folder,
     current score, mean score over its life and number of scores (None = failed)."""
@@ -415,7 +407,7 @@ def main():
            for stat, (suffix, _) in STATS.items()}
     missing = missing_meg_files(meg)
     if missing:
-        warn_missing_meg(args.meg, missing)
+        run_folders.warn_missing_meg(args.meg, missing)
 
     runs = []  # (label, colour, summary, {stat: weight}, width_weight, e_beta_weight)
     for n, run_dir in enumerate(run_dirs):
