@@ -23,4 +23,6 @@ start_sigma = 0.03         # initial CMA-ES step size, in genes (each runs 0-1);
 num_trials = 1             # network runs per candidate (regions of all runs pooled)
 evaluate_mean = true       # also score the distribution mean each generation (Phenotype1)
 save_fc = true             # save each candidate's beta AEC ([analysis] settings) and its correlation with the MEG AEC
+fc_weight = 0.0            # > 0 adds this weight × (1 - r) to the fitness, r = correlation of the candidate's
+                           # beta AEC with the MEG AEC ([analysis] meg_fc), to fit bursts and FC together. 0: off
 seed = 1

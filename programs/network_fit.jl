@@ -12,6 +12,10 @@
 # regional map there is applied too); [heterogeneity] spread is not used,
 # because the fit sets it.
 #
+# With --fit.fc_weight=W (> 0) the fitness is the burst fitness plus
+# W × (1 - r), r = correlation of the candidate's beta AEC with the MEG's, so
+# bursts and functional connectivity are fitted together.
+#
 # Each candidate is one network run (or [fit] num_trials runs): the burst
 # statistics of its 78 regions are pooled and scored like the trials of one
 # GA phenotype. Rerunning the same command carries on from the last finished
@@ -62,13 +66,19 @@ setup = (
                                                meg_fc_path = project_path(config["analysis"]["meg_fc"])) : nothing,
 )
 
+if fit_settings.fc_weight > 0 && setup.fc.meg_aec === nothing
+    error("[fit] fc_weight > 0 needs the MEG beta AEC for the same regions as the connectome " *
+          "(run scripts/meg_functional_connectivity.jl, see [analysis] meg_fc)")
+end
+
 mkpath(fit_settings.out_dir)
 open(io -> TOML.print(io, config; sorted = true), joinpath(fit_settings.out_dir, "network.toml"), "w")
 
 println("Network fit: $(number_of_regions(connectome)) regions, starting from $phenotype_file")
 println("  fitting $(length(genes)) genes: ", join((g.name for g in genes), ", "))
 println("  $(fit_settings.num_trials) × $(setup.network_settings.duration_ms / 1000) s network run(s) per candidate, ",
-        "region order $(config["connectome"]["region_order"]), fitness $(fmt_fitness_options())")
+        "region order $(config["connectome"]["region_order"]), fitness $(fmt_fitness_options())",
+        fit_settings.fc_weight > 0 ? " + $(fit_settings.fc_weight) × (1 - r of the beta AEC with the MEG's)" : "")
 if setup.fc !== nothing
     println("  saving each candidate's beta AEC; ", setup.fc.meg_aec === nothing ?
             "no MEG AEC to compare with (run scripts/meg_functional_connectivity.jl)" :
