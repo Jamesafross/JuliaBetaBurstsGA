@@ -8,7 +8,8 @@
 #                              `run pooled --ga.num_trials=96` (runs already going stop and carry on later)
 #   cloud/gcp.sh status        is the VM running, was it pre-empted, which generation each run is at
 #   cloud/gcp.sh log [K]       follow per_recording.txt, or GA_data_rec<K>/console.txt (K = pooled: GA_data_pooled)
-#   cloud/gcp.sh pull          copy GA_data_rec*/, GA_data_pooled/ and FC_fit*/ back here (only what changed)
+#   cloud/gcp.sh pull          copy GA_data_rec*/, GA_data_pooled/ and FC_fit*/ back here (only what changed),
+#                              and any MEG reference file (meg_data/real_data_*.txt) that is missing here
 #   cloud/gcp.sh fc-fit [ARGS] (re)start programs/fc_fit.jl on the VM next to the GA, at low priority, with
 #                              these ARGS (default: the MICA-MICs Schaefer 100 fit to the fMRI FC, from the
 #                              pooled GA's best phenotype); copies data/connectome_mica_mics_*/ up first
@@ -405,6 +406,11 @@ pull_results() {
     refresh_ssh_config
     rsync -avz --include="GA_data_rec*/***" --include="GA_data_pooled/***" --include="FC_fit*/***" \
         --exclude="*" "$SSH_HOST:$VM_REPO/" "$repo_dir/"
+    # The MEG reference the runs were scored against, which the plots need. Only
+    # files missing here are copied: the ones already here are never replaced.
+    mkdir -p "$repo_dir/meg_data"
+    rsync -avz --ignore-existing --include="real_data_*.txt" --exclude="*" \
+        "$SSH_HOST:$VM_REPO/meg_data/" "$repo_dir/meg_data/"
     rsync -avz "$SSH_HOST:$VM_REPO/per_recording.txt" "$repo_dir/per_recording_cloud.txt" || true
     echo "Copied into $repo_dir/GA_data_rec*/, GA_data_pooled/ and FC_fit*/"
 }

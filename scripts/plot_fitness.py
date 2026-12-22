@@ -22,7 +22,9 @@ you can see which statistic is still holding the fitness back. A statistic that
 is not in [fitness] stats is drawn with "(not in fitness)" in its title. When
 the run used width terms ([fitness] width_weight > 0), each panel also shows the
 best phenotype's width term, width_weight x |IQR(model) - IQR(MEG)| / IQR(MEG),
-as a dashed line.
+as a dashed line. The last small panel is the E-beta term ([fitness]
+e_beta_weight x how far the E rate falls short of the output's beta, averaged
+over trials), which needs no MEG data.
 
 Options add:
   --elite-means  the best long-run mean fitness among phenotypes scored more
@@ -76,6 +78,9 @@ STATS = {
     "interval": ("burst_interval", "Interval term"),
 }
 
+# the trials' E-beta ratios of a phenotype (E_BETA_FILE in src/bursts/hmm_bursts.jl)
+E_BETA_FILE = "pop_current_e_beta.txt"
+
 
 # ----------------------------------------------------------------------------
 # Reading the run
@@ -119,6 +124,19 @@ def read_values(path):
     return values[np.isfinite(values)]
 
 
+def missing_meg_files(meg):
+    """Names of the MEG reference files that gave no values (missing or unreadable)."""
+    return [f"real_data_{suffix}.txt" for stat, (suffix, _) in STATS.items() if meg[stat].size == 0]
+
+
+def warn_missing_meg(meg_dir, missing):
+    """Say which MEG reference files could not be read, and how to get them back."""
+    print(f"WARNING: no values read from {', '.join(missing)} in {os.path.abspath(meg_dir)}, "
+          "so those panels stay empty.")
+    print("  meg_data/ is not in git. Get the files back with `cloud/gcp.sh pull` (from the cloud VM, "
+          "while it is on)\n  or make them again with `./run scripts/make_meg_reference.jl`.")
+
+
 def read_phenotypes(gen_dir):
     """Every phenotype folder of a generation: list of dicts with its folder,
     current score, mean score over its life and number of scores (None = failed)."""
@@ -146,9 +164,9 @@ def read_phenotypes(gen_dir):
 
 
 def fitness_settings(run_dir):
-    """({stat: weight}, width_weight) from the run's saved config (or ./config/ga/fitness.toml),
-    with defaults (width_weight 0: no width terms)."""
-    stats, weights, width_weight = ["duration", "power", "num_bursts"], None, 0.0
+    """({stat: weight}, width_weight, e_beta_weight) from the run's saved config (or
+    ./config/ga/fitness.toml), with defaults (weight 0: no width terms, no E-beta term)."""
+    stats, weights, width_weight, e_beta_weight = ["duration", "power", "num_bursts"], None, 0.0, 0.0
     for path in (os.path.join(run_dir, "config_latest.toml"), os.path.join("config", "ga", "fitness.toml")):
         if tomllib is not None and os.path.isfile(path):
             with open(path, "rb") as f:
@@ -156,9 +174,10 @@ def fitness_settings(run_dir):
             stats = section.get("stats", stats)
             weights = section.get("weights") or None
             width_weight = float(section.get("width_weight", 0.0))
+            e_beta_weight = float(section.get("e_beta_weight", 0.0))
             break
     weights = weights or [1.0] * len(stats)
-    return dict(zip(stats, weights)), width_weight
+    return dict(zip(stats, weights)), width_weight, e_beta_weight
 
 
 # ----------------------------------------------------------------------------
@@ -194,6 +213,19 @@ def width_term(meg_values, model_values):
     if meg_spread <= 0:
         return math.nan
     return abs(interquartile_range(model_values) - meg_spread) / meg_spread
+
+
+def e_beta_term(folder):
+    """Mean over a phenotype's trials of max(0, 1 - E-beta ratio), before its weight, as
+    e_beta_term in src/model/e_beta.jl: a trial without a ratio counts as 1. NaN if the
+    phenotype has no ratios saved (runs before the term existed)."""
+    path = os.path.join(folder, E_BETA_FILE)
+    if not os.path.isfile(path):
+        return math.nan
+    ratios = np.loadtxt(path, ndmin=1).ravel()
+    if ratios.size == 0:
+        return math.nan
+    return float(np.mean(np.where(np.isfinite(ratios), np.maximum(0.0, 1 - ratios), 1.0)))
 
 
 def noise_floor(meg, weights, width_weight, n_trials, n_draws=300, seed=0):
@@ -243,6 +275,8 @@ def summarise_run(run_dir, meg, rank_by, top, first_gen, last_gen):
             finite = [t for t in terms if math.isfinite(t)]
             terms_median[stat] = float(np.median(finite)) if finite else math.nan
             width_best[stat] = width_term(meg[stat], model_values[0])
+        e_beta_terms = [e_beta_term(p["folder"]) for p in scored]
+        finite_e_beta = [t for t in e_beta_terms if math.isfinite(t)]
 
         rows.append({
             "gen": gen,
@@ -255,6 +289,8 @@ def summarise_run(run_dir, meg, rank_by, top, first_gen, last_gen):
             "terms_best": terms_best,
             "terms_median": terms_median,
             "width_best": width_best,
+            "e_beta_best": e_beta_terms[0],
+            "e_beta_median": float(np.median(finite_e_beta)) if finite_e_beta else math.nan,
             "n_trials": read_values(os.path.join(scored[0]["folder"], "pop_current_burst_duration.txt")).size,
         })
     if not rows:
@@ -270,6 +306,8 @@ def summarise_run(run_dir, meg, rank_by, top, first_gen, last_gen):
         "terms_best": {s: np.array([r["terms_best"][s] for r in rows]) for s in STATS},
         "terms_median": {s: np.array([r["terms_median"][s] for r in rows]) for s in STATS},
         "width_best": {s: np.array([r["width_best"][s] for r in rows]) for s in STATS},
+        "e_beta_best": np.array([r["e_beta_best"] for r in rows]),
+        "e_beta_median": np.array([r["e_beta_median"] for r in rows]),
         "n_trials": max(r["n_trials"] for r in rows),
     }
 
@@ -309,6 +347,29 @@ def draw_term(ax, x, run, stat, colour, width_weight):
     ax.plot(x, run["terms_best"][stat], color=colour, lw=2)
     if width_weight > 0:
         ax.plot(x, width_weight * run["width_best"][stat], color=colour, lw=1.5, ls="--")
+
+
+def draw_e_beta(ax, x, run, colour, e_beta_weight):
+    """E-beta term of the generation's best phenotype (bold) and the median (thin), times its
+    weight as in the fitness (unweighted if the run did not use the term)."""
+    weight = e_beta_weight if e_beta_weight > 0 else 1.0
+    ax.plot(x, weight * run["e_beta_median"], color=colour, lw=1, alpha=0.5)
+    ax.plot(x, weight * run["e_beta_best"], color=colour, lw=2)
+
+
+def style_term_axis(ax, title, x_label):
+    """Title, grid and labels shared by the small term panels."""
+    ax.set_title(title, fontsize=10)
+    ax.grid(color="0.92", lw=0.8)
+    ax.tick_params(labelsize=8)
+    ax.set_xlabel(x_label, fontsize=9)
+
+
+def mark_empty(ax, message):
+    """Replace a panel that has nothing to show by a short explanation."""
+    ax.text(0.5, 0.5, message, transform=ax.transAxes, ha="center", va="center", fontsize=8, color="0.5")
+    ax.set_xticks([])
+    ax.set_yticks([])
 
 
 def plain_log_axis(ax, label_minor=True):
@@ -352,8 +413,11 @@ def main():
     recording = args.recording if args.recording is not None else run_folders.run_recording(run_dirs[0])
     meg = {stat: read_meg_values(os.path.join(args.meg, f"real_data_{suffix}.txt"), recording)
            for stat, (suffix, _) in STATS.items()}
+    missing = missing_meg_files(meg)
+    if missing:
+        warn_missing_meg(args.meg, missing)
 
-    runs = []  # (label, colour, summary, {stat: weight}, width_weight)
+    runs = []  # (label, colour, summary, {stat: weight}, width_weight, e_beta_weight)
     for n, run_dir in enumerate(run_dirs):
         if not os.path.isdir(run_dir):
             print(f"missing {run_dir}, skipped")
@@ -366,19 +430,19 @@ def main():
         best = np.nanargmin(summary["ranks"][:, 0])
         print(f"{run_dir}: generations {summary['gen'][0]}-{summary['gen'][-1]}, "
               f"best {summary['ranks'][best, 0]:.4g} (gen {summary['gen'][best]})")
-        weights, width_weight = fitness_settings(run_dir)
-        runs.append((label, RUN_COLOURS[n % len(RUN_COLOURS)], summary, weights, width_weight))
+        weights, width_weight, e_beta_weight = fitness_settings(run_dir)
+        runs.append((label, RUN_COLOURS[n % len(RUN_COLOURS)], summary, weights, width_weight, e_beta_weight))
     if not runs:
         raise SystemExit("nothing to plot")
 
     show_terms = not args.no_terms
-    fig = plt.figure(figsize=(12, 9 if show_terms else 5.5))
-    grid = fig.add_gridspec(2 if show_terms else 1, len(STATS),
+    fig = plt.figure(figsize=(14 if show_terms else 12, 9 if show_terms else 5.5))
+    grid = fig.add_gridspec(2 if show_terms else 1, len(STATS) + 1,
                             height_ratios=[2.6, 1] if show_terms else [1], hspace=0.35, wspace=0.3)
     ax = fig.add_subplot(grid[0, :])
     x_label = "Generation" if args.x == "gen" else "Phenotype evaluations"
 
-    for label, colour, summary, weights, width_weight in runs:
+    for label, colour, summary, weights, width_weight, _ in runs:
         x = summary["gen"] if args.x == "gen" else summary["evals"]
         draw_main(ax, x, summary, colour, label, args.elite_means)
         if args.noise_floor:
@@ -400,24 +464,31 @@ def main():
     ax.legend(frameon=False, fontsize=8.5, ncol=2, loc="upper right")
 
     if show_terms:
-        used = set().union(*(weights.keys() for _, _, _, weights, _ in runs))
-        any_width = any(width_weight > 0 for *_, width_weight in runs)
-        for column, (stat, (_, title)) in enumerate(STATS.items()):
+        used = set().union(*(weights.keys() for _, _, _, weights, _, _ in runs))
+        any_width = any(width_weight > 0 for *_, width_weight, _ in runs)
+        for column, (stat, (suffix, title)) in enumerate(STATS.items()):
             term_ax = fig.add_subplot(grid[1, column])
-            for _, colour, summary, _, width_weight in runs:
+            for _, colour, summary, _, width_weight, _ in runs:
                 x = summary["gen"] if args.x == "gen" else summary["evals"]
                 draw_term(term_ax, x, summary, stat, colour, width_weight)
-            term_ax.set_title(title if stat in used else f"{title}\n(not in fitness)", fontsize=10)
-            term_ax.grid(color="0.92", lw=0.8)
-            term_ax.tick_params(labelsize=8)
-            term_ax.set_xlabel(x_label, fontsize=9)
+            style_term_axis(term_ax, title if stat in used else f"{title}\n(not in fitness)", x_label)
             if meg[stat].size < 2:
-                term_ax.text(0.5, 0.5, "no MEG data", transform=term_ax.transAxes,
-                             ha="center", va="center", fontsize=9, color="0.5")
-                term_ax.set_xticks([])
-                term_ax.set_yticks([])
+                mark_empty(term_ax, f"no MEG data:\nreal_data_{suffix}.txt\nmissing or unreadable")
             elif not args.linear:
                 plain_log_axis(term_ax, label_minor=False)
+
+        # linear axis: this term is 0 once E carries as much beta as the output
+        e_beta_ax = fig.add_subplot(grid[1, len(STATS)])
+        for _, colour, summary, _, _, e_beta_weight in runs:
+            x = summary["gen"] if args.x == "gen" else summary["evals"]
+            draw_e_beta(e_beta_ax, x, summary, colour, e_beta_weight)
+        e_beta_used = any(e_beta_weight > 0 for *_, e_beta_weight in runs)
+        style_term_axis(e_beta_ax, "E-beta term" if e_beta_used else "E-beta term\n(not in fitness)", x_label)
+        if all(np.isnan(summary["e_beta_best"]).all() for _, _, summary, *_ in runs):
+            mark_empty(e_beta_ax, "not saved by this run")
+        else:
+            e_beta_ax.set_ylim(bottom=0)
+
         note = "small panels: the best phenotype's fitness term (bold) and the generation's median term (thin)"
         if any_width:
             note += "; the best phenotype's width term (dashed)"
