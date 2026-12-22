@@ -135,6 +135,55 @@ three_regions = Connectome(["a", "b", "c"], [0 1 1; 1 0 1; 1 1 0.0], fill(50.0, 
                                                 NetworkSettings(coupling_step_ms = 0.015); seed = 1)
 end
 
+@testset "inhibitory plasticity" begin
+    # a loop of E and I with rE around 31 Hz (random parameter sets often have rE ≈ 0, where the rule can't act)
+    balanced = MassModelParameters(σE = 0.034, σI = 0.06, τxE = 10.2, τxI = 20.4,
+        κSEE = 4.33, κSIE = 10.57, κSEI = 2.77, κSII = 12.31, αEE = 1.0, αIE = 0.26, αEI = 0.37, αII = 0.22,
+        κVEE = 0.0, κVEI = 0.34, κVII = 0.35, VsynEE = 12.88, VsynIE = 10.96, VsynEI = -10.88, VsynII = -11.91,
+        ΔE = 0.15, ΔI = 1.58, η_0E = 1.73, η_0I = 2.12, τE = 15.7, τI = 10.3)
+    uneven = Connectome(["a", "b", "c"], [0 0.8 0.8; 0.8 0 0.1; 0.8 0.1 0], fill(50.0, 3, 3) - 50I)
+    # G = 0.5: at G = 1 these three regions synchronise into one very strong rhythm, and its
+    # rE-rI covariance keeps the mean rE about 3 Hz under the target (see network_plasticity.jl)
+    settings = NetworkSettings(global_coupling = 0.5, duration_ms = 10_000.0)
+    simulate_rates(params) = (rates = zeros(3); simulate_network(params, uneven, settings; seed = 1, mean_rate_E = rates); rates)
+
+    # off (the default): nothing changes
+    @test apply_inhibitory_plasticity(balanced, balanced, uneven, settings, InhibitoryPlasticity()) == (balanced, nothing)
+
+    # on: the best-connected region needs the most inhibition, and every region ends near the target
+    plasticity = InhibitoryPlasticity(enabled = true, burn_in_ms = 20_000.0)
+    tuned, learned = apply_inhibitory_plasticity(balanced, balanced, uneven, settings, plasticity; seed = 1)
+    target = uncoupled_excitatory_rate(balanced, settings)
+    @test learned.target_rate == target && learned.fitted_κSEI == fill(2.77, 3)
+    @test [p.κSEI for p in tuned] == learned.κSEI && argmax(learned.κSEI) == 1 && all(>(2.77), learned.κSEI)
+    @test all(p -> p.κSIE == balanced.κSIE, tuned)                      # only κSEI is learned
+    @test size(learned.κSEI_history) == (3, 20) && remaining_drift(learned) < SETTLED_DRIFT
+    error_with, error_without = (maximum(abs.(simulate_rates(p) .- target)) for p in (tuned, balanced))
+    @test error_with < 0.05 * target && error_with < 0.5 * error_without
+
+    # the rule itself: dκSEI/dt = ε rI (rE - ρ0), and κSEI never below 0
+    network = start_network(balanced, uneven, settings; seed = 1)
+    network.states[1] = setindex(network.states[1], 0.05, 1)            # rE above the target
+    network.states[2] = setindex(network.states[2], 0.01, 1)            # rE below it
+    foreach(i -> network.states[i] = setindex(network.states[i], 0.02, 2), 1:3)   # rI
+    network.states[3] = setindex(network.states[3], -1e9, 1)            # far below: would take κSEI under 0
+    update_inhibition!(network, plasticity, 0.03)
+    @test network.extra_κSEI ≈ [0.1 * 10 * 0.02 * 0.02, -0.1 * 10 * 0.02 * 0.02, -2.77]
+
+    file = save_learned_inhibition(joinpath(mktempdir(), "learned.csv"), learned, uneven.labels)
+    @test length(readlines(file)) == 4 && startswith(readlines(file)[2], "a,2.77,")
+    @test !occursin("NOT SETTLED", describe_learned_inhibition(learned))
+
+    config = load_network_config(NETWORK_CONFIG_DIR; use_local = false)
+    @test !inhibitory_plasticity_from_config(config).enabled
+    config = load_network_config(NETWORK_CONFIG_DIR; use_local = false, args = ["--inhibitory_plasticity.enabled=true",
+                                                                                "--inhibitory_plasticity.target_rate_hz=30"])
+    @test inhibitory_plasticity_from_config(config).target_rate ≈ 0.03   # Hz → per ms
+    settings_id = add_plasticity_to_settings_id!(Dict{String,Any}(), InhibitoryPlasticity())
+    @test isempty(settings_id)                                          # off: older fits still resume
+    @test haskey(add_plasticity_to_settings_id!(settings_id, plasticity), "inhibitory_plasticity")
+end
+
 @testset "regional heterogeneity" begin
     same = regional_parameters(params, 4)
     @test length(same) == 4 && all(p -> p == params, same)
@@ -416,6 +465,11 @@ end
     @test isdir(joinpath(out_dir, "generations", "Gen2")) && length(readlines(joinpath(out_dir, "progress.csv"))) == 3
     @test_throws ArgumentError run_fc_fit!(merge(setup, (settings = merge(tiny, (num_generations = 3,
                                                                                  measure = "pearson")),)); io = log)
+    # with inhibitory plasticity each candidate's learned κSEI is saved
+    plastic = merge(tiny, (out_dir = mktempdir(), inhibitory_plasticity =
+                           InhibitoryPlasticity(enabled = true, burn_in_ms = 4000.0)))
+    run_fc_fit!(merge(setup, (settings = plastic,)); io = log)
+    @test isfile(joinpath(plastic.out_dir, "generations", "Gen1", "Phenotype2", "learned_inhibition.csv"))
 end
 
 end

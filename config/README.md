@@ -31,6 +31,7 @@ exactly as in the GA.
 | File            | Sections                                                                 |
 |-----------------|--------------------------------------------------------------------------|
 | `network.toml`  | `[model]` `[connectome]` `[coupling]` `[simulation]` `[heterogeneity]`   |
+| `plasticity.toml` | `[inhibitory_plasticity]`: regions tune their own inhibition (off by default) |
 | `analysis.toml` | `[analysis]`: functional connectivity and bursts of a network run         |
 | `fit.toml`      | `[fit]`: network_fit.jl                                                   |
 | `fc_fit.toml`   | `[fc_fit]`: fc_fit.jl                                                     |

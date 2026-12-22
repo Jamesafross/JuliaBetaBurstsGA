@@ -33,6 +33,13 @@ const NETWORK_CONFIG_SCHEMA = Dict{String,Vector{ConfigKey}}(
         ConfigKey("to_inhibitory", Float64, 0.0; check = >=(0), rule = "≥ 0"),
         ConfigKey("coupling_step_ms", Float64, 0.1; check = >(0), rule = "> 0"),
     ],
+    "inhibitory_plasticity" => [
+        # each region tunes its κSEI to a target excitatory rate (see network_plasticity.jl)
+        ConfigKey("enabled", Bool, false),
+        ConfigKey("learning_rate", Float64, 10.0; check = >(0), rule = "> 0"),
+        ConfigKey("target_rate_hz", Float64, 0.0; check = >=(0), rule = "≥ 0 (0 = the uncoupled region's own rate)"),
+        ConfigKey("burn_in_ms", Float64, 60_000.0; check = >=(4000), rule = "≥ 4000"),
+    ],
     "simulation" => [
         ConfigKey("dt", Float64, 0.01; check = >(0), rule = "> 0"),
         ConfigKey("buffer_ms", Float64, 2000.0; check = >=(0), rule = "≥ 0"),
@@ -216,6 +223,14 @@ function network_settings_from_config(config::AbstractDict; duration_ms = config
         dt = simulation["dt"],
         buffer_ms = simulation["buffer_ms"],
         sampling_rate = simulation["sampling_rate"])
+end
+
+"""The `InhibitoryPlasticity` described by a checked network config (target rate from Hz to per ms)."""
+function inhibitory_plasticity_from_config(config::AbstractDict)
+    p = config["inhibitory_plasticity"]
+    return InhibitoryPlasticity(;
+        enabled = p["enabled"], learning_rate = p["learning_rate"], burn_in_ms = p["burn_in_ms"],
+        target_rate = p["target_rate_hz"] == 0 ? nothing : p["target_rate_hz"] / 1000)
 end
 
 """

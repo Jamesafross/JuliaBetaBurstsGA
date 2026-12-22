@@ -108,12 +108,14 @@ end
     score_fc_candidate(candidate, setup; seed) -> NamedTuple
 
 Simulate one candidate and compare its beta AEC with the targets. Returns
-`(aec, comparisons, fitness, err)`; on failure `aec` is `nothing`, the
+`(aec, comparisons, fitness, err, learned_inhibition)` (the last as in
+`simulate_candidate`); on failure `aec` is `nothing`, the
 fitness is `PENALTY_FITNESS` and `err` says why.
 """
 function score_fc_candidate(candidate::NetworkCandidate, setup; seed)
-    failed(reason) = (aec = nothing, comparisons = Dict{String,Float64}(), fitness = PENALTY_FITNESS, err = reason)
-    output = simulate_candidate(candidate, setup.connectome, setup.weights, setup.network_settings,
+    failed(reason) = (aec = nothing, comparisons = Dict{String,Float64}(), fitness = PENALTY_FITNESS, err = reason,
+                      learned_inhibition = nothing)
+    output, learned_inhibition = simulate_candidate(candidate, setup.connectome, setup.weights, setup.network_settings,
                                 setup.settings; seed)
     output === nothing && return failed("simulation blew up")
     aec = candidate_beta_aec(output, number_of_regions(setup.connectome),
@@ -121,7 +123,8 @@ function score_fc_candidate(candidate::NetworkCandidate, setup; seed)
                              bold_tr_s = setup.settings.target == "fmri" ? get(setup.settings, :bold_tr_s, 0) : 0)
     comparisons = compare_fc(aec, setup.targets, setup.settings)
     fitness = fc_fitness(comparisons, setup.settings)
-    return (; aec, comparisons, fitness, err = fitness < PENALTY_FITNESS ? nothing : "FC similarity not finite")
+    return (; aec, comparisons, fitness, err = fitness < PENALTY_FITNESS ? nothing : "FC similarity not finite",
+            learned_inhibition)
 end
 
 """
@@ -171,12 +174,18 @@ function evaluate_fc_generation(candidates_x::Vector{Vector{Float64}}, gen_dir::
         catch e
             log_info("FC fit gen $gen candidate $i FAILED: $(sprint(showerror, e))")
             (aec = nothing, comparisons = Dict{String,Float64}(), fitness = PENALTY_FITNESS,
-             err = "failed: $(first(sprint(showerror, e), 100))")
+             err = "failed: $(first(sprint(showerror, e), 100))", learned_inhibition = nothing)
         end
     end
     println(io, "  done in $(round(elapsed / 60; digits = 1)) min"); flush(io)
     for i in 1:n
         save_fc_candidate(joinpath(gen_dir, "Phenotype$(i)"), i, candidates[i], candidates_x[i], results[i], gen)
+        learned_inhibition = results[i].learned_inhibition
+        if learned_inhibition !== nothing
+            save_learned_inhibition(joinpath(gen_dir, "Phenotype$(i)", "learned_inhibition.csv"),
+                                    learned_inhibition, setup.connectome.labels)
+            log_info("FC fit gen $gen candidate $i: $(describe_learned_inhibition(learned_inhibition))")
+        end
         problem = results[i].err === nothing ? "" : "  [$(results[i].err)]"
         line = "  $(lpad(i, 3))  fitness $(rpad(fmt(results[i].fitness), 8)) " *
                "$(fmt_comparisons(results[i].comparisons))$problem\n       $(fmt_candidate(candidates[i]))"
@@ -233,8 +242,9 @@ function run_fc_fit!(setup; io::IO = stdout)
     settings, genes = setup.settings, setup.genes
     params = fit_cmaes_parameters(settings, length(genes))
     settings_id = fc_fit_settings_id(genes, settings)
+    add_plasticity_to_settings_id!(settings_id, settings.inhibitory_plasticity)
     state, first_gen = resume_or_start_fit(setup, settings_id; name = "FC fit",
-        other_settings_message = "was saved with other genes or another objective; use a new --fc_fit.out_dir")
+        other_settings_message = "was saved with other genes, another objective or other inhibitory plasticity; use a new --fc_fit.out_dir")
     save_fc_fit_reference(settings.out_dir, setup.connectome, setup.targets, settings)
 
     for gen in first_gen:settings.num_generations

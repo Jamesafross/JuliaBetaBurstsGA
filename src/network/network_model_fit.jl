@@ -77,6 +77,7 @@ function shared_fit_settings(section::AbstractDict, config::AbstractDict; projec
         seed                      = section["seed"],
         out_dir                   = path_in_project(project_root, section["out_dir"]),
         heterogeneity             = heterogeneity_settings_from_config(config),
+        inhibitory_plasticity     = inhibitory_plasticity_from_config(config),
     )
 end
 
@@ -182,26 +183,35 @@ function candidate_region_parameters(candidate::NetworkCandidate, n_regions::Int
 end
 
 """
-    simulate_candidate(candidate, connectome, weights, network_settings, settings; seed) -> Matrix
+    simulate_candidate(candidate, connectome, weights, network_settings, settings; seed)
+        -> (output, learned_inhibition)
 
 Run the candidate's network `settings.num_trials` times (trial `t` with
 noise seed `(seed, t)`, so every candidate of a generation gets the same
-noise) and stack the outputs: (regions × trials) × samples. Returns
+noise) and stack the outputs: (regions × trials) × samples. `output` is
 `nothing` if any run blew up.
+
+With [inhibitory_plasticity] on, the candidate's network first learns each
+region's κSEI in a burn-in (once, shared by its trials), aiming at the
+candidate's own uncoupled rate; `learned_inhibition` is the result
+(`nothing` when off). See network_plasticity.jl.
 """
 function simulate_candidate(candidate::NetworkCandidate, connectome::Connectome, weights::AbstractMatrix,
                             network_settings::NetworkSettings, settings; seed)
     params = candidate_region_parameters(candidate, number_of_regions(connectome), settings)
     run_settings = NetworkSettings(network_settings; global_coupling = candidate.global_coupling,
                                    conduction_velocity = candidate.conduction_velocity)
+    params, learned_inhibition = apply_inhibitory_plasticity(
+        params, candidate.base_params, connectome, run_settings, settings.inhibitory_plasticity;
+        weights, seed = hash(seed))
     outputs = Matrix{Float64}[]
     for trial in 1:settings.num_trials
         output = simulate_network(params, connectome, run_settings; weights,
                                   seed = hash((seed, trial)))
-        all(isfinite, output) || return nothing
+        all(isfinite, output) || return (; output = nothing, learned_inhibition)
         push!(outputs, output)
     end
-    return reduce(vcat, outputs)
+    return (; output = reduce(vcat, outputs), learned_inhibition)
 end
 
 """
@@ -422,13 +432,14 @@ function evaluate_network_generation(candidates_x::Vector{Vector{Float64}}, gen_
             "($(setup.network_settings.duration_ms / 1000) s each) on $(Threads.nthreads()) threads ..."); flush(io)
     simulation_time = @elapsed begin
         outputs = Vector{Any}(nothing, n)
+        learned_inhibition = Vector{Any}(nothing, n)
         Threads.@threads :dynamic for i in 1:n
-            outputs[i] = try
+            outputs[i], learned_inhibition[i] = try
                 simulate_candidate(candidates[i], setup.connectome, setup.weights, setup.network_settings,
                                    setup.settings; seed)
             catch e
                 log_info("Gen $gen candidate $i: simulation FAILED: $(sprint(showerror, e))")
-                nothing
+                (nothing, nothing)
             end
         end
     end
@@ -457,6 +468,11 @@ function evaluate_network_generation(candidates_x::Vector{Vector{Float64}}, gen_
         fitnesses[i] = min(result.fitness + fc_term(fc_weight, aec_vs_meg[i]), PENALTY_FITNESS)
         save_candidate(candidate_dir, i, candidates[i], candidates_x[i], fitnesses[i], gen;
                        aec_vs_meg = aec_vs_meg[i])
+        if learned_inhibition[i] !== nothing
+            save_learned_inhibition(joinpath(candidate_dir, "learned_inhibition.csv"), learned_inhibition[i],
+                                    setup.connectome.labels)
+            log_info("Gen $gen candidate $i: $(describe_learned_inhibition(learned_inhibition[i]))")
+        end
         terms = result.terms === nothing ? "" :
                 join(("$(name) $(fmt(getproperty(result.terms, name)))" for name in stats), ", ")
         problem = result.err !== nothing ? "  [$(result.err)]" :
@@ -477,6 +493,19 @@ run is not resumed with different genes.
 """
 fit_settings_id(genes::Vector{FitGene}) =
     Dict{String,Any}("genes" => join(("$(g.name)[$(g.low),$(g.high)$(g.log_scale ? ",log" : "")]" for g in genes), " "))
+
+"""
+Add the inhibitory plasticity settings to a fit's settings id when it is on
+(left out when off, so older runs still resume): it changes what a set of
+genes does.
+"""
+function add_plasticity_to_settings_id!(settings_id::AbstractDict, plasticity)
+    plasticity.enabled || return settings_id
+    target = plasticity.target_rate === nothing ? "uncoupled rate" : "$(1000 * plasticity.target_rate) Hz"
+    settings_id["inhibitory_plasticity"] =
+        "learning rate $(plasticity.learning_rate), target $target, burn-in $(plasticity.burn_in_ms) ms"
+    return settings_id
+end
 
 """
     fit_cmaes_parameters(settings, n_genes) -> CMAESParameters
@@ -586,8 +615,9 @@ function run_network_fit!(setup; io::IO = stdout)
     # another FC weight is another fitness (left out when 0, so older runs still resume)
     fc_weight = get(settings, :fc_weight, 0.0)
     fc_weight > 0 && (settings_id["fc_weight"] = fc_weight)
+    add_plasticity_to_settings_id!(settings_id, settings.inhibitory_plasticity)
     state, first_gen = resume_or_start_fit(setup, settings_id; name = "network fit",
-        other_settings_message = "was saved with other fitted genes or another fc_weight; use a new --fit.out_dir")
+        other_settings_message = "was saved with other fitted genes, fc_weight or inhibitory plasticity; use a new --fit.out_dir")
     fc_settings = get(setup, :fc, nothing)
     fc_settings === nothing || save_fc_reference(settings.out_dir, setup.connectome, fc_settings)
 
