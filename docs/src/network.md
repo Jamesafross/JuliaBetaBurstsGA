@@ -143,8 +143,9 @@ and `functional_connectivity.jld2`. Its correlation with the MEG beta AEC
 (upper triangles) is `aec_vs_meg` in `network<i>.json`, on each candidate's
 line of the log, and in `summary.txt` and `progress.csv` (`aec_vs_meg_best`
 for the best-fitness phenotype, `aec_vs_meg_mean` for the CMA-ES mean,
-`aec_vs_meg_highest`). The connectivity is a record only, not part of the
-fitness. Without `meg_data/meg_functional_connectivity.jld2` the matrices
+`aec_vs_meg_highest`). By default the connectivity is a record
+only. With `[fit] fc_weight` above 0, `fc_weight × (1 - r)` is added to the
+fitness (r = `aec_vs_meg`), so bursts and connectivity are fitted together. Without `meg_data/meg_functional_connectivity.jld2` the matrices
 are still saved and the correlations are NaN. Remember the MEG region order
 is not confirmed (`connectome.region_order`, default `"nottingham"`).
 

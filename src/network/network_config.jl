@@ -85,6 +85,7 @@ const NETWORK_CONFIG_SCHEMA = Dict{String,Vector{ConfigKey}}(
         ConfigKey("num_trials", Int, 1; check = >=(1), rule = "≥ 1"),
         ConfigKey("evaluate_mean", Bool, true),
         ConfigKey("save_fc", Bool, true),
+        ConfigKey("fc_weight", Float64, 0.0; check = >=(0), rule = "≥ 0"),
         ConfigKey("seed", Int, 1),
     ],
     "fc_fit" => [
@@ -177,6 +178,7 @@ function check_network_config(raw::AbstractDict)
             push!(problems, "heterogeneity: map_parameters are set but map_file is empty")
         f = checked["fit"]
         f["start_spread"] <= f["max_spread"] || push!(problems, "fit: start_spread must be ≤ max_spread")
+        f["fc_weight"] == 0 || f["save_fc"] || push!(problems, "fit: fc_weight > 0 needs save_fc = true")
         c = checked["fc_fit"]
         c["start_spread"] <= c["max_spread"] || push!(problems, "fc_fit: start_spread must be ≤ max_spread")
         c["measure"] != "eigenmodes" || c["target"] == "structure" ||

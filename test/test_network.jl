@@ -322,6 +322,16 @@ end
     @test readdlm(joinpath(out_dir, "meg_beta_aec.csv"), ',') ≈ setup.fc.meg_aec
     @test readlines(joinpath(out_dir, "region_labels.txt")) == three_regions.labels
     @test occursin("aec_vs_meg_best", first(readlines(joinpath(out_dir, "progress.csv"))))
+    # with fc_weight the FC term is added to the burst fitness of the same candidates
+    fc_dir = mktempdir()
+    with_fc = merge(setup, (settings = merge(tiny, (out_dir = fc_dir, fc_weight = 2.0)),))
+    run_network_fit!(with_fc; io = log)
+    network_fc = JSON3.read(read(joinpath(fc_dir, "generations", "Gen1", "Phenotype2", "network2.json"), String))
+    @test network_fc.aec_vs_meg ≈ network.aec_vs_meg
+    @test network_fc.fitness ≈ network.fitness + 2 * (1 - network.aec_vs_meg)
+    @test_throws ArgumentError run_network_fit!(merge(with_fc, (settings = merge(with_fc.settings, (fc_weight = 1.0,)),)); io = log)
+    @test fc_term(0.0, NaN) == 0 && fc_term(1.0, NaN) == PENALTY_FITNESS
+    @test_throws ConfigError load_network_config(NETWORK_CONFIG_DIR; args = ["--fit.fc_weight=1", "--fit.save_fc=false"])
     # running again carries on at generation 2
     state2 = run_network_fit!(merge(setup, (settings = merge(tiny, (num_generations = 2,)),)); io = log)
     @test isdir(joinpath(out_dir, "generations", "Gen2")) && length(readlines(joinpath(out_dir, "progress.csv"))) == 3

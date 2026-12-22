@@ -21,8 +21,9 @@
 #
 # Every candidate's beta-band functional connectivity (amplitude envelope
 # correlation, computed as for the MEG) is saved too, with its correlation
-# with the MEG AEC. It is not part of the fitness (yet): it is a record of
-# how the coupling shapes the network's connectivity.
+# with the MEG AEC. With [fit] fc_weight > 0 it is part of the fitness (see
+# `fc_term`), so the fit looks for bursts and connectivity like the MEG's
+# together; with 0 it is only a record.
 #
 # CMA-ES itself is the code in src/ga/cmaes.jl, used unchanged. Run with
 # network_fit.jl; settings in [fit] in config/network/fit.toml.
@@ -84,13 +85,15 @@ end
 
 Everything the network fit needs: the settings it shares with the FC fit
 (`shared_fit_settings` of `[fit]`), plus where the global coupling starts
-(`[fit] start_global_coupling`) and whether each candidate's functional
-connectivity is saved (`[fit] save_fc`).
+(`[fit] start_global_coupling`), whether each candidate's functional
+connectivity is saved (`[fit] save_fc`) and how much its match with the MEG
+counts (`[fit] fc_weight`).
 """
 function network_fit_settings_from_config(config::AbstractDict; project_root::AbstractString)
     fit = config["fit"]
     return merge(shared_fit_settings(fit, config; project_root),
-                 (start_global_coupling = fit["start_global_coupling"], save_fc = fit["save_fc"]))
+                 (start_global_coupling = fit["start_global_coupling"], save_fc = fit["save_fc"],
+                  fc_weight = fit["fc_weight"]))
 end
 
 """
@@ -328,6 +331,18 @@ function candidate_fc(output, candidate_dir::AbstractString, n_regions::Integer,
 end
 
 """
+    fc_term(fc_weight, aec_vs_meg) -> Float64
+
+What the connectivity adds to a candidate's fitness: `fc_weight × (1 - r)`,
+with `r` the correlation of its beta AEC with the MEG's (0 = perfect match).
+0 when `fc_weight` is 0; `PENALTY_FITNESS` if `r` could not be computed.
+"""
+function fc_term(fc_weight::Real, aec_vs_meg::Real)
+    fc_weight == 0 && return 0.0
+    return isfinite(aec_vs_meg) ? fc_weight * (1 - aec_vs_meg) : PENALTY_FITNESS
+end
+
+"""
     save_fc_reference(out_dir, connectome, fc_settings)
 
 Write what the plots of the candidates' connectivity need next to them
@@ -438,15 +453,17 @@ function evaluate_network_generation(candidates_x::Vector{Vector{Float64}}, gen_
                                          setup.network_settings.sampling_rate, fc_settings)
         end
         outputs[i] = nothing     # free the memory
-        fitnesses[i] = result.fitness
-        save_candidate(candidate_dir, i, candidates[i], candidates_x[i], result.fitness, gen;
+        fc_weight = get(setup.settings, :fc_weight, 0.0)
+        fitnesses[i] = min(result.fitness + fc_term(fc_weight, aec_vs_meg[i]), PENALTY_FITNESS)
+        save_candidate(candidate_dir, i, candidates[i], candidates_x[i], fitnesses[i], gen;
                        aec_vs_meg = aec_vs_meg[i])
         terms = result.terms === nothing ? "" :
                 join(("$(name) $(fmt(getproperty(result.terms, name)))" for name in stats), ", ")
         problem = result.err !== nothing ? "  [$(result.err)]" :
                   result.n_without_bursts > 0 ? "  [$(result.n_without_bursts) regions without bursts]" : ""
         fc_text = isfinite(aec_vs_meg[i]) ? "  AEC vs MEG r $(fmt(aec_vs_meg[i]))" : ""
-        line = "  $(lpad(i, 3))  fitness $(rpad(fmt(result.fitness), 8)) $terms$fc_text  " *
+        fc_weight > 0 && isfinite(aec_vs_meg[i]) && (fc_text *= " (FC term $(fmt(fc_term(fc_weight, aec_vs_meg[i]))))")
+        line = "  $(lpad(i, 3))  fitness $(rpad(fmt(fitnesses[i]), 8)) $terms$fc_text  " *
                "($(round(time() - start_time; digits = 0)) s)$problem\n       $(fmt_candidate(candidates[i]))"
         println(io, line); flush(io)
         log_info("Gen $gen candidate $i: $line")
@@ -566,8 +583,11 @@ function run_network_fit!(setup; io::IO = stdout)
     settings, genes = setup.settings, setup.genes
     params = fit_cmaes_parameters(settings, length(genes))
     settings_id = fit_settings_id(genes)
+    # another FC weight is another fitness (left out when 0, so older runs still resume)
+    fc_weight = get(settings, :fc_weight, 0.0)
+    fc_weight > 0 && (settings_id["fc_weight"] = fc_weight)
     state, first_gen = resume_or_start_fit(setup, settings_id; name = "network fit",
-        other_settings_message = "was saved with other fitted genes; use a new --fit.out_dir")
+        other_settings_message = "was saved with other fitted genes or another fc_weight; use a new --fit.out_dir")
     fc_settings = get(setup, :fc, nothing)
     fc_settings === nothing || save_fc_reference(settings.out_dir, setup.connectome, fc_settings)
 
