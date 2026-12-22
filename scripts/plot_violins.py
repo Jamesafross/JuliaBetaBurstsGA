@@ -26,6 +26,9 @@ Examples (from the repository root):
     # the best phenotype of several generations, to see the GA converge
     python scripts/plot_violins.py --gens 1 5 10 20
 
+    # the top 5 of each of these generations
+    python scripts/plot_violins.py --gens 10 20 --top 5
+
 Violins are Gaussian KDEs extended 2 bandwidths past the data, like seaborn
 (--no-tails clips them at the data range). By default the plots use the seaborn look of the older GA-BetaBursts plots;
 --style new gives light violins with points, where each panel shows the MEG regions (grey, with the MEG interquartile range shaded
@@ -222,8 +225,9 @@ def main():
     p.add_argument("--meg-only", action="store_true", help="plot only the MEG data (no generation needed)")
     p.add_argument("--by-recording", action="store_true",
                    help="split the MEG violins by recording (one row of real_data_*.txt per MEG file)")
-    p.add_argument("--gens", type=int, nargs="+", help="plot the best phenotype of each of these generations")
-    p.add_argument("--top", type=int, default=5, help="number of phenotypes to show (default 5)")
+    p.add_argument("--gens", type=int, nargs="+", help="plot the best phenotype (or the --top best) of each of these generations")
+    p.add_argument("--top", type=int,
+                   help="number of phenotypes to show (default 5; with --gens, 1 per generation)")
     p.add_argument("--rank", choices=["current", "mean"], default="current",
                    help="rank by this generation's fitness (current) or mean over its life (mean)")
     p.add_argument("--phenotypes", type=int, nargs="+", help="plot these phenotype indices instead of the top ones")
@@ -250,6 +254,11 @@ def main():
         p.error("--meg-only takes no generation")
     if not a.meg_only and (a.gen is None) == (a.gens is None):
         p.error("give a generation number, --gens or --meg-only")
+
+    if a.top is None:
+        a.top = 1 if a.gens else 5
+    if a.top < 1:
+        p.error("--top must be at least 1")
 
     # MEG groups: all regions together, the recording the run was fitted to, or one group per recording
     recording = a.recording if a.recording is not None else (0 if a.meg_only else run_folders.run_recording(a.ga_data))
@@ -282,10 +291,12 @@ def main():
             if not ranked or not math.isfinite(ranked[0][1]):
                 print(f"Gen{g}: no scored phenotypes, skipped", file=sys.stderr)
                 continue
-            i, f, d = ranked[0]
-            entries.append((f"Gen {g}\n#{i}  {fmt(f)}", d))
-        title = f"Best phenotype per generation vs MEG (ranked by {a.rank} fitness)"
-        default_out = os.path.join(a.ga_data, f"violins_gens_{'-'.join(map(str, a.gens))}.png")
+            best = [r for r in ranked if math.isfinite(r[1])][: a.top]
+            entries += [(f"Gen {g}\n#{i}  {fmt(f)}", d) for i, f, d in best]
+        shown = "Best phenotype" if a.top == 1 else f"Top {a.top} phenotypes"
+        title = f"{shown} per generation vs MEG (ranked by {a.rank} fitness)"
+        top_suffix = "" if a.top == 1 else f"_top{a.top}"
+        default_out = os.path.join(a.ga_data, f"violins_gens_{'-'.join(map(str, a.gens))}{top_suffix}.png")
     else:
         gen_dir = run_folders.generation_dir(a.ga_data, a.gen)
         if not os.path.isdir(gen_dir):
