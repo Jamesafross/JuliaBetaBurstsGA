@@ -42,7 +42,11 @@ with `--section.key=value`). The HMM settings come from `[hmm]` in
 - `scripts/network_sweep.jl` runs every `[sweep]` combination of global
   coupling and velocity (shorter runs, grid points in parallel) and writes
   `Network_data/sweep_<time>/sweep_results.csv` and a map per measure
-  (`model_vs_meg_aec.png` is the one to look at).
+  (`model_vs_meg_aec.png` is the one to look at). `fc_matrices.png` shows the
+  model AEC matrix at every grid point on one colour scale, and
+  `fc_matrices_own_scale.png` each on its own. For a sweep that was run
+  before these figures existed: `./run scripts/plot_sweep_fc.jl [SWEEP_DIR]`
+  (default: the latest).
 
 A 240 s run of 78 regions takes about a minute to simulate and a few more to
 analyse (the HMM per region). A 60 s sweep point without bursts takes about
