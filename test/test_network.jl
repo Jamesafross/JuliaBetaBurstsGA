@@ -221,6 +221,18 @@ end
                                                  args = ["--heterogeneity.spread_parameters=[\"η_0E\"]"])
 end
 
+@testset "trial-averaged FC" begin
+    first_trial = (aec = [0 0.2 0.4; 0.2 0 0.1; 0.4 0.1 0], burst_overlap = [0 NaN 1; NaN 0 NaN; 1 NaN 0])
+    second_trial = (aec = [0 0.4 0.6; 0.4 0 0.3; 0.6 0.3 0], burst_overlap = [0 0.5 3; 0.5 0 NaN; 3 NaN 0])
+    average = average_connectivity([first_trial, second_trial])
+    @test average.aec ≈ [0 0.3 0.5; 0.3 0 0.2; 0.5 0.2 0]
+    @test average.burst_overlap[1, 2] == 0.5 && average.burst_overlap[1, 3] == 2     # NaN trials left out
+    @test isnan(average.burst_overlap[2, 3])
+    @test average_connectivity([first_trial]).aec == first_trial.aec
+    @test similarity_between_trials([first_trial.aec, second_trial.aec]) ≈ 1
+    @test isnan(similarity_between_trials([first_trial.aec]))
+end
+
 @testset "sweep FC figures" begin
     sweep_dir = mktempdir()
     structure = [0 1 0.5; 1 0 0.2; 0.5 0.2 0]

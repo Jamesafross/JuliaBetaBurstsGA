@@ -10,11 +10,15 @@
 # many regions are silent (burst rate under 0.2 per s, or none) and how the
 # burst rate follows each region's total input weight (a strong correlation
 # means the coupling is shifting regions by how well connected they are).
-# Grid points run in parallel on the Julia threads.
+# With [sweep] num_trials > 1 each point is run that many times on different
+# noise and the FC matrices are averaged (as the MEG's are over recordings)
+# before they are compared, which averages out noise; the burst measures are
+# averaged too, and aec_between_trials says how alike the trials' AECs are.
+# The runs go in parallel on the Julia threads.
 #
 # Writes Network_data/sweep_<timestamp>/:
 #   sweep_results.csv          one row per grid point
-#   point_G<g>_v<v>.jld2       connectivity matrices of each point
+#   point_G<g>_v<v>.jld2       connectivity matrices of each point (and each trial's AEC)
 #   <measure>.png              a map of each measure over the grid
 #   fc_matrices.png            the beta AEC matrix of every point, on one colour scale
 #   fc_matrices_own_scale.png  the same, each matrix on its own colour scale
@@ -37,7 +41,7 @@ sweep_dir = joinpath(network_data_dir, "sweep_" * Dates.format(now(), "yyyymmdd-
 mkpath(sweep_dir)
 open(io -> TOML.print(io, config; sorted = true), joinpath(sweep_dir, "network.toml"), "w")
 println("Sweep of $(length(grid)) points ($(length(couplings)) couplings × $(length(velocities)) velocities), ",
-        "$(sweep["duration_ms"] / 1000) s each, parameters from $phenotype_file")
+        "$(sweep["num_trials"]) × $(sweep["duration_ms"] / 1000) s each, parameters from $phenotype_file")
 
 """Mean of the finite values of `values` (`NaN` if there are none)."""
 function finite_mean(values)
@@ -58,37 +62,57 @@ function rate_vs_input_weight(rates)
     return cor(rates[has_rate], input_weight[has_rate])
 end
 
-"""Simulate and analyse one grid point; returns a row of results."""
-function run_grid_point(global_coupling, conduction_velocity)
+"""
+Simulate and analyse one trial of a grid point: the network with noise seed
+[simulation] seed + trial - 1. Returns `nothing` if it blew up.
+"""
+function run_trial(global_coupling, conduction_velocity, trial)
     settings = network_settings_from_config(config; duration_ms = sweep["duration_ms"],
                                             global_coupling, conduction_velocity)
-    output = simulate_network(params, connectome, settings; weights, seed = config["simulation"]["seed"])
+    output = simulate_network(params, connectome, settings; weights, seed = config["simulation"]["seed"] + trial - 1)
+    all(isfinite, output) || return nothing
+    return analyse_recording(output, settings.sampling_rate; options...)
+end
+
+"""
+Row of results of a grid point from its trials: the measures of the FC
+averaged over trials (as the MEG's is over recordings), and each burst
+measure averaged over trials. Saves the averaged matrices.
+"""
+function summarise_grid_point(global_coupling, conduction_velocity, trials)
     row = Dict{String,Any}("global_coupling" => global_coupling, "conduction_velocity" => conduction_velocity,
-                           "blew_up" => !all(isfinite, output))
+                           "blew_up" => any(isnothing, trials))
     row["blew_up"] && return row
-    result = analyse_recording(output, settings.sampling_rate; options...)
+    trial_fcs = [trial.fc for trial in trials]
+    fc = average_connectivity(trial_fcs)
     JLD2.jldsave(joinpath(sweep_dir, "point_G$(global_coupling)_v$(conduction_velocity).jld2");
-                 fc = Dict(string(k) => v for (k, v) in pairs(result.fc)), global_coupling, conduction_velocity)
-    row["mean_aec"] = mean(upper_triangle(result.fc.aec))
-    merge!(row, compare_with_meg(result.fc, meg_fc, weights))
-    if result.burst_stats !== nothing
-        row["mean_burst_duration_ms"] = finite_mean(result.burst_stats.duration)
-        row["mean_burst_rate_per_s"] = finite_mean(result.burst_stats.num_bursts)
-        row["mean_burst_amplitude"] = finite_mean(result.burst_stats.power)
-        row["silent_regions"] = count_silent_regions(result.burst_stats.num_bursts)
-        row["rate_vs_input_weight"] = rate_vs_input_weight(result.burst_stats.num_bursts)
-        row["mean_burst_coincidence_ratio"] = finite_mean(upper_triangle(result.fc.burst_coincidence_ratio))
+                 fc = Dict(string(k) => v for (k, v) in pairs(fc)), global_coupling, conduction_velocity,
+                 trial_aecs = [trial_fc.aec for trial_fc in trial_fcs])
+    row["mean_aec"] = mean(upper_triangle(fc.aec))
+    merge!(row, compare_with_meg(fc, meg_fc, weights))
+    length(trials) > 1 && (row["aec_between_trials"] = similarity_between_trials([f.aec for f in trial_fcs]))
+    if first(trials).burst_stats !== nothing
+        trial_mean(measure) = finite_mean([measure(trial.burst_stats) for trial in trials])
+        row["mean_burst_duration_ms"] = trial_mean(stats -> finite_mean(stats.duration))
+        row["mean_burst_rate_per_s"] = trial_mean(stats -> finite_mean(stats.num_bursts))
+        row["mean_burst_amplitude"] = trial_mean(stats -> finite_mean(stats.power))
+        row["silent_regions"] = trial_mean(stats -> count_silent_regions(stats.num_bursts))
+        row["rate_vs_input_weight"] = trial_mean(stats -> rate_vs_input_weight(stats.num_bursts))
+        row["mean_burst_coincidence_ratio"] = finite_mean(upper_triangle(fc.burst_coincidence_ratio))
     end
     return row
 end
 
-rows = Vector{Dict{String,Any}}(undef, length(grid))
-progress = Progress(length(grid); desc = "Sweep ")
-# one grid point per thread (the threaded steps inside a point share the same threads)
-Threads.@threads for k in eachindex(grid)
-    rows[k] = run_grid_point(grid[k]...)
+num_trials = sweep["num_trials"]
+runs = [(k, trial) for trial in 1:num_trials for k in eachindex(grid)]
+trial_results = Matrix{Any}(undef, num_trials, length(grid))
+progress = Progress(length(runs); desc = "Sweep ")
+# one network run per thread (the threaded steps inside a run share the same threads)
+Threads.@threads :dynamic for (k, trial) in runs
+    trial_results[trial, k] = run_trial(grid[k]..., trial)
     next!(progress)
 end
+rows = [summarise_grid_point(grid[k]..., trial_results[:, k]) for k in eachindex(grid)]
 
 columns = ["global_coupling", "conduction_velocity", "blew_up"]
 measure_names = sort(unique(name for row in rows for name in keys(row) if !(name in columns)))

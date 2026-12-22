@@ -102,3 +102,35 @@ function load_meg_connectivity(path::AbstractString)
     saved = JLD2.load(path)
     return Dict(Symbol(name) => matrix for (name, matrix) in saved["fc"])
 end
+
+"""
+    average_connectivity(trial_fcs) -> NamedTuple
+
+Element-wise mean over trials of each connectivity matrix (`trial_fcs`: one
+`functional_connectivity` result per trial). Entries that are not finite in a
+trial are left out of the mean; NaN if they are in every trial.
+"""
+function average_connectivity(trial_fcs::AbstractVector{<:NamedTuple})
+    names = keys(first(trial_fcs))
+    averages = map(names) do name
+        matrices = [fc[name] for fc in trial_fcs]
+        map(CartesianIndices(first(matrices))) do index
+            values = filter(isfinite, [matrix[index] for matrix in matrices])
+            isempty(values) ? NaN : mean(values)
+        end
+    end
+    return NamedTuple{names}(averages)
+end
+
+"""
+    similarity_between_trials(matrices) -> Float64
+
+Mean correlation (upper triangles) between the matrices of every pair of
+trials: near 0 when they are noise, near 1 when one trial already shows the
+pattern. NaN for a single trial.
+"""
+function similarity_between_trials(matrices::AbstractVector{<:AbstractMatrix})
+    pairs = [(i, j) for j in eachindex(matrices) for i in 1:j-1]
+    isempty(pairs) && return NaN
+    return mean(connectivity_similarity(matrices[i], matrices[j]) for (i, j) in pairs)
+end

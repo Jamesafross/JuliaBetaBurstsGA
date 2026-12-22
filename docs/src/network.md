@@ -42,7 +42,9 @@ with `--section.key=value`). The HMM settings come from `[hmm]` in
 - `scripts/network_sweep.jl` runs every `[sweep]` combination of global
   coupling and velocity (shorter runs, grid points in parallel) and writes
   `Network_data/sweep_<time>/sweep_results.csv` and a map per measure
-  (`model_vs_meg_aec.png` is the one to look at). `fc_matrices.png` shows the
+  (`model_vs_meg_aec.png` is the one to look at). `[sweep] num_trials` runs each
+  point several times on different noise and averages the FC matrices.
+  `fc_matrices.png` shows the
   model AEC matrix at every grid point on one colour scale, and
   `fc_matrices_own_scale.png` each on its own. For a sweep that was run
   before these figures existed: `./run scripts/plot_sweep_fc.jl [SWEEP_DIR]`

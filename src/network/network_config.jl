@@ -125,6 +125,7 @@ const NETWORK_CONFIG_SCHEMA = Dict{String,Vector{ConfigKey}}(
         ConfigKey("conduction_velocity", Vector{Float64}, [2.0, 4.0, 6.0, 10.0, 20.0];
                   check = v -> !isempty(v) && all(>(0), v), rule = "non-empty, all > 0"),
         ConfigKey("duration_ms", Float64, 60_000.0; check = >(0), rule = "> 0"),
+        ConfigKey("num_trials", Int, 1; check = >=(1), rule = "≥ 1"),
         ConfigKey("bursts", Bool, false),
     ],
 )
