@@ -151,7 +151,8 @@ julia scripts/fitness_of_phenotype.jl 12 3
 # violin plots in Python (seaborn look)
 python scripts/plot_violins.py 12
 python scripts/plot_violins.py 12 --top 8 --rank mean --out gen12.pdf
-python scripts/plot_violins.py --gens 1 5 10 20
+python scripts/plot_violins.py --gens 1 5 10 20            # best of each generation
+python scripts/plot_violins.py --gens 10 20 --top 5        # top 5 of each generation
 python scripts/plot_violins.py --meg-only                  # MEG data only
 python scripts/plot_violins.py --meg-only --by-recording   # one violin per MEG recording
 
