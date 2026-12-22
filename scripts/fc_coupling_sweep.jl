@@ -53,7 +53,9 @@ similarity(fc, target) = target === nothing ? NaN : cor(upper_triangle(fc), uppe
 """Run the network at coupling `g` and return its FC and a row of results."""
 function run_coupling(g)
     settings = NetworkSettings(network_settings; global_coupling = g)
-    output = simulate_network(fill(base_params, n_regions), connectome, settings; weights, seed = 1)
+    params, _ = apply_inhibitory_plasticity(base_params, base_params, connectome, settings,
+                                            inhibitory_plasticity_from_config(config); weights, seed = 1)
+    output = simulate_network(params, connectome, settings; weights, seed = 1)
     all(isfinite, output) || return nothing, (; G = g, mean_fc = NaN, r_fmri = NaN, r_structure = NaN, mean_output = NaN)
     fc = candidate_beta_aec(output, n_regions, settings.sampling_rate, fc_settings; bold_tr_s)
     return fc, (; G = g, mean_fc = mean(upper_triangle(fc)), r_fmri = similarity(fc, fmri_fc),

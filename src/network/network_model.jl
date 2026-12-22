@@ -80,23 +80,138 @@ function network_inputs(weights::AbstractMatrix, delays_ms::AbstractMatrix, coup
 end
 
 """
-    region_drift(u, params, long_range_input, settings) -> SVector
+    region_drift(u, params, long_range_input, extra_κSEI, settings) -> SVector
 
 Time derivative of one region's state: the single-region model plus the
 long-range input on its excitatory (pEE) and inhibitory (pIE) synapses.
+`extra_κSEI` is added to the region's I→E strength κSEI; it is 0 except while
+inhibitory plasticity is learning (see network_plasticity.jl).
 """
 @inline function region_drift(u::SVector{14,Float64}, params, long_range_input::Float64,
-                              settings::NetworkSettings)
+                              extra_κSEI::Float64, settings::NetworkSettings)
     du = mass_model_drift(u, params)
+    rI = u[2]
     extra_pEE = params.αEE * settings.coupling_to_excitatory * long_range_input
     extra_pIE = params.αIE * settings.coupling_to_inhibitory * long_range_input
+    extra_pEI = params.αEI * extra_κSEI * rI
     return SVector{14,Float64}(du[1], du[2], du[3], du[4],
                                du[5] + extra_pEE, du[6], du[7] + extra_pIE, du[8],
-                               du[9], du[10], du[11], du[12], du[13], du[14])
+                               du[9] + extra_pEI, du[10], du[11], du[12], du[13], du[14])
 end
 
 """
-    simulate_network(params, connectome, settings; weights, seed) -> Matrix
+    whole_steps(interval_ms, dt, name) -> Int
+
+How many integration steps make up `interval_ms`; an error (naming the
+interval) if it is not a multiple of `dt`.
+"""
+function whole_steps(interval_ms::Real, dt::Real, name::AbstractString)
+    steps = round(Int, interval_ms / dt)
+    steps >= 1 && isapprox(steps * dt, interval_ms; rtol = 1e-6) ||
+        throw(ArgumentError("$name ($interval_ms ms) must be a multiple of dt ($dt ms)"))
+    return steps
+end
+
+"""
+A network in the middle of a simulation: made by `start_network`, moved on
+one integration step at a time by `step_network!`.
+
+- `region_params`, `inputs`, `settings`: what is simulated.
+- `states`: the 14 state variables of each region.
+- `rate_history`: past excitatory rates of every region, one column per
+  coupling step, used as a ring buffer long enough for the longest delay.
+- `long_range_input`: the current long-range input to each region.
+- `extra_κSEI`: added to each region's I→E strength (inhibitory plasticity).
+- `step`: integration steps done so far.
+"""
+mutable struct RunningNetwork
+    const region_params::Vector{MassModelParameters}
+    const inputs::NetworkInputs
+    const settings::NetworkSettings
+    const steps_per_coupling_update::Int
+    const states::Vector{SVector{14,Float64}}
+    const rate_history::Matrix{Float64}
+    const long_range_input::Vector{Float64}
+    const extra_κSEI::Vector{Float64}
+    const rng::Xoshiro
+    step::Int
+end
+
+"""
+    start_network(params, connectome, settings; weights, seed) -> RunningNetwork
+
+A network at time 0: every region at rest with random Ornstein-Uhlenbeck
+inputs, as in the single-region simulations. Arguments as in
+`simulate_network`.
+"""
+function start_network(params, connectome::Connectome, settings::NetworkSettings;
+                       weights::AbstractMatrix = connectome.weights,
+                       seed::Union{Nothing,Integer} = nothing)
+    rng = seed === nothing ? Xoshiro() : Xoshiro(seed)
+    n_regions = number_of_regions(connectome)
+    region_params = params isa AbstractVector ? params : fill(params, n_regions)
+    length(region_params) == n_regions ||
+        throw(ArgumentError("$(length(region_params)) parameter sets for $n_regions regions"))
+
+    steps_per_coupling_update = whole_steps(settings.coupling_step_ms, settings.dt, "coupling_step_ms")
+    delays_ms = conduction_delays_ms(connectome, settings.conduction_velocity)
+    inputs = network_inputs(weights, delays_ms, settings.coupling_step_ms)
+
+    states = Vector{SVector{14,Float64}}(undef, n_regions)
+    for i in 1:n_regions
+        u0 = zeros(14)
+        u0[13], u0[14] = randn(rng), randn(rng)
+        states[i] = SVector{14,Float64}(u0)
+    end
+    return RunningNetwork(region_params, inputs, settings, steps_per_coupling_update, states,
+                          zeros(n_regions, inputs.longest_delay_steps + 1),
+                          zeros(n_regions), zeros(n_regions), rng, 0)
+end
+
+"""
+Store the excitatory rates of now in the ring buffer and compute every
+region's long-range input from the delayed rates.
+"""
+function update_long_range_input!(network::RunningNetwork)
+    (; inputs, states, rate_history, long_range_input) = network
+    history_length = size(rate_history, 2)
+    coupling_update = network.step ÷ network.steps_per_coupling_update + 1
+    now_column = mod1(coupling_update, history_length)
+    for i in eachindex(states)
+        rate_history[i, now_column] = states[i][1]      # rE
+    end
+    for i in eachindex(states)
+        total = 0.0
+        for (j, weight, delay) in zip(inputs.sources[i], inputs.weights[i], inputs.delay_steps[i])
+            total += weight * rate_history[j, mod1(coupling_update - delay, history_length)]
+        end
+        long_range_input[i] = network.settings.global_coupling * total
+    end
+    return network
+end
+
+"""
+    step_network!(network)
+
+One Euler-Maruyama step of every region, updating the long-range input
+first when it is due (every `coupling_step_ms`).
+"""
+function step_network!(network::RunningNetwork)
+    (; region_params, settings, states, long_range_input, extra_κSEI, rng) = network
+    network.step % network.steps_per_coupling_update == 0 && update_long_range_input!(network)
+    dt = settings.dt
+    for i in eachindex(states)
+        u, params = states[i], region_params[i]
+        noise = SVector{14,Float64}(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+                                    params.σE * sqrt(dt) * randn(rng), params.σI * sqrt(dt) * randn(rng))
+        states[i] = u + dt * region_drift(u, params, long_range_input[i], extra_κSEI[i], settings) + noise
+    end
+    network.step += 1
+    return network
+end
+
+"""
+    simulate_network(params, connectome, settings; weights, seed, mean_rate_E = nothing) -> Matrix
 
 Simulate the network and return the output signal (`mass_model_current`) of every region
 (regions × samples) at `settings.sampling_rate`, after the buffer. This is
@@ -107,81 +222,37 @@ or a vector with one per region (see `regional_parameters`), and `weights`
 the scaled connection weights (default: `connectome.weights`, see
 `scale_weights`). With `seed`, the noise is reproducible. Returns NaNs if
 the simulation blows up.
+
+If `mean_rate_E` is a vector (one entry per region), it is filled with each
+region's excitatory rate rE (per ms) averaged over the output samples.
 """
 function simulate_network(params, connectome::Connectome, settings::NetworkSettings;
                           weights::AbstractMatrix = connectome.weights,
-                          seed::Union{Nothing,Integer} = nothing)
-    rng = seed === nothing ? Xoshiro() : Xoshiro(seed)
+                          seed::Union{Nothing,Integer} = nothing,
+                          mean_rate_E::Union{Nothing,AbstractVector} = nothing)
+    network = start_network(params, connectome, settings; weights, seed)
     n_regions = number_of_regions(connectome)
-    region_params = params isa AbstractVector ? params : fill(params, n_regions)
-    length(region_params) == n_regions ||
-        throw(ArgumentError("$(length(region_params)) parameter sets for $n_regions regions"))
-    dt = settings.dt
-
-    steps_per_coupling_update = round(Int, settings.coupling_step_ms / dt)
-    steps_per_sample = round(Int, 1000 / settings.sampling_rate / dt)
-    for (name, steps, interval) in (("coupling_step_ms", steps_per_coupling_update, settings.coupling_step_ms),
-                                    ("the sample interval", steps_per_sample, 1000 / settings.sampling_rate))
-        steps >= 1 && isapprox(steps * dt, interval; rtol = 1e-6) ||
-            throw(ArgumentError("$name ($interval ms) must be a multiple of dt ($dt ms)"))
-    end
-    buffer_steps = round(Int, settings.buffer_ms / dt)
+    steps_per_sample = whole_steps(1000 / settings.sampling_rate, settings.dt, "the sample interval")
     n_samples = round(Int, settings.duration_ms * settings.sampling_rate / 1000)
-    total_steps = buffer_steps + n_samples * steps_per_sample
-
-    delays_ms = conduction_delays_ms(connectome, settings.conduction_velocity)
-    inputs = network_inputs(weights, delays_ms, settings.coupling_step_ms)
-
-    # Past excitatory rates of every region, one column per coupling step,
-    # used as a ring buffer long enough for the longest delay.
-    history_length = inputs.longest_delay_steps + 1
-    rate_history = zeros(n_regions, history_length)
-
-    # Every region starts at rest with random Ornstein-Uhlenbeck inputs,
-    # as in the single-region simulations.
-    states = Vector{SVector{14,Float64}}(undef, n_regions)
-    for i in 1:n_regions
-        u0 = zeros(14)
-        u0[13], u0[14] = randn(rng), randn(rng)
-        states[i] = SVector{14,Float64}(u0)
-    end
-
-    long_range_input = zeros(n_regions)
     output = Matrix{Float64}(undef, n_regions, n_samples)
-    noise_E = [p.σE * sqrt(dt) for p in region_params]
-    noise_I = [p.σI * sqrt(dt) for p in region_params]
-    coupling_update = 0
+    mean_rate_E === nothing || fill!(mean_rate_E, 0.0)
 
-    for step in 1:total_steps
-        if (step - 1) % steps_per_coupling_update == 0
-            coupling_update += 1
-            now_column = mod1(coupling_update, history_length)
-            for i in 1:n_regions
-                rate_history[i, now_column] = states[i][1]      # rE
-            end
-            for i in 1:n_regions
-                total = 0.0
-                for (j, weight, delay) in zip(inputs.sources[i], inputs.weights[i], inputs.delay_steps[i])
-                    total += weight * rate_history[j, mod1(coupling_update - delay, history_length)]
-                end
-                long_range_input[i] = settings.global_coupling * total
-            end
+    for _ in 1:round(Int, settings.buffer_ms / settings.dt)
+        step_network!(network)
+    end
+    for sample in 1:n_samples
+        for _ in 1:steps_per_sample
+            step_network!(network)
         end
-
         for i in 1:n_regions
-            u = states[i]
-            noise = SVector{14,Float64}(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-                                        noise_E[i] * randn(rng), noise_I[i] * randn(rng))
-            states[i] = u + dt * region_drift(u, region_params[i], long_range_input[i], settings) + noise
-        end
-
-        if step > buffer_steps && (step - buffer_steps) % steps_per_sample == 0
-            sample = (step - buffer_steps) ÷ steps_per_sample
-            for i in 1:n_regions
-                current = mass_model_current(states[i], region_params[i])
-                isfinite(current) || return fill(NaN, n_regions, n_samples)
-                output[i, sample] = current
+            state = network.states[i]
+            current = mass_model_current(state, network.region_params[i])
+            if !isfinite(current)
+                mean_rate_E === nothing || fill!(mean_rate_E, NaN)
+                return fill(NaN, n_regions, n_samples)
             end
+            output[i, sample] = current
+            mean_rate_E === nothing || (mean_rate_E[i] += state[1] / n_samples)
         end
     end
     return output
