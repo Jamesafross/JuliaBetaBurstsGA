@@ -221,6 +221,23 @@ end
                                                  args = ["--heterogeneity.spread_parameters=[\"η_0E\"]"])
 end
 
+@testset "sweep FC figures" begin
+    sweep_dir = mktempdir()
+    structure = [0 1 0.5; 1 0 0.2; 0.5 0.2 0]
+    write(joinpath(sweep_dir, "network.toml"), "[sweep]\nglobal_coupling = [0.0, 1.0]\nconduction_velocity = [5.0, 10.0]\n")
+    @test isempty(plot_sweep_fc(sweep_dir, structure))          # no matrices saved
+    # one of the four points is missing, as when it blew up
+    for (g, v) in ((0.0, 5.0), (0.0, 10.0), (1.0, 5.0))
+        JLD2.jldsave(joinpath(sweep_dir, "point_G$(g)_v$(v).jld2"); fc = Dict("aec" => (g - 0.5) .* structure),
+                     global_coupling = g, conduction_velocity = v)
+    end
+    for meg in (nothing, structure, zeros(5, 5))                # a MEG matrix of another size is left out
+        figures = plot_sweep_fc(sweep_dir, structure; meg)
+        @test basename.(figures) == ["fc_matrices.png", "fc_matrices_own_scale.png"]
+        @test all(path -> filesize(path) > 10_000, figures)
+    end
+end
+
 @testset "network fit" begin
     config = load_network_config(NETWORK_CONFIG_DIR)
     settings = merge(network_fit_settings_from_config(config; project_root = mktempdir()),

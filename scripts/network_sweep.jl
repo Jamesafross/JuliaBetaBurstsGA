@@ -16,6 +16,8 @@
 #   sweep_results.csv          one row per grid point
 #   point_G<g>_v<v>.jld2       connectivity matrices of each point
 #   <measure>.png              a map of each measure over the grid
+#   fc_matrices.png            the beta AEC matrix of every point, on one colour scale
+#   fc_matrices_own_scale.png  the same, each matrix on its own colour scale
 #   network.toml               the settings used
 
 include(joinpath(@__DIR__, "..", "src", "setup", "init_network.jl"))
@@ -104,6 +106,8 @@ for name in filter(!startswith("meg_vs_"), measure_names)
               for g in couplings, v in velocities]
     plot_sweep(joinpath(sweep_dir, "$name.png"), couplings, velocities, Float64.(values); label = name)
 end
+
+plot_sweep_fc(sweep_dir, weights; meg = meg_fc === nothing ? nothing : meg_fc[:aec])
 
 if any(startswith("model_vs_meg_aec"), measure_names)
     scored = filter(r -> isfinite(get(r, "model_vs_meg_aec", NaN)), rows)

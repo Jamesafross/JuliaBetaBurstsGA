@@ -55,6 +55,7 @@ the same `--section.key=value` overrides. Examples you can copy are in
 |---|---|
 | `scripts/download_connectome.jl` | download the structural connectome once, into `data/connectome/` |
 | `scripts/network_sweep.jl` | sweep global coupling × conduction velocity |
+| `scripts/plot_sweep_fc.jl [SWEEP_DIR]` | the FC matrices of a finished sweep (default: the latest) |
 
 ## Other
 
