@@ -4,7 +4,7 @@ A run folder (GA_data, GA_data_rec1, CMAES_from_ga, Network_fit, ...) keeps
 its generations in a subfolder, run/generations/Gen<g>. Runs saved before
 that keep them directly in the run folder (run/Gen<g>); both are read.
 Same rules as src/io/generation_folders.jl. Also reads which MEG recording
-a run was fitted to.
+a run was fitted to, and warns about missing MEG reference files.
 """
 
 import os
@@ -49,3 +49,11 @@ def run_recording(run_dir):
             elif section == "fitness" and re.match(r"recording\s*=", line):
                 return int(line.split("=")[1].split("#")[0])
     return 0
+
+
+def warn_missing_meg(meg_dir, missing):
+    """Say which MEG reference files could not be read, and how to get them back."""
+    print(f"WARNING: no values read from {', '.join(missing)} in {os.path.abspath(meg_dir)}, "
+          "so the plot has no MEG values for them.")
+    print("  meg_data/ is not in git. Get the files back with `cloud/gcp.sh pull` (from the cloud VM, "
+          "while it is on)\n  or make them again with `./run scripts/make_meg_reference.jl`.")
