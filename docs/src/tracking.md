@@ -22,7 +22,7 @@
 - `scripts/plot_fitness.py [RUN ...] [UP_TO_GEN]` draws fitness against
   generation: the best phenotype bold, ranks 2-5 thinner, the best so far
   as a step line, the population median and interquartile range, and one
-  small panel per fitness term (duration, amplitude, rate, interval) for the
+  small panel per fitness term (duration, amplitude, rate, interval, E-beta) for the
   best phenotype and the population median
   (`python scripts/plot_fitness.py GA 40`). Options: `--elite-means` (best
   long-run mean of phenotypes scored more than once), `--noise-floor`

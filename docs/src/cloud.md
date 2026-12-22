@@ -140,7 +140,9 @@ copies `GA_data_rec*/` and `GA_data_pooled/` from the VM into this folder, only 
 changed, so it is quick to run often. The plotting scripts then work as
 usual (`python3 scripts/plot_fitness.py GA_data_rec1`, ...). Your local
 `GA_data_rec*/` are overwritten with the VM's newer files, so don't run the
-same recordings on both machines at once.
+same recordings on both machines at once. It also brings back any MEG
+reference file (`meg_data/real_data_*.txt`) that is missing here, which the
+plots need; files you already have are left alone.
 
 ## 8. Pre-emption
 
