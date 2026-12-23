@@ -12,7 +12,7 @@ using TOML, LinearAlgebra, StaticArrays, Random, Parameters, Dates, MAT, Delimit
 
 const PENALTY_FITNESS = 1e9
 const SAVE_TIMESERIES = false
-const hmm_options = (seed = 1,)
+const burst_options = (method = :hmm, hmm = (seed = 1,), threshold = NamedTuple())
 const fitness_options = NamedTuple()
 
 include(joinpath(@__DIR__, "..", "src", "load_code.jl"))
@@ -1112,7 +1112,7 @@ end
     @test only(burst_stats_of_trials(steady, fs, 1:1).num_bursts) == 0
 
     dir = mktempdir()
-    run_hmm_on_phenotype(dir, X, fs; seed = 1)
+    save_phenotype_bursts(dir, X, fs, burst_options)
     for suffix in values(BURST_STAT_SUFFIXES)
         @test isfile(joinpath(dir, "pop_current_$suffix.txt"))
     end
@@ -1122,11 +1122,11 @@ end
     # and a log line; the other trials of the phenotype are still scored.
     X_bad = vcat(X, zeros(1, size(X, 2)))
     dir_bad = mktempdir()
-    s_bad = run_hmm_on_phenotype(dir_bad, X_bad, fs; seed = 1)
+    s_bad = save_phenotype_bursts(dir_bad, X_bad, fs, burst_options)
     @test s_bad.failed == [false, false, false, true]
     @test s_bad.duration[1:3] ≈ s.duration nans = true
     @test isnan(s_bad.duration[4])
-    @test any(l -> occursin("HMM failed on 1 of 4 trials", l), readlines(LOGFILE[]))
+    @test any(l -> occursin("burst detection failed on 1 of 4 trials", l), readlines(LOGFILE[]))
     @test any(l -> occursin("reason: data are constant", l), readlines(LOGFILE[]))
 
     # MEG reference: one .mat stored time × regions, one .jld2 regions × time
@@ -1138,13 +1138,71 @@ end
     @test basename.(files) == ["a.mat", "b.jld2"]
     @test size(load_meg_matrix(files[1]; varname = "VE")) == size(X)
     out = mktempdir()
-    ref = meg_reference_stats(files, fs; varname = "VE", outdir = out, seed = 1)
+    ref = meg_reference_stats(files, fs, burst_options; varname = "VE", outdir = out)
     @test size(ref.duration) == (2, 3)
     @test ref.duration[1, :] ≈ s.duration nans = true
     @test size(readdlm(joinpath(out, "real_data_burst_duration.txt"))) == (2, 3)
     @test readlines(joinpath(out, "real_data_files.txt")) == ["a.mat", "b.jld2"]
     # the model and the MEG side are identical here, so the fitness is 0
     @test calculate_fitness(out, dir) ≈ 0 atol = 1e-12
+end
+
+include(joinpath(@__DIR__, "..", "ThresholdBursts", "test", "runtests.jl"))
+
+@testset "threshold burst method" begin
+    args = ["--bursts.method=threshold", "--threshold.percentile=80", "--threshold.min_duration_ms=120"]
+    cfg = load_config(GA_CONFIG_DIR; use_local = false, args)
+    options = burst_options_from_config(cfg)
+    @test options.method === :threshold && options.threshold.rule === :percentile
+    @test options.threshold.percentile == 80 && options.threshold.band == (13.0, 30.0)
+    @test burst_sampling_rate(options) == 100
+    @test burst_options_from_config(load_config(GA_CONFIG_DIR; use_local = false)).method === :hmm
+    for bad in ("--bursts.method=wavelet", "--threshold.percentile=100", "--threshold.rule=mean",
+                "--threshold.band=[13, 60]")
+        @test_throws ConfigError load_config(GA_CONFIG_DIR; use_local = false, args = [bad])
+    end
+    # handed to another program as options, the settings come out the same
+    again = load_config(GA_CONFIG_DIR; use_local = false, args = burst_override_args(cfg))
+    @test all(again[section] == cfg[section] for section in BURST_SECTIONS)
+
+    # both methods return the same fields, so either fits the GA
+    fs = 200
+    rng = MersenneTwister(4)
+    X = permutedims(reduce(hcat, [bursty_signal(60 * fs, fs; rng) for _ in 1:3]))
+    stats = burst_stats(X, fs, options)
+    @test keys(stats) == keys(burst_stats(X, fs, burst_options))
+    @test stats.duration == detect_bursts(X, fs; options.threshold...).duration
+    @test all(stats.duration .>= 120) && !any(stats.collapsed) && !any(stats.failed)
+    @test_throws ArgumentError burst_stats(X, fs, merge(options, (method = :wavelet,)))
+
+    # each method has its own reference folder, with the settings it was made with
+    root, dir = mktempdir(), mktempdir()
+    @test meg_reference_dir("/x", "hmm") == "/x/meg_data"
+    @test ga_settings_from_config(cfg; project_root = "/x").meg_data_dir == "/x/meg_data/threshold"
+    raw = joinpath(root, "recording.jld2")
+    jldsave(raw; VE = X)
+    out = meg_reference_dir(root, cfg)
+    reference = meg_reference_stats([raw], fs, options; outdir = out)
+    save_reference_settings(out, cfg)
+    @test vec(reference.duration) == stats.duration
+    save_phenotype_bursts(dir, X, fs, options)
+    @test calculate_fitness(out, dir) ≈ 0 atol = 1e-12
+    @test check_reference_settings(out, cfg) === nothing
+    changed = deepcopy(cfg)
+    changed["threshold"]["percentile"] = 90.0
+    @test_throws ArgumentError check_reference_settings(out, changed)
+    changed["bursts"]["method"] = "hmm"
+    @test check_reference_settings(out, changed) === nothing
+
+    # a carried-on run keeps its method and settings; one saved before the choice existed used the HMM
+    run_dir = mktempdir()
+    save_config_used(cfg, run_dir)
+    fresh() = load_config(GA_CONFIG_DIR; use_local = false)
+    @test keep_bursts_of_run!(fresh(), run_dir)["threshold"] == cfg["threshold"]
+    @test keep_bursts_of_run!(fresh(), run_dir)["bursts"]["method"] == "threshold"
+    @test keep_bursts_of_run!(fresh(), run_dir; args = ["--bursts.method=hmm"])["bursts"]["method"] == "hmm"
+    write(joinpath(run_dir, "config_latest.toml"), "[fitness]\nwidth_weight = 1.0\n")
+    @test keep_bursts_of_run!(deepcopy(cfg), run_dir)["bursts"]["method"] == "hmm"
 end
 
 @testset "CMA-ES" begin
@@ -1664,7 +1722,7 @@ end
     @test length(readlines(csv)) == 4
     for i in 1:3
         j = JSON3.read(read(joinpath(root, "Sweep", "Phenotype$i", "phenotype$i.json"), String))
-        @test j.sweep_index == i && j.status in ("ok", "blew_up", "no_bursts", "hmm_failed")
+        @test j.sweep_index == i && j.status in ("ok", "blew_up", "no_bursts", "bursts_failed")
         j.status == "ok" && @test isfile(joinpath(root, "Sweep", "Phenotype$i", "pop_current_burst_duration.txt"))
     end
     X = readdlm(joinpath(root, "Sweep", "design.csv"), ','; skipstart = 2)

@@ -4,5 +4,5 @@
 
 include(joinpath(@__DIR__, "..", "src", "setup", "init.jl"))
 
-raw_dir = joinpath(meg_data_dir, "raw_data")
+raw_dir = joinpath(project_root, "meg_data", "raw_data")
 matdir_to_jld2(raw_dir; outdir = raw_dir)

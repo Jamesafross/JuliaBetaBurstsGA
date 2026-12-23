@@ -26,7 +26,7 @@
 # The network fit runs as its own Julia process with config/network (and
 # network.local.toml), plus --model.phenotype set to the GA's best phenotype
 # (saved as GA_data/pipeline_start_phenotype.json) and --fit.out_dir set to
-# [pipeline] network_out_dir. Its log is network_fit_log.txt.
+# [pipeline] network_out_dir, and the GA's burst settings. Its log is network_fit_log.txt.
 
 include(joinpath(@__DIR__, "..", "src", "setup", "init.jl"))
 
@@ -120,7 +120,8 @@ function network_stage!(state)
     threads = pipeline_settings.network_threads == 0 ? Threads.nthreads() : pipeline_settings.network_threads
     command = `$(Base.julia_cmd()) -t $threads --project=$project_root $(joinpath(project_root, "programs", "network_fit.jl"))
                --model.phenotype=$(state["switch"]["start_phenotype"])
-               --fit.out_dir=$(pipeline_settings.network_out_dir)`
+               --fit.out_dir=$(pipeline_settings.network_out_dir)
+               $(burst_override_args(cfg))`
     announce("Pipeline: running the network fit: $command")
     run(command)
 

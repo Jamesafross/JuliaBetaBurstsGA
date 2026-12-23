@@ -73,6 +73,7 @@ Copyable examples of every command are in [Command examples](@ref); the other to
       network.jl           one network run
       network_fit.jl       fit the network to the MEG burst statistics
       fc_fit.jl            fit the network's functional connectivity
+    ThresholdBursts/       the threshold burst detector, a package of its own (threshold.md)
     scripts/               tools and plots (make_meg_reference, plot_violins, ...)
     src/
       setup/               what every program includes first: activate_project.jl,
@@ -81,7 +82,7 @@ Copyable examples of every command are in [Command examples](@ref); the other to
       types.jl             MassModelParameters, Phenotype, SolverParameters, bounds
       model/               neural mass model, Euler-Maruyama, parameter bounds
       ga/                  run_ga!, evaluation, fitness, selection, operators, CMA-ES
-      bursts/              HMM burst statistics, MEG reference
+      bursts/              burst statistics (HMM or threshold), MEG reference
       network/             78-region network model, connectome, network fits
       io/                  settings, logging, JSON output, reports, plots, email
     test/                  runtests.jl (and test_network.jl)

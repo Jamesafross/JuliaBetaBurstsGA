@@ -86,3 +86,8 @@ Pipeline_network_fit/
 cloud/gcp.env
 per_recording_cloud.txt
 FC_sweep/
+
+# scripts/compare_burst_methods.jl
+burst_method_comparison.csv
+compare_burst_methods_log.txt
+compare_burst_methods_log.txt.old

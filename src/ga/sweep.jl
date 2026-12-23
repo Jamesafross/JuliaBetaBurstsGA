@@ -1,6 +1,6 @@
 # Parameter sweep: many phenotypes sampled across the parameter bounds (or a
 # box around one phenotype) with no selection, each simulated and run
-# through the same HMM burst pipeline as the GA. The output has the same
+# through the same burst detection as the GA. The output has the same
 # layout as a GA generation (Phenotype<i>/phenotype<i>.json and
 # pop_current_burst_*.txt), so scripts/param_associations.py reads both.
 #
@@ -82,7 +82,7 @@ function sweep_settings_from_config(cfg::AbstractDict; project_root::AbstractStr
         center, width = sweep["width"], vary, out_dir,
         solver_parameters = solver_parameters_from_config(solver_cfg),
         sampling_rate = cfg["solver"]["sampling_rate"],
-        meg_data_dir = joinpath(project_root, "meg_data"),
+        meg_data_dir = meg_reference_dir(project_root, cfg),
     )
 end
 
@@ -131,7 +131,7 @@ no_burst_stats() = NamedTuple{keys(BURST_STAT_SUFFIXES)}(ntuple(_ -> NaN, length
 
 Simulate one phenotype and compute its burst statistics (written to
 `phenotype_dir` as in the GA). Returns `status` ("ok", "blew_up", "no_bursts" or
-"hmm_failed"), the mean of each statistic over trials, the number of trials
+"bursts_failed"), the mean of each statistic over trials, the number of trials
 with bursts, and the fitness against the MEG data when it can be computed.
 """
 function sweep_phenotype(phenotype::Phenotype, phenotype_dir::AbstractString, settings; seed)
@@ -143,10 +143,10 @@ function sweep_phenotype(phenotype::Phenotype, phenotype_dir::AbstractString, se
     n_blown_up > 0 && return (status = "blew_up", means = no_burst_stats(), n_valid = 0, fitness = NaN,
                               msg = "$n_blown_up/$(solver.num_trials) trials blew up")
     stats = try
-        run_hmm_on_phenotype(phenotype_dir, signals, settings.sampling_rate; hmm_options...)
+        save_phenotype_bursts(phenotype_dir, signals, settings.sampling_rate, burst_options)
     catch e
-        log_info("$(phenotype_dir): HMM FAILED: $(sprint(showerror, e))")
-        return (status = "hmm_failed", means = no_burst_stats(), n_valid = 0, fitness = NaN,
+        log_info("$(phenotype_dir): burst detection FAILED: $(sprint(showerror, e))")
+        return (status = "bursts_failed", means = no_burst_stats(), n_valid = 0, fitness = NaN,
                 msg = first(sprint(showerror, e), 120))
     end
     finite_mean(values) = (finite = filter(isfinite, values); isempty(finite) ? NaN : mean(finite))

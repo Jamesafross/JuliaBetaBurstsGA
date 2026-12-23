@@ -264,12 +264,17 @@ end
 @testset "analysis of a simulation" begin
     settings = NetworkSettings(global_coupling = 1.0, duration_ms = 40_000.0)
     output = simulate_network(params, three_regions, settings; seed = 1)
-    result = analyse_recording(output, settings.sampling_rate; bursts = true, hmm_options = (seed = 1,))
+    result = analyse_recording(output, settings.sampling_rate; bursts = true, burst_options)
     @test size(result.fc.aec) == (3, 3) && size(result.fc.burst_coincidence_ratio) == (3, 3)
     @test length(result.burst_stats.duration) == 3
     @test all(f -> 0 < f < 1, filter(isfinite, result.burst_stats.fraction_bursting))
     comparison = compare_with_meg(result.fc, Dict(:aec => result.fc.aec), three_regions.weights)
     @test comparison["model_vs_meg_aec"] ≈ 1
+    by_threshold = analyse_recording(output, settings.sampling_rate;
+                                     burst_options = merge(burst_options, (method = :threshold,)))
+    @test by_threshold.fc.aec == result.fc.aec      # the burst method only changes the bursts
+    @test all(f -> 0 < f <= 0.25, by_threshold.burst_stats.fraction_bursting)
+    @test size(by_threshold.fc.burst_coincidence_ratio) == (3, 3)
     # resampling (as for 600 Hz MEG) keeps the length right
     @test size(resample_rows(randn(2, 6000), 600, 100)) == (2, 1000)
     # independent regions with a large mean must not look connected (edge steps in the resampling)

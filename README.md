@@ -139,6 +139,7 @@ Each topic has its own page in the documentation (also readable here in
 - [78-region network](docs/src/network.md): network model, FC, network fits
 - [Drive plane](docs/src/dynamics.md): bifurcations and noise
 - [How HMMMAR.jl is used](docs/src/hmmmar.md)
+- [Threshold burst method, an alternative to the HMM](docs/src/threshold.md)
 - [Scripts](docs/src/scripts.md) and [Cloud spot VM](docs/src/cloud.md)
 - [Folder layout](docs/src/index.md#Layout)
 

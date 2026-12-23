@@ -30,22 +30,25 @@ include(joinpath(project_root, "src", "load_code.jl"))
 const cfg = load_config(; args = ARGS)
 
 # A run that is carried on (restart.jl, and pipeline.jl, which carries on the
-# run in its folder) keeps what its fitness compares with (keep_fitness_target_of_run!),
-# the [fitness] width and E-beta settings and the [solver] output_currents it started with (width_weight 0, e_beta_weight 0
-# and "all" for runs started before these existed; see keep_width_weight_of_run!,
-# keep_e_beta_of_run! and keep_output_currents_of_run!).
+# run in its folder) keeps what its fitness compares with
+# (keep_fitness_target_of_run!), the [fitness] width and E-beta settings, the
+# [solver] output_currents and the burst method it started with (width_weight 0,
+# e_beta_weight 0, "all" and "hmm" for runs started before these existed; see
+# keep_width_weight_of_run!, keep_e_beta_of_run!, keep_output_currents_of_run!
+# and keep_bursts_of_run!).
 if basename(PROGRAM_FILE) in ("restart.jl", "pipeline.jl")
     keep_fitness_target_of_run!(cfg, joinpath(project_root, cfg["output"]["out_dir"]); args = ARGS)
     keep_width_weight_of_run!(cfg, joinpath(project_root, cfg["output"]["out_dir"]); args = ARGS)
     keep_e_beta_of_run!(cfg, joinpath(project_root, cfg["output"]["out_dir"]); args = ARGS)
     keep_output_currents_of_run!(cfg, joinpath(project_root, cfg["output"]["out_dir"]); args = ARGS)
+    keep_bursts_of_run!(cfg, joinpath(project_root, cfg["output"]["out_dir"]); args = ARGS)
 end
 
 # which synaptic currents make up the model's output signal ([solver] output_currents)
 set_output_currents!(cfg["solver"]["output_currents"])
 
-# HMM burst pipeline settings ([hmm]) and output options ([output])
-const hmm_options     = hmm_options_from_config(cfg)
+# how bursts are found ([bursts], [hmm], [threshold]) and output options ([output])
+const burst_options   = burst_options_from_config(cfg)
 const SAVE_TIMESERIES = get(get(cfg, "output", Dict()), "save_timeseries", false)
 const fitness_options = fitness_options_from_config(cfg)
 
@@ -57,9 +60,10 @@ const sampling_rate = ga_settings.sampling_rate
 
 # Where the GA writes its generations ([output] out_dir, default GA_data; set it
 # to run several GAs side by side, e.g. one per MEG recording) and where it
-# reads the MEG reference.
+# reads the MEG reference (one folder per burst method, see meg_reference_dir).
 const ga_data_dir  = ga_settings.ga_data_dir
 const meg_data_dir = ga_settings.meg_data_dir
+basename(PROGRAM_FILE) == "make_meg_reference.jl" || check_reference_settings(meg_data_dir, cfg)
 
 # The log goes in the repository folder for the usual GA_data run, and inside
 # the output folder for any other, so runs side by side keep separate logs.

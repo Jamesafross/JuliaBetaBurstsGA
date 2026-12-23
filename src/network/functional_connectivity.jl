@@ -11,8 +11,8 @@
 #   (no orthogonalisation: the model has no source leakage), averaged per
 #   fMRI volume (TR), convolved with the canonical haemodynamic response,
 #   then correlated between regions, as fMRI timeseries are.
-# - Burst coincidence: how often two regions are in a beta burst (the HMM
-#   burst state) at the same time, compared with chance.
+# - Burst coincidence: how often two regions are in a beta burst (HMM
+#   state or threshold, see src/bursts) at the same time, compared with chance.
 # - Comparisons between two connectivity matrices (model vs MEG, or
 #   structure vs function).
 

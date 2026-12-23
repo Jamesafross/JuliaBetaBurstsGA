@@ -136,6 +136,22 @@ const CONFIG_SCHEMA = Dict{String,Vector{ConfigKey}}(
         ConfigKey("init_repeats", Int, 5; check = >=(1), rule = "≥ 1"),
         ConfigKey("tolerance", Float64, 1e-5; check = x -> 0 < x < 1, rule = "between 0 and 1"),
     ],
+    # which method finds the bursts (src/bursts/burst_detection.jl)
+    "bursts" => [
+        ConfigKey("method", String, "hmm"; check = in(("hmm", "threshold")), rule = "\"hmm\" or \"threshold\""),
+    ],
+    # settings of the threshold method: the keywords of ThresholdBursts.detect_bursts
+    "threshold" => [
+        ConfigKey("new_fs", Float64, 100.0; check = >(0), rule = "> 0"),
+        ConfigKey("band", Vector{Float64}, [13.0, 30.0];
+                  check = b -> length(b) == 2 && 0 < b[1] < b[2], rule = "[low, high] with 0 < low < high"),
+        ConfigKey("rule", String, "percentile"; check = in(("percentile", "median")),
+                  rule = "\"percentile\" or \"median\""),
+        ConfigKey("percentile", Float64, 75.0; check = x -> 0 < x < 100, rule = "between 0 and 100"),
+        ConfigKey("median_multiple", Float64, 1.5; check = >(0), rule = "> 0"),
+        ConfigKey("min_duration_ms", Float64, 100.0; check = >=(0), rule = "≥ 0"),
+        ConfigKey("merge_gap_ms", Float64, 0.0; check = >=(0), rule = "≥ 0"),
+    ],
     "meg" => [
         ConfigKey("sampling_rate", Float64, 600.0; check = >(0), rule = "> 0"),
         ConfigKey("variable", String, ""),
@@ -232,6 +248,9 @@ const CONFIG_SCHEMA = Dict{String,Vector{ConfigKey}}(
         ConfigKey("vary", Vector{String}, String[]),
     ],
 )
+
+"""The sections that say how bursts are found."""
+const BURST_SECTIONS = ("bursts", "threshold", "hmm")
 
 """A config that failed its checks, with one message per problem."""
 struct ConfigError <: Exception
@@ -353,6 +372,11 @@ function cross_checks(cfg)
         "solver.sampling_rate ($(solver["sampling_rate"]) Hz) is below hmm.new_fs ($(hmm["new_fs"]) Hz)")
     hmm["band"][2] < hmm["new_fs"] / 2 ||
         push!(problems, "hmm.band upper edge must be below new_fs / 2 = $(hmm["new_fs"] / 2) Hz")
+    threshold = cfg["threshold"]
+    solver["sampling_rate"] >= threshold["new_fs"] || push!(problems,
+        "solver.sampling_rate ($(solver["sampling_rate"]) Hz) is below threshold.new_fs ($(threshold["new_fs"]) Hz)")
+    threshold["band"][2] < threshold["new_fs"] / 2 || push!(problems,
+        "threshold.band upper edge must be below new_fs / 2 = $(threshold["new_fs"] / 2) Hz")
     solver["trial_duration_ms"] / 1000 >= 2 * hmm["trial_length"] || push!(problems,
         "solver.trial_duration_ms is shorter than two HMM dummy trials " *
         "(hmm.trial_length = $(hmm["trial_length"]) s)")
@@ -614,6 +638,29 @@ function keep_output_currents_of_run!(cfg::AbstractDict, run_dir::AbstractString
     return cfg
 end
 
+"""
+    keep_bursts_of_run!(cfg, run_dir; args = String[]) -> cfg
+
+When a run is carried on (restart.jl, pipeline.jl), keep the burst method
+and the `[threshold]` settings it started with, so its fitness values stay
+comparable: those in `run_dir/config_latest.toml`, or the HMM for a run
+saved before there was a choice. A `--bursts.method=...` or
+`--threshold.<key>=...` in `args` still wins. Nothing changes if `run_dir`
+holds no saved config (a new run).
+"""
+function keep_bursts_of_run!(cfg::AbstractDict, run_dir::AbstractString; args = String[])
+    saved_path = joinpath(run_dir, "config_latest.toml")
+    isfile(saved_path) || return cfg
+    saved = TOML.parsefile(saved_path)
+    given(section, key) = any(arg -> startswith(arg, "--$section.$key="), args)
+    given("bursts", "method") ||
+        (cfg["bursts"]["method"] = get(get(saved, "bursts", Dict{String,Any}()), "method", "hmm"))
+    for (key, value) in get(saved, "threshold", Dict{String,Any}())
+        given("threshold", key) || (cfg["threshold"][key] = value)
+    end
+    return cfg
+end
+
 """Command-line arguments that are not `--section.key=value` overrides."""
 script_args(args = ARGS) = filter(a -> !startswith(a, "--"), args)
 
@@ -672,7 +719,7 @@ function ga_settings_from_config(cfg::AbstractDict; project_root::AbstractString
         sampling_rate     = cfg["solver"]["sampling_rate"],
         project_root      = project_root,
         ga_data_dir       = joinpath(project_root, get(output, "out_dir", "GA_data")),
-        meg_data_dir      = joinpath(project_root, "meg_data"),
+        meg_data_dir      = meg_reference_dir(project_root, cfg),
         early_stop        = early_stop_from_config(cfg),
         racing            = racing_from_config(cfg),
         mutation          = settings_from_section(cfg, "mutation", DEFAULT_MUTATION_SETTINGS),

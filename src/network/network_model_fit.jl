@@ -217,7 +217,7 @@ end
 """
     score_candidate(output, candidate_dir, sampling_rate, meg_data_dir) -> NamedTuple
 
-Burst statistics of every region of every trial (the HMM pipeline of the
+Burst statistics of every region of every trial (found as in the
 GA, with silent regions given a rate of 0: see
 `silent_rows_as_zero_rate`), written to `candidate_dir` as
 `pop_current_burst_*.txt`, and their fitness against the MEG. Returns
@@ -228,9 +228,9 @@ function score_candidate(output, candidate_dir::AbstractString, sampling_rate::R
     mkpath(candidate_dir)
     output === nothing && return (fitness = PENALTY_FITNESS, terms = nothing,
                                   n_without_bursts = 0, err = "simulation blew up")
-    stats = silent_rows_as_zero_rate(hmm_burst_stats(output, sampling_rate; hmm_options...))
+    stats = silent_rows_as_zero_rate(burst_stats(output, sampling_rate, burst_options))
     write_burst_stats(candidate_dir, stats)
-    log_hmm_problems(candidate_dir, stats)
+    log_burst_problems(candidate_dir, stats)
     n_without_bursts = count(!isfinite, stats.duration)
     try
         terms = fitness_terms(meg_data_dir, candidate_dir; fitness_options...)
@@ -267,7 +267,7 @@ end
 
 Beta-band amplitude envelope correlation (regions × regions) of a
 candidate's network output, as stacked by `simulate_candidate`
-((regions × trials) × samples). Each trial is resampled to the HMM rate and
+((regions × trials) × samples). Each trial is resampled to the burst detection rate and
 goes through `envelope_correlation`, exactly as each MEG recording does in
 scripts/meg_functional_connectivity.jl; the trials' matrices are averaged
 (as the MEG recordings' are). With `bold_tr_s > 0` it is the BOLD-like FC
@@ -275,7 +275,7 @@ scripts/meg_functional_connectivity.jl; the trials' matrices are averaged
 """
 function candidate_beta_aec(output::AbstractMatrix, n_regions::Integer, sampling_rate::Real, fc_settings;
                             bold_tr_s::Real = 0)
-    analysis_fs = Float64(get(hmm_options, :new_fs, 100.0))
+    analysis_fs = burst_sampling_rate(burst_options)
     n_trials = size(output, 1) ÷ n_regions
     trial_aecs = map(1:n_trials) do trial
         regions = (trial - 1) * n_regions + 1:trial * n_regions
@@ -439,9 +439,9 @@ function evaluate_network_generation(candidates_x::Vector{Vector{Float64}}, gen_
         result = try
             score_candidate(outputs[i], candidate_dir, setup.network_settings.sampling_rate, setup.meg_data_dir)
         catch e
-            log_info("Gen $gen candidate $i: HMM/fitness FAILED: $(sprint(showerror, e))")
+            log_info("Gen $gen candidate $i: bursts/fitness FAILED: $(sprint(showerror, e))")
             (fitness = PENALTY_FITNESS, terms = nothing, n_without_bursts = 0,
-             err = "HMM failed: $(first(sprint(showerror, e), 100))")
+             err = "burst detection failed: $(first(sprint(showerror, e), 100))")
         end
         if fc_settings !== nothing
             aec_vs_meg[i] = candidate_fc(outputs[i], candidate_dir, number_of_regions(setup.connectome),

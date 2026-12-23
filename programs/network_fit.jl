@@ -34,6 +34,7 @@
 #   progress.csv               one row per generation
 #   fit_state.json             CMA-ES state, for carrying on
 #   network.toml               the settings used
+#   config_latest.toml         the burst and fitness settings used (config/ga)
 #
 # Violins of a generation, as for the GA:
 #   python scripts/plot_violins.py 5 --ga-data Network_fit
@@ -42,7 +43,7 @@ const LOG_NAME = "network_fit_log.txt"
 include(joinpath(@__DIR__, "..", "src", "setup", "init_network.jl"))
 
 const PENALTY_FITNESS = 1e9
-const ga_config = load_config()
+const ga_config = burst_config      # config/ga, with any --bursts.* or --threshold.* options
 # the network has no per-trial E-beta ratios (src/model/e_beta.jl), so no E-beta term
 const fitness_options = merge(fitness_options_from_config(ga_config), (; e_beta_weight = 0.0))
 set_log_scaled!(ga_config["genotype"]["log_scale"])   # local parameters coded as in the GA
@@ -73,6 +74,7 @@ end
 
 mkpath(fit_settings.out_dir)
 open(io -> TOML.print(io, config; sorted = true), joinpath(fit_settings.out_dir, "network.toml"), "w")
+save_config_used(ga_config, fit_settings.out_dir)   # the burst and fitness settings
 
 println("Network fit: $(number_of_regions(connectome)) regions, starting from $phenotype_file")
 println("  fitting $(length(genes)) genes: ", join((g.name for g in genes), ", "))
