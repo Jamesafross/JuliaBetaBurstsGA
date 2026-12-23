@@ -253,6 +253,12 @@ end
     @test comparison["model_vs_meg_aec"] ≈ 1
     # resampling (as for 600 Hz MEG) keeps the length right
     @test size(resample_rows(randn(2, 6000), 600, 100)) == (2, 1000)
+    # independent regions with a large mean must not look connected (edge steps in the resampling)
+    offsets = [200.0, 300.0, 400.0]
+    independent = randn(Xoshiro(3), 3, 60_000) .+ offsets
+    resampled = resample_rows(independent, 500, 100)
+    @test maximum(abs.(resampled)) < 5 && all(row -> abs(mean(row)) < 0.01, eachrow(resampled))
+    @test maximum(abs.(envelope_correlation(resampled, 100.0))) < 0.3
 end
 
 @testset "network.toml" begin
