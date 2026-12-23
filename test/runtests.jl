@@ -519,6 +519,15 @@ end
     @test c["hmm"]["band"] == [15.0, 25.0] && c["output"]["plots"] == false
     @test c["cmaes"]["sigma0"] == 0.2        # keys and sections may contain digits
     @test_throws ConfigError apply_overrides!(deepcopy(raw), ["--population_size=3"])
+    # a list of numbers given as a range (first,last,how many)
+    r = Dict{String,Any}()
+    apply_overrides!(r, ["--sweep.conduction_velocity=(7.5,9,3)", "--sweep.global_coupling=(1.1, 1.3, 3)"])
+    @test r["sweep"]["conduction_velocity"] == [7.5, 8.25, 9.0]
+    @test r["sweep"]["global_coupling"] == [1.1, 1.2, 1.3]       # no 1.2000000000000002
+    @test range_values("[7.5,9,3]") === nothing && range_values("none") === nothing
+    for wrong in ("(7.5,9)", "(7.5,9,1)", "(7.5,9,2.5)", "(a,9,3)")
+        @test_throws ConfigError range_values(wrong)
+    end
     @test script_args(["3", "--ga.seed=2"]) == ["3"]
     # the resolved config is saved and reads back the same
     d = mktempdir()

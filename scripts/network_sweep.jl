@@ -2,6 +2,9 @@
 #
 #   julia -t auto scripts/network_sweep.jl [--section.key=value ...]
 #
+# The couplings and velocities can be lists or ranges (first,last,how many); quote them:
+#   "--sweep.global_coupling=[1.0,1.5,3.0]" "--sweep.conduction_velocity=(7.5,9,3)"   # 7.5, 8.25, 9
+#
 # For every combination of [sweep] global_coupling × conduction_velocity in
 # config/network, simulates the network for [sweep] duration_ms (other settings
 # as in config/network), computes its functional connectivity and records:
