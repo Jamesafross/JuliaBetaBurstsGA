@@ -28,7 +28,7 @@ velocity (m/s). See `src/network/network_model.jl`.
 | --- | --- | --- |
 | signal | source timeseries of 78 regions, 600 Hz | current onto the E population of 78 regions, 500 Hz |
 | length | 240-290 s, 3 recordings | `[sweep] duration_ms` (60 s) × `num_trials` (1); `[simulation] duration_ms` (240 s) |
-| 1. resample to 100 Hz, with anti-alias filter | yes | the same |
+| 1. subtract each region's mean, resample to 100 Hz with an anti-alias filter | yes (its mean is already about 0) | the same (its mean is large, and would leave a false step at both ends) |
 | 2. band-pass 13-30 Hz (4th-order Butterworth, forwards and backwards) | yes | the same |
 | 3. for each pair, regress one signal out of the other | removes source leakage | the same (nothing to remove, but treated alike) |
 | 4. Hilbert envelope, averaged in 1 s windows | yes | the same |
