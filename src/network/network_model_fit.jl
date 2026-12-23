@@ -215,27 +215,11 @@ function simulate_candidate(candidate::NetworkCandidate, connectome::Connectome,
 end
 
 """
-    silent_regions_as_zero_rate(stats) -> NamedTuple
-
-Burst statistics with a rate of 0 for every region whose HMM collapsed to
-one state. A region with no bursts usually collapses, which leaves all its
-statistics NaN, and the fitness skips NaN values: without this, a candidate
-that silences some regions loses nothing for it (the regions just drop out
-of the comparison). With a rate of 0 they count against the rate term.
-Their duration and amplitude stay NaN, as there are no bursts to measure.
-"""
-function silent_regions_as_zero_rate(stats)
-    num_bursts = copy(stats.num_bursts)
-    num_bursts[stats.collapsed] .= 0.0
-    return merge(stats, (; num_bursts))
-end
-
-"""
     score_candidate(output, candidate_dir, sampling_rate, meg_data_dir) -> NamedTuple
 
 Burst statistics of every region of every trial (the HMM pipeline of the
 GA, with silent regions given a rate of 0: see
-`silent_regions_as_zero_rate`), written to `candidate_dir` as
+`silent_rows_as_zero_rate`), written to `candidate_dir` as
 `pop_current_burst_*.txt`, and their fitness against the MEG. Returns
 `(fitness, terms, n_without_bursts, err)`; on failure the fitness is `PENALTY_FITNESS` and `err` says why.
 """
@@ -244,7 +228,7 @@ function score_candidate(output, candidate_dir::AbstractString, sampling_rate::R
     mkpath(candidate_dir)
     output === nothing && return (fitness = PENALTY_FITNESS, terms = nothing,
                                   n_without_bursts = 0, err = "simulation blew up")
-    stats = silent_regions_as_zero_rate(hmm_burst_stats(output, sampling_rate; hmm_options...))
+    stats = silent_rows_as_zero_rate(hmm_burst_stats(output, sampling_rate; hmm_options...))
     write_burst_stats(candidate_dir, stats)
     log_hmm_problems(candidate_dir, stats)
     n_without_bursts = count(!isfinite, stats.duration)
@@ -544,6 +528,30 @@ function resume_or_start_fit(setup, settings_id::AbstractDict; name::AbstractStr
 end
 
 """
+    keep_start_params_of_fit(setup, first_gen; name) -> setup
+
+A fit that is carried on (`first_gen > 1`) keeps the starting phenotype it
+began with. `[model] phenotype` may name another one by now (a run folder
+means its latest generation), and the parameters that are not fitted would
+change halfway while the CMA-ES state stays. They are read back from the first
+generation's Phenotype1, where they are saved unchanged.
+"""
+function keep_start_params_of_fit(setup, first_gen::Integer; name::AbstractString)
+    first_gen > 1 || return setup
+    saved = joinpath(generation_dir(setup.settings.out_dir, 1), "Phenotype1", "phenotype1.json")
+    isfile(saved) || return setup
+    start_params, _ = load_phenotype_parameters(saved)
+    fitted = setup.settings.local_parameters
+    changed = [parameter for parameter in GA_PARAM_ORDER if !(parameter in fitted) &&
+               !isapprox(getfield(start_params, parameter), getfield(setup.start_params, parameter); rtol = 1e-6)]
+    isempty(changed) && return setup
+    message = "Carrying on the $name in $(setup.settings.out_dir) with the parameters it started from, not those " *
+              "of the phenotype given now ($(length(changed)) differ). Use a new out_dir to fit that one."
+    println(message); log_info(message)
+    return merge(setup, (; start_params))
+end
+
+"""
     draw_fit_candidates(state, params, settings, gen, label) -> (sampled, candidates_x)
 
 The candidates of generation `gen` of a network fit. The `λ` draws are
@@ -618,6 +626,7 @@ function run_network_fit!(setup; io::IO = stdout)
     add_plasticity_to_settings_id!(settings_id, settings.inhibitory_plasticity)
     state, first_gen = resume_or_start_fit(setup, settings_id; name = "network fit",
         other_settings_message = "was saved with other fitted genes, fc_weight or inhibitory plasticity; use a new --fit.out_dir")
+    setup = keep_start_params_of_fit(setup, first_gen; name = "network fit")
     fc_settings = get(setup, :fc, nothing)
     fc_settings === nothing || save_fc_reference(settings.out_dir, setup.connectome, fc_settings)
 

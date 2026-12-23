@@ -21,17 +21,24 @@ Threads.nthreads() > 1 && BLAS.set_num_threads(1)
 include(joinpath(project_root, "src", "load_code.jl"))
 
 # the GA's config/ga supplies the HMM burst settings ([hmm]), so bursts
-# are detected exactly as in the GA, and the output signal is made of the same
-# synaptic currents ([solver] output_currents)
-const hmm_options = let ga_config = load_config()
-    set_output_currents!(ga_config["solver"]["output_currents"])
-    hmm_options_from_config(ga_config)
-end
+# are detected exactly as in the GA
+const hmm_options = hmm_options_from_config(load_config())
 
 const network_config = load_network_config(; args = ARGS)
 
 """A path from config/network, relative to the project folder unless absolute."""
 project_path(path::AbstractString) = path_in_project(project_root, path)
+
+# The output signal is made of the synaptic currents the starting phenotype was
+# fitted with. They can differ from config/ga's: a restarted GA run keeps the
+# ones it started with.
+let configured = load_config()["solver"]["output_currents"],
+    phenotype_path = find_generation_path(project_path(network_config["model"]["phenotype"]))
+    fitted_with = output_currents_of_phenotype(phenotype_path, configured)
+    set_output_currents!(fitted_with)
+    fitted_with == configured || println("Output signal: \"$fitted_with\" currents, as the phenotype in ",
+                                         "$phenotype_path was fitted with (config/ga has \"$configured\")")
+end
 
 """
     load_network_connectome(config) -> (connectome, scaled_weights)

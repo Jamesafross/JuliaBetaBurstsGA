@@ -37,8 +37,9 @@ function phenotype_location(where::AbstractString)
     ispath(where) || error("$where does not exist")
     isfile(where) && return where
     occursin(r"^Gen\d+$", basename(normpath(where))) && return where
-    generations = finished_generations(where)
-    isempty(generations) && (generations = generation_numbers(where))
+    latest = latest_generation(where)
+    latest === nothing || return generation_dir(where, latest)
+    generations = generation_numbers(where)
     isempty(generations) && error("no Gen<g> folders in $where")
     return generation_dir(where, generations[end])
 end

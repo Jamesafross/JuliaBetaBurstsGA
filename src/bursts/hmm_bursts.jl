@@ -61,14 +61,38 @@ a single state), `failed` (rows the HMM could not analyse) and
 `failure_reason` (why, `""` for the others). Collapsed and failed rows have
 NaN statistics; the other rows are unaffected. Extra keyword arguments go to
 `HMMMAR.hmm_burst_detect_and_stats`.
+
+Each row's mean is subtracted first. HMMMAR resamples the signal with a filter
+that treats it as 0 before its start and after its end, so a large mean makes
+a step at both ends. That inflates the standard deviation the signal is then
+divided by, and with it changes the burst amplitude, and can take over a whole
+HMM state. The model's output has a large mean and the MEG has not.
 """
 function hmm_burst_stats(data::AbstractMatrix, fs::Real; threaded::Bool = true,
                          verbose::Bool = false, kwargs...)
-    result = hmm_burst_detect_and_stats(data, fs; threaded, verbose, kwargs...)
+    centred = data .- mean(data; dims = 2)
+    result = hmm_burst_detect_and_stats(centred, fs; threaded, verbose, kwargs...)
     return (duration = result.burst_dur, power = result.burst_amp,
             num_bursts = result.burst_rate, interval = result.burst_interval,
             collapsed = result.collapsed, failed = result.failed,
             failure_reason = result.failure_reason)
+end
+
+"""
+    silent_rows_as_zero_rate(stats) -> NamedTuple
+
+Burst statistics with a rate of 0 for every row (a trial, or a region of the
+network) whose HMM collapsed to one state. A signal with no separate bursts
+usually collapses, which leaves all its statistics NaN, and the fitness skips
+NaN values: without this, a parameter set that is silent in most trials or
+regions loses nothing for it. With a rate of 0 they count against the rate
+term. Their duration and amplitude stay NaN, as there are no bursts to
+measure. Used for the model only, not for the MEG reference.
+"""
+function silent_rows_as_zero_rate(stats)
+    num_bursts = copy(stats.num_bursts)
+    num_bursts[stats.collapsed] .= 0.0
+    return merge(stats, (; num_bursts))
 end
 
 """

@@ -131,18 +131,6 @@ function network_stage!(state)
     send_pipeline_email(ga_settings.email, "Network fit finished", message)
 end
 
-"""
-    latest_finished_generation(ga_data_dir) -> Int
-
-The highest `g` with a `GA_data/generations/Gen<g>/gen_info.json`, i.e. the last
-generation the GA finished and saved.
-"""
-function latest_finished_generation(ga_data_dir::AbstractString)
-    finished = finished_generations(ga_data_dir)
-    isempty(finished) && error("no finished GA generation (Gen<g>/gen_info.json) in $ga_data_dir")
-    return maximum(finished)
-end
-
 # ---------------------------------------------------------------------------
 
 mkpath(ga_data_dir)
@@ -152,7 +140,8 @@ state = load_pipeline_state(STATE_PATH)
 
 if !isempty(args) && args[1] == "network"
     # switch now, by hand, from a finished GA generation (the latest by default)
-    gen = length(args) >= 2 ? parse(Int, args[2]) : latest_finished_generation(ga_data_dir)
+    gen = length(args) >= 2 ? parse(Int, args[2]) : latest_generation(ga_data_dir)
+    gen === nothing && error("no finished GA generation (Gen<g>/gen_info.json) in $ga_data_dir")
     population = make_population_from_data(generation_dir(ga_data_dir, gen), ga_settings.pop_size)
     state = Dict{String,Any}("stage" => "ga", "generations" => Int[], "best_means" => Float64[])
     switch_to_network!(state, gen, population, "switched by hand (pipeline.jl network $gen)")
@@ -160,15 +149,13 @@ elseif !isempty(args)
     # take over an existing GA run at generation GEN
     first_gen = parse(Int, args[1])
     state = Dict{String,Any}("stage" => "ga", "generations" => Int[], "best_means" => Float64[])
-    population = make_population_from_data(generation_dir(ga_data_dir, first_gen - 1), ga_settings.pop_size)
-    replace_duplicates_with_random!(population, first_gen - 1)
+    population = population_to_carry_on(ga_data_dir, first_gen - 1, ga_settings.pop_size)
     ga_stage!(state, first_gen, population)
 elseif state["stage"] == "ga" && !isempty(state["generations"])
     # carry on after the last finished generation
     last_gen = last(state["generations"])
     announce("Pipeline: carrying on the GA after generation $last_gen ($STATE_PATH)")
-    population = make_population_from_data(generation_dir(ga_data_dir, last_gen), ga_settings.pop_size)
-    replace_duplicates_with_random!(population, last_gen)
+    population = population_to_carry_on(ga_data_dir, last_gen, ga_settings.pop_size)
     ga_stage!(state, last_gen + 1, population)
 elseif state["stage"] == "ga"
     ga_stage!(state, 1, init_population(ga_settings.pop_size; init_gen = 0))

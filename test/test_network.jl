@@ -333,6 +333,55 @@ end
     end
 end
 
+@testset "network against a brute-force simulation" begin
+    # the whole rate history kept in a list instead of a ring buffer, with one-way
+    # connections and a delay that depends on the direction
+    weights = [0 0.5 1.0; 0.2 0 0; 0.7 0.3 0]
+    lengths_mm = [0 150.0 40; 80 0 60; 200 33 0]
+    settings = NetworkSettings(global_coupling = 3.0, conduction_velocity = 7.0, coupling_to_inhibitory = 0.4,
+                               duration_ms = 200.0, buffer_ms = 100.0, sampling_rate = 500.0)
+    rng = Xoshiro(4)
+    states = [[zeros(12); randn(rng); randn(rng)] for _ in 1:3]
+    rates, input, output = Vector{Float64}[], zeros(3), zeros(3, 100)
+    for step in 0:29_999                    # 300 ms in steps of 0.01 ms
+        if step % 10 == 0                   # the coupling step, 0.1 ms
+            push!(rates, first.(states))
+            for i in 1:3
+                delays = round.(Int, lengths_mm[i, :] ./ 7.0 ./ 0.1)       # mm / (m/s) = ms
+                input[i] = 3.0 * sum(weights[i, j] * rates[max(1, end - delays[j])][j] for j in 1:3)
+            end
+        end
+        for i in 1:3
+            change = Vector(mass_model_drift(SVector{14}(states[i]), params))
+            change[5] += params.αEE * input[i]
+            change[7] += params.αIE * 0.4 * input[i]
+            states[i] = states[i] .+ 0.01 .* change
+            states[i][13] += params.σE * sqrt(0.01) * randn(rng)
+            states[i][14] += params.σI * sqrt(0.01) * randn(rng)
+        end
+        sample, remainder = divrem(step + 1 - 10_000, 200)
+        sample > 0 && remainder == 0 &&
+            (output[:, sample] = [mass_model_current(SVector{14}(state), params) for state in states])
+    end
+    connectome = Connectome(["a", "b", "c"], weights, lengths_mm)
+    @test simulate_network(params, connectome, settings; seed = 4) ≈ output rtol = 1e-9
+end
+
+@testset "a run folder means the generation the run has got to" begin
+    run_dir = mktempdir()
+    for (gen, η_0E) in ((2, 1.0), (9, 5.0))         # Gen9 is a leftover of an earlier run
+        folder = joinpath(run_dir, "generations", "Gen$gen", "Phenotype1")
+        mkpath(folder)
+        phenotype = from_chromosome_phenotype(encode_params(MassModelParameters(params; η_0E)), 0)
+        push!(phenotype.fitness_history, 1.0)
+        save_phenotype_json(phenotype, joinpath(folder, "phenotype1.json"))
+        write(joinpath(dirname(folder), "gen_info.json"), """{"top_min": {"index": 1}}""")
+    end
+    write(joinpath(run_dir, "progress.csv"), "generation,best\n9,1.0\n1,1.0\n2,1.0\n")
+    @test load_phenotype_parameters(run_dir)[1].η_0E ≈ 1.0
+    @test occursin("Gen2", best_ga_phenotype_file(run_dir))
+end
+
 @testset "sweep FC figures" begin
     sweep_dir = mktempdir()
     structure = [0 1 0.5; 1 0 0.2; 0.5 0.2 0]
@@ -387,8 +436,8 @@ end
     # a region whose HMM collapsed (no bursts) counts as a rate of 0, not as missing
     stats = (duration = [200.0, NaN, NaN], num_bursts = [1.1, NaN, NaN],
              collapsed = [false, true, false])
-    @test isequal(silent_regions_as_zero_rate(stats).num_bursts, [1.1, 0.0, NaN])
-    @test isequal(silent_regions_as_zero_rate(stats).duration, stats.duration)
+    @test isequal(silent_rows_as_zero_rate(stats).num_bursts, [1.1, 0.0, NaN])
+    @test isequal(silent_rows_as_zero_rate(stats).duration, stats.duration)
 
     # two generations of a tiny fit (3 regions, 20 s runs) against made-up MEG statistics
     meg = mktempdir()
@@ -433,7 +482,12 @@ end
     @test fc_term(0.0, NaN) == 0 && fc_term(1.0, NaN) == PENALTY_FITNESS
     @test_throws ConfigError load_network_config(NETWORK_CONFIG_DIR; args = ["--fit.fc_weight=1", "--fit.save_fc=false"])
     # running again carries on at generation 2
-    state2 = run_network_fit!(merge(setup, (settings = merge(tiny, (num_generations = 2,)),)); io = log)
+    # even when [model] phenotype now gives other parameters (e.g. the GA has moved on), those not
+    # fitted stay as they were at the start of the fit
+    other_params = MassModelParameters(params; κSEE = params.κSEE + 1)
+    state2 = run_network_fit!(merge(setup, (settings = merge(tiny, (num_generations = 2,)), start_params = other_params)); io = log)
+    second, _ = load_phenotype_parameters(joinpath(out_dir, "generations", "Gen2", "Phenotype1", "phenotype1.json"))
+    @test second.κSEE ≈ params.κSEE
     @test isdir(joinpath(out_dir, "generations", "Gen2")) && length(readlines(joinpath(out_dir, "progress.csv"))) == 3
 end
 
@@ -512,7 +566,10 @@ end
     @test strip(read(joinpath(out_dir, "fc_target.txt"), String)) == "structure"
     @test occursin("best_structure_pearson", first(readlines(joinpath(out_dir, "progress.csv"))))
     # running again carries on at generation 2; another objective is refused
-    run_fc_fit!(merge(setup, (settings = merge(tiny, (num_generations = 2,)),)); io = log)
+    other_params = MassModelParameters(setup.start_params; κSII = setup.start_params.κSII / 2)
+    run_fc_fit!(merge(setup, (settings = merge(tiny, (num_generations = 2,)), start_params = other_params)); io = log)
+    second, _ = load_phenotype_parameters(joinpath(tiny.out_dir, "generations", "Gen2", "Phenotype1", "phenotype1.json"))
+    @test second.κSII ≈ setup.start_params.κSII        # not fitted: as at the start of the fit
     @test isdir(joinpath(out_dir, "generations", "Gen2")) && length(readlines(joinpath(out_dir, "progress.csv"))) == 3
     @test_throws ArgumentError run_fc_fit!(merge(setup, (settings = merge(tiny, (num_generations = 3,
                                                                                  measure = "pearson")),)); io = log)

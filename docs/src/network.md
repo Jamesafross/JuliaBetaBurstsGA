@@ -269,7 +269,7 @@ as a burst rate of 0, so silencing regions costs fitness. Each generation
 scores the CMA-ES mean (Phenotype1) plus `population_size` candidates
 (default 4 + 3 ln(genes), 10 for the default 8 genes), all on the same noise.
 The networks of a generation are simulated in parallel (one thread each),
-then each goes through the HMM. Rerunning the same command carries on from
+then each goes through the HMM. Rerunning the same command (which keeps the parameters that are not fitted as they were at the start) carries on from
 the last finished generation; give a new `--fit.out_dir` for a fresh run.
 
 Output in `Network_fit/`: `Gen<g>/Phenotype<i>/` (per-region burst
