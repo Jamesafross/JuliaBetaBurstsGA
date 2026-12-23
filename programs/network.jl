@@ -10,7 +10,7 @@
 #   simulation.jld2            regions × time output, labels, parameters
 #   connectivity.jld2          AEC and burst-coincidence matrices (and the MEG ones if available)
 #   burst_stats.csv            per-region burst duration, amplitude, rate, interval, fraction bursting
-#   learned_inhibition.csv     each region's learned κSEI (with --inhibitory_plasticity.enabled=true)
+#   learned_parameter.csv      each region's learned η_0E or κSEI (with --inhibitory_plasticity.enabled=true)
 #   summary.txt                settings and how well the model FC matches the MEG and the structure
 #   connectivity.png           structure, model and MEG connectivity side by side
 #   network.toml               the settings used
@@ -38,19 +38,22 @@ if is_heterogeneous(heterogeneity)
 end
 
 seed = config["simulation"]["seed"]
-params, learned_inhibition = apply_inhibitory_plasticity(params, base_params, connectome, settings,
-                                                         inhibitory_plasticity_from_config(config); weights, seed)
-if learned_inhibition !== nothing
-    println("  ", describe_learned_inhibition(learned_inhibition))
-    save_learned_inhibition(joinpath(run_dir, "learned_inhibition.csv"), learned_inhibition, connectome.labels)
+params, learned_parameter = apply_homeostatic_plasticity(params, base_params, connectome, settings,
+                                                         plasticity_from_config(config); weights, seed)
+if learned_parameter !== nothing
+    println("  ", describe_learned_parameter(learned_parameter))
+    save_learned_parameter(joinpath(run_dir, "learned_parameter.csv"), learned_parameter, connectome.labels)
 end
 
 mean_rate_E = zeros(n_regions)
-simulation_time = @elapsed output = simulate_network(params, connectome, settings; weights, seed, mean_rate_E)
+simulation_time = @elapsed output = simulate_network(params, connectome, settings; weights, seed, mean_rate_E,
+                                                     start_states = start_states_after(learned_parameter))
 println("  simulated in $(round(simulation_time / 60; digits = 1)) min")
 JLD2.jldsave(joinpath(run_dir, "simulation.jld2"); output, labels = connectome.labels,
              sampling_rate = settings.sampling_rate, params, phenotype_file)
 all(isfinite, output) || error("the simulation blew up (non-finite values); try a weaker global coupling")
+learned_parameter !== nothing && left_working_point(mean_rate_E, learned_parameter) &&
+    println("  WARNING: with the learned values frozen, the rates did not stay at the target (see mean rE below)")
 
 analysis_time = @elapsed result = analyse_recording(output, settings.sampling_rate; analysis_options(config)...)
 println("  analysed in $(round(analysis_time / 60; digits = 1)) min")
@@ -78,7 +81,7 @@ println(summary, "Network run $(basename(run_dir))")
 println(summary, "parameters: $phenotype_file")
 println(summary, "global coupling $(settings.global_coupling), conduction velocity $(settings.conduction_velocity) m/s, ",
         "region order $(config["connectome"]["region_order"])")
-learned_inhibition === nothing || println(summary, describe_learned_inhibition(learned_inhibition))
+learned_parameter === nothing || println(summary, describe_learned_parameter(learned_parameter))
 println(summary, "mean rE over regions: ", join(round.(1000 .* extrema(mean_rate_E); digits = 2), " to "), " Hz")
 println(summary, "mean AEC (off-diagonal): ", round(mean(upper_triangle(result.fc.aec)); digits = 4))
 if result.burst_stats !== nothing

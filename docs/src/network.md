@@ -110,18 +110,26 @@ analyse (the HMM per region). A 60 s sweep point without bursts takes about
   (`p = p0 * (1 + scaling * map)`, map rescaled to [0, 1]), to let the spread
   of burst statistics across regions match the MEG.
 
-## Inhibitory plasticity
+## Homeostatic plasticity
 
-Off by default. With it on, each region first tunes the strength of its own
-I→E synapses, κSEI, until its excitatory population fires at a target rate;
-then κSEI is frozen and the network is simulated and measured as usual.
+Off by default. With it on, each region first tunes one of its own parameters
+until its excitatory population fires at a target rate; then the learned
+values are frozen and the network is simulated and measured as usual.
 
 **Why.** The long-range input only ever adds excitation, and most to the
 best-connected regions, so coupling pulls regions away from the working point
 the GA fitted, each by a different amount. The plasticity lets every region
 cancel its own extra drive.
 
-**The rule.** For region *i*:
+**The two rules.** For region *i*, with `inhibitory_plasticity.rule`:
+
+`"excitability"` tunes the excitatory drive η_0E (intrinsic plasticity):
+
+```
+dη_0E_i/dt = −ε · (rE_i − ρ0)
+```
+
+`"inhibition"` tunes the I→E synaptic strength κSEI (Vogels et al. 2011):
 
 ```
 dκSEI_i/dt = ε · rI_i · (rE_i − ρ0),      κSEI_i ≥ 0
@@ -129,88 +137,91 @@ dκSEI_i/dt = ε · rI_i · (rE_i − ρ0),      κSEI_i ≥ 0
 
 | Symbol | Meaning |
 |--------|---------|
-| κSEI_i | strength of the I→E synapses in region *i* (its inhibitory conductance gEI is driven by κSEI_i · rI_i) |
 | rE_i, rI_i | the region's excitatory and inhibitory rates, per ms (0.031 = 31 Hz) |
 | ρ0 | target excitatory rate, the same for every region |
 | ε | learning rate |
 
-- **E fires above ρ0:** κSEI grows, so E gets more inhibition and slows down.
-- **E fires below ρ0:** κSEI shrinks, so E gets less inhibition and speeds up.
-- **E averages ρ0:** κSEI stops changing.
-- The factor rI makes it a synaptic rule: the I→E synapse only changes while
-  the inhibitory population is firing.
+| | `"excitability"` | `"inhibition"` |
+|---|---|---|
+| E fires above ρ0 | its drive falls, so E slows down | its inhibition grows, so E slows down |
+| E fires below ρ0 | its drive rises, so E speeds up | its inhibition shrinks, so E speeds up |
+| Settles when | mean(rE) = ρ0 | the average of rI · (rE − ρ0) is 0, so mean(rE) = ρ0 − cov(rI, rE) / mean(rI): under ρ0 where beta is strong |
+| Effect on the E–I loop that makes beta | none directly: every synaptic strength stays as fitted | strengthens it, which can lock the regions into constant beta |
 
-It is the rule of Vogels, Sprekeler et al. (2011) in the mean-field form that
-Hellyer et al. (2016) and Abeysuriya et al. (2018) used in whole-brain networks.
+Use `"excitability"` unless you want to study inhibition itself (see the test
+below). The inhibition rule is the one used in whole-brain networks by Hellyer
+et al. (2016) and Abeysuriya et al. (2018), whose E–I balance it was made for.
 
-**The procedure.**
+**The procedure** (the same for both).
 
 1. *Target.* ρ0 is the mean rE of one uncoupled region with the fitted
    parameters (a 120 s run), unless `target_rate_hz` sets it.
 2. *Burn-in.* The coupled network runs for `burn_in_ms` with the rule on,
-   starting from the fitted κSEI.
-3. *Freeze.* Each κSEI_i is fixed at its average over the last quarter of the
-   burn-in. The measured simulation starts afresh with these values, on other
-   noise. Nothing is learned while bursts and connectivity are measured.
+   starting from the fitted value.
+3. *Freeze.* Each region's value is fixed at its average over the last quarter
+   of the burn-in. Nothing is learned while bursts and connectivity are
+   measured. The measured simulation uses other noise, and starts from the
+   state the burn-in ended in: at strong coupling the network also has a
+   near-silent state, and would fall into it if started from rest.
 
-κSEI is learned again for every G, velocity and parameter set (every sweep
-point, every candidate of a fit), once for all its trials. It may end above
-the GA's range for κSEI.
+The values are learned again for every G, velocity and parameter set (every
+sweep point, every candidate of a fit), once for all its trials. They may end
+outside the parameter's GA range.
 
-**What it does not do.** The rule only controls the *average* rE. It knows
-nothing about beta, bursts or connectivity, and κSEI is also part of the E–I
-loop that makes the beta, so changing it changes the rhythm.
+**What it does not do.** Both rules only control the *average* rE. They know
+nothing about beta, bursts or connectivity, so always check the bursts too.
 
-The mean rE also ends slightly off ρ0 where beta is strong. The rule really
-stops when the average of rI · (rE − ρ0) is 0, that is at
-mean(rE) = ρ0 − cov(rI, rE) / mean(rI), and a shared beta rhythm makes the
-covariance positive.
+**What it did in a test** (AAL78 connectome, parameters rebuilt from a plot of
+Gen17/Phenotype111, target 31.4 Hz, one 120 s run per point):
 
-**What it did in a test.** 78 regions at 7.5 m/s, with parameters rebuilt from
-a plot of the pooled E–I fit (Gen17/Phenotype111), not the fitted file itself,
-and one run per point (120 s at G 0 and 1.25, 60 s at G 2 and 3). ρ0 was 31.4 Hz.
+| Rule | G, velocity | mean rE (Hz) | spread over regions (Hz) | burst duration (ms) | bursts per s | burst amplitude |
+|---|---|---|---|---|---|---|
+| off | 1.25, 7.5 m/s | 36.2 | 0.91 | 237 | 1.28 | 0.70 |
+| excitability | 1.25, 7.5 m/s | 31.4 | 0.02 | 225 | 1.15 | 0.96 |
+| inhibition | 1.25, 7.5 m/s | 30.9 | 0.46 | 278 | 0.96 | 0.88 |
+| off | 3, 7.5 m/s | 43.3 | 2.06 | 260 | 1.19 | 0.36 |
+| excitability | 3, 7.5 m/s | 31.4 | 0.02 | 227 | 1.15 | 0.96 |
+| inhibition | 3, 7.5 m/s | 28.3 | 0.45 | 374 | 0.91 | 0.65 |
+| off | 5, 15 m/s | 52.0 | 3.27 | 275 | 1.00 | 0.16 |
+| excitability | 5, 15 m/s | 31.4 | 0.03 | 231 | 1.12 | 0.95 |
 
-| G | Plasticity | κSEI (mean) | Mean rE (Hz) | Spread of rE over regions (Hz) | Burst duration (ms) | Bursts per s | AEC vs structure (r) |
-|---|---|---|---|---|---|---|---|
-| 0 | off | 2.77 | 31.4 | 0.01 | 226 | 1.13 | 0.01 |
-| 1.25 | off | 2.77 | 36.2 | 0.91 | 238 | 1.28 | 0.01 |
-| 1.25 | on | 4.15 | 30.9 | 0.46 | 274 | 0.97 | -0.02 |
-| 2 | off | 2.77 | 39.2 | 1.42 | 228 | 1.29 | 0.18 |
-| 2 | on | 4.89 | 28.8 | 0.47 | 216 | 1.83 | 0.03 |
-| 3 | off | 2.77 | 43.3 | 2.06 | 239 | 1.25 | 0.31 |
-| 3 | on | 5.53 | 28.1 | 0.44 | 565 | 0.70 | -0.11 |
-
-- κSEI was within 4% of its final value in every region after 3 s (G 1.25), and
-  the best-connected regions gained the most inhibition.
-- The rates came back to the target (in full at G 1.25; about 3 Hz under it at
-  G 2 and 3, for the covariance reason above).
-- Beta became stronger: at G 1.25 the fluctuations of rE over time (standard
-  deviation) rose from 1.7 to 5 Hz on average, and to 14 Hz in the region where
-  they were largest.
-- FC did not follow the structure any better, so compare a sweep with and
-  without plasticity before relying on it.
+- The excitability rule puts every region back on target and keeps the bursts
+  close to those of an uncoupled region (236 ms, 1.12 per s, 0.96).
+- It is not immune to locking: at G 5 and 7.5 m/s the regions locked together
+  (phase locking 0.80) and bursts became 111 ms. At 15 m/s they did not, up to
+  G 6 (phase locking 0.05).
+- The inhibition rule locked them already at G 2.5 (phase locking 0.81).
+- These rebuilt parameters show almost no connectivity that follows the
+  structure, with or without plasticity (r at most 0.06), so this test does
+  **not** say whether either rule improves the match to MEG.
 
 **Using it.** Settings are in `config/network/plasticity.toml`, and work for
 `network.jl`, `network_fit.jl`, `fc_fit.jl`, `network_sweep.jl` and
 `fc_coupling_sweep.jl`:
 
-    julia -t auto scripts/network_sweep.jl --inhibitory_plasticity.enabled=true --sweep.bursts=true
+    julia -t auto scripts/network_sweep.jl --inhibitory_plasticity.enabled=true \
+        --inhibitory_plasticity.rule=excitability --sweep.bursts=true
 
 | Key | Default | |
 |-----|---------|---|
 | `enabled` | `false` | |
-| `learning_rate` | 10 | ε; larger settles sooner but follows the noise more |
+| `rule` | `"excitability"` | or `"inhibition"` (which is also what settings saved without this key mean) |
+| `learning_rate` | 0 | ε; 0 = the rule's default (0.03 for excitability, 10 for inhibition). Larger settles sooner, but too large follows the beta cycles and misses the target |
 | `target_rate_hz` | 0 | ρ0 in Hz; 0 = the uncoupled region's own rate |
-| `burn_in_ms` | 60000 | a line is printed if κSEI had not settled by the end |
+| `burn_in_ms` | 60000 | a line is printed if the values had not settled by the end |
 
-- `network_sweep.jl` adds `mean_κSEI`, `max_κSEI` and `κSEI_drift` (how far
-  κSEI was still moving when frozen; over 0.1 is "not settled") to its results,
-  and always reports `mean_rE_hz` and `rE_spread_hz` (standard deviation over
-  regions). The learned κSEI and its course are in each `point_*.jld2`.
-- `network.jl` writes `learned_inhibition.csv` (fitted and learned κSEI and the
+- `network_sweep.jl` adds `min_`, `mean_` and `max_` of the tuned parameter
+  over regions, and its `_drift` (how far it was still moving when frozen, as a
+  fraction of its GA range; over 0.01 is "not settled"). It always reports
+  `mean_rE_hz` and `rE_spread_hz` (standard deviation over regions), and warns
+  about points whose rates left the target once the values were frozen. The
+  learned values and their course are in each `point_*.jld2`.
+- `network.jl` writes `learned_parameter.csv` (fitted and learned value and the
   rate of each region), and the fits write one per candidate.
-- A fit started with the plasticity off can't be resumed with it on, or the
-  other way round: use a new `out_dir`.
+- A fit started with other plasticity settings can't be resumed: use a new
+  `out_dir`. With the excitability rule, a fitted η_0E (in
+  `local_parameters`) only sets the target ρ0: the rule then sets each
+  region's own η_0E.
 
 References: Vogels, Sprekeler, Zenke, Clopath & Gerstner 2011, *Science*
 334:1569. Hellyer, Jachs, Clopath & Leech 2016, *NeuroImage* 124:85.
