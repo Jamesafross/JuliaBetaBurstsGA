@@ -43,9 +43,9 @@ let solver = burst_config["solver"],
     phenotype_path = find_generation_path(project_path(network_config["model"]["phenotype"]))
     fitted_with = output_settings_of_phenotype(phenotype_path, solver)
     if (fitted_with.output_currents, fitted_with.output_band) != (solver["output_currents"], solver["output_band"])
-        println("Output signal: \"$(fitted_with.output_currents)\" currents, filter $(fitted_with.output_band) Hz, as the ",
-                "phenotype in $phenotype_path was fitted with (config/ga has \"$(solver["output_currents"])\", ",
-                "$(solver["output_band"]))")
+        describe(currents, band) = "\"$currents\" currents, " * (isempty(band) ? "no filter" : "$(band[1])-$(band[2]) Hz")
+        println("Output signal: $(describe(fitted_with...)), as the phenotype in $phenotype_path was fitted with ",
+                "(config/ga has $(describe(solver["output_currents"], solver["output_band"])))")
     end
     solver["output_currents"], solver["output_band"] = fitted_with
     basename(PROGRAM_FILE) == "network_fit.jl" &&
