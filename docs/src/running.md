@@ -51,6 +51,16 @@ julia -t auto programs/restart.jl GEN
 re-evaluates the phenotypes saved in `GA_data/generations/Gen<GEN-1>` as generation
 `GEN` and carries on from there. Config overrides work here too.
 
+A run that is carried on keeps the settings its scores depend on, as saved in its
+`config_latest.toml`: the MEG recording, statistics, scale and weights of
+`[fitness]`, its width and E-beta settings, and `[solver] output_currents`. An
+override on the command line still wins.
+
+Wherever a run folder is given instead of a generation (`latest`,
+`--model.phenotype=GA_data_pooled`, `per_recording.jl`), the generation used is
+the last one in the run's `progress.csv`, not the highest `Gen<g>` folder, which
+can be left over from an earlier, longer run in the same folder.
+
 ## GA then network fit (pipeline)
 
 ```

@@ -248,9 +248,9 @@ function load_phenotype_parameters(path::AbstractString)
     ispath(path) || error("no phenotype at $path (a phenotype<i>.json file, a Gen<g> folder or a run folder such as GA_data_pooled)")
     if isdir(path) && !occursin(r"^Gen\d+$", basename(normpath(path)))
         # a run folder: its latest finished generation
-        finished = finished_generations(path)
-        isempty(finished) && error("no finished generation in $path")
-        path = generation_dir(path, last(finished))
+        latest = latest_generation(path)
+        latest === nothing && error("no finished generation in $path")
+        path = generation_dir(path, latest)
     end
     if isdir(path)
         json_files = String[]

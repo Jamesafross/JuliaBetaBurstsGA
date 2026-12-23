@@ -62,14 +62,16 @@ end
 
 Find the bursts (`burst_stats`) in the simulated `signals` of the trials
 numbered `trials` (one row each), in parallel if `threaded`. Trial
-`j` always gets the same HMM seed, whichever batch it is run in. The trials'
-`e_beta` ratios (from `simulate_trials`), if given, are kept with the
-statistics as `e_beta`.
+`j` always gets the same HMM seed, whichever batch it is run in. A trial
+whose HMM collapsed (no bursts) gets a rate of 0 (`silent_rows_as_zero_rate`).
+The trials' `e_beta` ratios (from `simulate_trials`), if given, are kept with
+the statistics as `e_beta`.
 """
 function burst_stats_of_trials(signals::AbstractMatrix, sampling_rate, trials::AbstractUnitRange;
                                threaded::Bool = true, e_beta = nothing)
     # HMMMAR seeds row r with seed + r: offset it so trial j keeps its seed
-    stats = burst_stats(signals, sampling_rate, burst_options; threaded, seed_offset = first(trials) - 1)
+    stats = silent_rows_as_zero_rate(
+        burst_stats(signals, sampling_rate, burst_options; threaded, seed_offset = first(trials) - 1))
     return e_beta === nothing ? stats : merge(stats, (; e_beta = collect(Float64, e_beta)))
 end
 

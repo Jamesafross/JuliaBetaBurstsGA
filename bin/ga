@@ -57,10 +57,20 @@ generation_folder() {
     fi
 }
 
-# The last finished GA generation: the highest Gen<g> with a gen_info.json
-# (in GA_data/generations, or directly in GA_data for older runs).
+# The last finished GA generation: the last row of GA_data/progress.csv, or
+# without one the highest Gen<g> with a gen_info.json (in GA_data/generations,
+# or directly in GA_data for older runs). The highest folder can be a leftover
+# of an earlier, longer run (same rule as src/io/generation_folders.jl).
 latest_generation() {
     local dir latest=""
+    if [[ -f "$repo_dir/GA_data/progress.csv" ]]; then
+        latest="$(tail -n 1 "$repo_dir/GA_data/progress.csv" | cut -d, -f1)"
+        if [[ "$latest" =~ ^[0-9]+$ && -f "$(generation_folder "$latest")/gen_info.json" ]]; then
+            echo "$latest"
+            return
+        fi
+        latest=""
+    fi
     for dir in "$repo_dir"/GA_data/generations/Gen*/ "$repo_dir"/GA_data/Gen*/; do
         [[ -f "$dir/gen_info.json" ]] || continue
         local number="${dir%/}"

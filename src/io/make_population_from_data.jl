@@ -28,3 +28,23 @@ function make_population_from_data(gen_dir::AbstractString, pop_size::Integer)
     end
     return population
 end
+
+"""
+    population_to_carry_on(run_dir, gen, pop_size) -> Vector{Phenotype}
+
+The saved generation `gen` of a run, ready to be scored again as the next
+generation (restart.jl and pipeline.jl):
+
+- extra copies of a phenotype, possible in generations saved before
+  duplicates were prevented, are swapped for random phenotypes;
+- early-stopped and failed phenotypes lose their penalty score, which would
+  otherwise stay in their mean fitness (see `forget_penalty_scores!`).
+"""
+function population_to_carry_on(run_dir::AbstractString, gen::Integer, pop_size::Integer)
+    population = make_population_from_data(generation_dir(run_dir, gen), pop_size)
+    n_replaced = replace_duplicates_with_random!(population, gen)
+    n_replaced > 0 && log_info("Replaced $n_replaced duplicate phenotypes with random ones")
+    n_cleared = forget_penalty_scores!(population)
+    n_cleared > 0 && log_info("Cleared the penalty score of $n_cleared early-stopped or failed phenotypes")
+    return population
+end

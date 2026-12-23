@@ -56,9 +56,9 @@ same Julia binary as this process (not a juliaup launcher), so stopping it
 stops the GA itself.
 """
 function recording_run_command(k::Integer, out_dir::AbstractString, threads::Integer, overrides)
-    done = finished_generations(out_dir)
+    done = latest_generation(out_dir)
     programs = joinpath(project_root, "programs")
-    script = isempty(done) ? [joinpath(programs, "main.jl")] : [joinpath(programs, "restart.jl"), string(last(done) + 1)]
+    script = done === nothing ? [joinpath(programs, "main.jl")] : [joinpath(programs, "restart.jl"), string(done + 1)]
     return `$(Base.julia_cmd()) -t $threads --project=$project_root $script
             --fitness.recording=$k --output.out_dir=$(relpath(out_dir, project_root)) $overrides`
 end
@@ -93,11 +93,11 @@ end
 say(parts...) = (println(parts...); flush(stdout))
 
 """Latest finished generation of a run, as text for the status lines."""
-latest_text(out_dir) = (done = finished_generations(out_dir); isempty(done) ? "no generation" : "Gen$(last(done))")
+latest_text(out_dir) = (done = latest_generation(out_dir); done === nothing ? "no generation" : "Gen$done")
 
 """How a run starts, for the start lines."""
-start_text(out_dir) = (done = finished_generations(out_dir);
-                       isempty(done) ? "new run" : "carrying on after Gen$(last(done))")
+start_text(out_dir) = (done = latest_generation(out_dir);
+                       done === nothing ? "new run" : "carrying on after Gen$done")
 
 """
 Stop every run that is still going. SIGKILL, because a GA busy in its

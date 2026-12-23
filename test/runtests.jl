@@ -476,6 +476,13 @@ end
         mkpath(joinpath(run, "generations", "Gen4")); write(joinpath(run, "generations", "Gen4", "gen_info.json"), "{}")
         @test finished_generations(run) == [1, 4]
         @test isempty(finished_generations(joinpath(run, "missing")))
+        @test latest_generation(joinpath(run, "missing")) === nothing
+        @test latest_generation(run) == 4                           # no progress.csv: the highest
+        # Gen4 is a leftover of an earlier run: this one has only got to generation 1
+        write(joinpath(run, "progress.csv"), "generation,best\n3,1.0\n4,0.9\n1,2.0\n")
+        @test latest_generation(run) == 1
+        write(joinpath(run, "progress.csv"), "generation,best\n")   # no rows yet
+        @test latest_generation(run) == 4
         @test find_generation_path(joinpath(run, "Gen4")) == joinpath(run, "generations", "Gen4")
         mkpath(joinpath(run, "generations", "Gen4", "Phenotype2"))
         @test find_generation_path(joinpath(run, "Gen4", "Phenotype2")) ==
@@ -749,6 +756,45 @@ end
     @test isempty(stopped.fitness_history) && isempty(stopped.objective_history)
     @test elite.fitness_history == [1.0, PENALTY_FITNESS]
     @test scored.fitness_history == [1.5]
+
+    # restart.jl and pipeline.jl load a generation without the penalties and without duplicates
+    run_dir = mktempdir()
+    for (i, phenotype) in enumerate([pop[1], pop[1], pop[2]])
+        phenotype.elite = false
+        phenotype.fitness_history = [i == 3 ? PENALTY_FITNESS : 1.5]
+        phenotype.objective_history = Vector{Float64}[]
+        folder = joinpath(generation_dir(run_dir, 5), "Phenotype$i")
+        mkpath(folder)
+        save_phenotype_json(phenotype, joinpath(folder, "phenotype$i.json"))
+    end
+    carried_on = population_to_carry_on(run_dir, 5, 3)
+    @test isempty(duplicate_indices(carried_on))
+    @test isempty(carried_on[3].fitness_history) && carried_on[3].chromosome ≈ pop[2].chromosome
+    @test !any(phenotype -> PENALTY_FITNESS in phenotype.fitness_history, carried_on)
+end
+
+@testset "a run that is carried on keeps its settings" begin
+    run_dir = mktempdir()
+    current() = load_config(; use_local = false)
+    @test keep_fitness_target_of_run!(current(), run_dir)["fitness"] == current()["fitness"]     # a new run
+    save_config_used(load_config(; use_local = false, args = ["--fitness.recording=2", "--fitness.scale=meg_mean",
+                                 "--fitness.stats=[\"duration\",\"power\"]", "--fitness.weights=[2.0,1.0]"]), run_dir)
+    kept = keep_fitness_target_of_run!(current(), run_dir)["fitness"]
+    @test kept["recording"] == 2 && kept["scale"] == "meg_mean"
+    @test kept["stats"] == ["duration", "power"] && kept["weights"] == [2.0, 1.0]
+    args = ["--fitness.recording=1"]
+    @test keep_fitness_target_of_run!(load_config(; use_local = false, args), run_dir; args)["fitness"]["recording"] == 1
+    write(joinpath(run_dir, "config_latest.toml"), "[fitness]\nscale = \"meg_std\"\n")   # from before recording existed
+    @test keep_fitness_target_of_run!(load_config(; use_local = false, args), run_dir)["fitness"]["recording"] == 0
+
+    # the network uses the output signal its starting phenotype was fitted with
+    phenotype_file = joinpath(run_dir, "generations", "Gen3", "Phenotype7", "phenotype7.json")
+    @test output_currents_of_phenotype(phenotype_file, "excitatory") == "all"   # a run older than the setting
+    write(joinpath(run_dir, "config_latest.toml"), "[solver]\noutput_currents = \"excitatory\"\n")
+    for path in (phenotype_file, dirname(phenotype_file), run_dir)
+        @test output_currents_of_phenotype(path, "all") == "excitatory"
+    end
+    @test output_currents_of_phenotype(joinpath(mktempdir(), "phenotype1.json"), "excitatory") == "excitatory"
 end
 
 @testset "mass model" begin
@@ -1053,6 +1099,17 @@ end
     @test any(ok)
     @test all(s.duration[ok] .> 0) && all(s.num_bursts[ok] .> 0)
     @test all(s.power[ok] .> 0) && all(s.interval[ok] .> 0)
+
+    # a large mean (the model's output has one) must not change the statistics
+    with_offset = hmm_burst_stats(X .+ 200 .* std(X), fs; seed = 1)
+    for name in (:duration, :power, :num_bursts, :interval)
+        @test getproperty(with_offset, name) ≈ getproperty(s, name) rtol = 1e-6 nans = true
+    end
+
+    # a trial with no separate bursts (HMM collapsed) counts as a rate of 0, not as missing
+    steady = permutedims([sin(2π * 36 * t / fs) for t in 1:60 * fs] .+ 1e-3 .* randn(rng, 60 * fs))
+    @test only(hmm_burst_stats(steady, fs; seed = 1).collapsed)
+    @test only(burst_stats_of_trials(steady, fs, 1:1).num_bursts) == 0
 
     dir = mktempdir()
     save_phenotype_bursts(dir, X, fs, burst_options)
@@ -1484,8 +1541,11 @@ end
     printed = String(take!(out)); print(printed)
     @test fit4[1] ≈ min(full.fitness, other_full.fitness)
     @test stopped4 == [false, true] && fit4[2] == PENALTY_FITNESS && isfinite(partials4[2])
-    @test occursin("dropped after 2 trials", printed)
-    @test length(vec(readdlm(joinpath(root, "Gen3", "Phenotype2", "pop_current_burst_duration.txt")))) == 2
+    # after the first or the second round, depending on which random phenotypes were drawn
+    dropped_after = match(r"dropped after (\d) trials", printed)
+    @test dropped_after !== nothing && dropped_after[1] in ("2", "3")
+    @test length(vec(readdlm(joinpath(root, "Gen3", "Phenotype2", "pop_current_burst_duration.txt")))) ==
+          parse(Int, dropped_after[1])
 end
 
 @testset "summary emails" begin

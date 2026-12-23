@@ -245,6 +245,7 @@ function run_fc_fit!(setup; io::IO = stdout)
     add_plasticity_to_settings_id!(settings_id, settings.inhibitory_plasticity)
     state, first_gen = resume_or_start_fit(setup, settings_id; name = "FC fit",
         other_settings_message = "was saved with other genes, another objective or other inhibitory plasticity; use a new --fc_fit.out_dir")
+    setup = keep_start_params_of_fit(setup, first_gen; name = "FC fit")
     save_fc_fit_reference(settings.out_dir, setup.connectome, setup.targets, settings)
 
     for gen in first_gen:settings.num_generations

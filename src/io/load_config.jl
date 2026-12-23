@@ -574,6 +574,53 @@ function keep_e_beta_of_run!(cfg::AbstractDict, run_dir::AbstractString; args = 
 end
 
 """
+    keep_fitness_target_of_run!(cfg, run_dir; args = String[]) -> cfg
+
+When a run is carried on (restart.jl, pipeline.jl), keep what its fitness
+compares with the MEG: `[fitness]` `recording`, `stats`, `scale` and `weights`
+as saved in `run_dir/config_latest.toml`. Otherwise a run on one recording
+that is restarted without `--fitness.recording=k` would go on with all
+recordings pooled, averaging scores against two different targets. A run
+saved before `recording` existed used all of them (0). A
+`--fitness.<key>=...` in `args` still wins for that key. Nothing changes if
+`run_dir` holds no saved config (a new run).
+"""
+function keep_fitness_target_of_run!(cfg::AbstractDict, run_dir::AbstractString; args = String[])
+    saved_path = joinpath(run_dir, "config_latest.toml")
+    isfile(saved_path) || return cfg
+    saved_fitness = get(TOML.parsefile(saved_path), "fitness", Dict{String,Any}())
+    given(key) = any(arg -> startswith(arg, "--fitness.$key="), args)
+    given("recording") || (cfg["fitness"]["recording"] = Int(get(saved_fitness, "recording", 0)))
+    given("scale") || (cfg["fitness"]["scale"] = get(saved_fitness, "scale", cfg["fitness"]["scale"]))
+    # there is one weight per statistic, so the two are kept or replaced together
+    if !given("stats") && !given("weights") && haskey(saved_fitness, "stats")
+        stats = String.(saved_fitness["stats"])
+        cfg["fitness"]["stats"] = stats
+        cfg["fitness"]["weights"] = Float64.(get(saved_fitness, "weights", ones(length(stats))))
+    end
+    return cfg
+end
+
+"""
+    output_currents_of_phenotype(phenotype_path, default) -> String
+
+The `[solver] output_currents` that the phenotype at `phenotype_path` (a file,
+a `Gen<g>` folder or a run folder) was fitted with, from the
+`config_latest.toml` of its run (`"all"` if that has none: the run is older
+than the setting). `default` if there is no saved config above it.
+"""
+function output_currents_of_phenotype(phenotype_path::AbstractString, default::AbstractString)
+    folder = abspath(phenotype_path)
+    for _ in 1:5        # run/generations/Gen<g>/Phenotype<i>/phenotype<i>.json is the deepest
+        saved_path = joinpath(folder, "config_latest.toml")
+        isfile(saved_path) &&
+            return get(get(TOML.parsefile(saved_path), "solver", Dict{String,Any}()), "output_currents", "all")
+        folder = dirname(folder)
+    end
+    return default
+end
+
+"""
     keep_output_currents_of_run!(cfg, run_dir; args = String[]) -> cfg
 
 When a run is carried on (restart.jl, pipeline.jl), keep the `[solver]

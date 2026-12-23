@@ -51,6 +51,28 @@ finished_generations(run_dir::AbstractString) =
     filter(gen -> isfile(joinpath(generation_dir(run_dir, gen), "gen_info.json")), generation_numbers(run_dir))
 
 """
+    latest_generation(run_dir) -> Int or nothing
+
+The generation a run has got to: the last one in its `progress.csv`, which
+gets a row as each generation finishes. The highest `Gen<g>` folder can be a
+leftover of an earlier, longer run in the same folder (a run started again,
+restarted from an earlier generation, or copied over an old one by
+`cloud/gcp.sh pull`). Without a usable `progress.csv`, the highest finished
+generation; `nothing` if none has finished.
+"""
+function latest_generation(run_dir::AbstractString)
+    finished = finished_generations(run_dir)
+    isempty(finished) && return nothing
+    progress_file = joinpath(run_dir, "progress.csv")
+    if isfile(progress_file)
+        rows = filter(!isempty, readlines(progress_file))
+        last_row = isempty(rows) ? nothing : tryparse(Int, first(split(last(rows), ",")))
+        last_row in finished && return last_row
+    end
+    return last(finished)
+end
+
+"""
     find_generation_path(path) -> String
 
 `path` itself if it exists. Otherwise, for a path written the old way such

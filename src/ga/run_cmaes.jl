@@ -85,14 +85,14 @@ end
     best_ga_phenotype_file(ga_data_dir) -> String
 
 The `phenotype<i>.json` of the GA's best phenotype (lowest mean fitness) in
-its last finished generation: the highest `Gen<g>` with a `gen_info.json`.
+its last finished generation (`latest_generation`).
 Used for `[cmaes] start = "ga_best"`.
 """
 function best_ga_phenotype_file(ga_data_dir::AbstractString)
-    generations = finished_generations(ga_data_dir)
-    isempty(generations) && throw(ArgumentError(
+    generation = latest_generation(ga_data_dir)
+    generation === nothing && throw(ArgumentError(
         "cmaes.start = \"ga_best\": no finished GA generation in $ga_data_dir"))
-    return best_phenotype_file_in_generation(generation_dir(ga_data_dir, last(generations)))
+    return best_phenotype_file_in_generation(generation_dir(ga_data_dir, generation))
 end
 
 """

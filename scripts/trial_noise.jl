@@ -101,9 +101,9 @@ int_list(text) = parse.(Int, split(text, ","))
 trial_lengths = int_list(get(args, 4, "120,240"))       # seconds
 trial_counts = sort(int_list(get(args, 5, "10,20,30,40,60,80")))
 
-done = finished_generations(run_dir)
-isempty(done) && error("no finished generation in $run_dir")
-gen_dir = generation_dir(run_dir, last(done))
+latest = latest_generation(run_dir)
+latest === nothing && error("no finished generation in $run_dir")
+gen_dir = generation_dir(run_dir, latest)
 phenotypes = best_phenotypes(gen_dir, n_phenotypes)
 meg = meg_reference(meg_data_dir; fitness_options...)
 println("Scoring the $(length(phenotypes)) best phenotypes of $gen_dir $repeats times each, ",
