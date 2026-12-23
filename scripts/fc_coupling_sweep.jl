@@ -57,10 +57,10 @@ function run_coupling(g)
                                                    plasticity_from_config(config); weights, seed = 1)
     output = simulate_network(params, connectome, settings; weights, seed = 1,
                               start_states = start_states_after(learned))
-    all(isfinite, output) || return nothing, (; G = g, mean_fc = NaN, r_fmri = NaN, r_structure = NaN, mean_output = NaN)
+    all(isfinite, output) || return nothing, (; G = g, mean_fc = NaN, r_fmri = NaN, r_structure = NaN)
     fc = candidate_beta_aec(output, n_regions, settings.sampling_rate, fc_settings; bold_tr_s)
     return fc, (; G = g, mean_fc = mean(upper_triangle(fc)), r_fmri = similarity(fc, fmri_fc),
-                r_structure = similarity(fc, weights), mean_output = mean(output))
+                r_structure = similarity(fc, weights))
 end
 
 results = Vector{Any}(undef, length(couplings))
@@ -73,9 +73,9 @@ end
 
 rows = [r[2] for r in results]
 open(joinpath(out_dir, "fc_sweep.csv"), "w") do io
-    println(io, "G,mean_fc,r_fmri,r_structure,mean_output")
+    println(io, "G,mean_fc,r_fmri,r_structure")
     for r in rows
-        println(io, join((r.G, r.mean_fc, r.r_fmri, r.r_structure, r.mean_output), ","))
+        println(io, join((r.G, r.mean_fc, r.r_fmri, r.r_structure), ","))
     end
 end
 for (g, (fc, _)) in zip(couplings, results)

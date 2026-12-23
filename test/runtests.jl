@@ -789,12 +789,60 @@ end
 
     # the network uses the output signal its starting phenotype was fitted with
     phenotype_file = joinpath(run_dir, "generations", "Gen3", "Phenotype7", "phenotype7.json")
-    @test output_currents_of_phenotype(phenotype_file, "excitatory") == "all"   # a run older than the setting
-    write(joinpath(run_dir, "config_latest.toml"), "[solver]\noutput_currents = \"excitatory\"\n")
+    @test output_settings_of_phenotype(phenotype_file, current()["solver"]) ==
+          (output_currents = "all", output_band = Float64[])          # a run older than the settings
+    write(joinpath(run_dir, "config_latest.toml"), "[solver]\noutput_currents = \"excitatory\"\noutput_band = [2, 40]\n")
     for path in (phenotype_file, dirname(phenotype_file), run_dir)
-        @test output_currents_of_phenotype(path, "all") == "excitatory"
+        @test output_settings_of_phenotype(path, Dict()) == (output_currents = "excitatory", output_band = [2.0, 40.0])
     end
-    @test output_currents_of_phenotype(joinpath(mktempdir(), "phenotype1.json"), "excitatory") == "excitatory"
+    @test output_settings_of_phenotype(joinpath(mktempdir(), "phenotype1.json"), current()["solver"]) ==
+          (output_currents = "excitatory", output_band = [1.0, 48.0])  # config/ga/simulation.toml
+
+    # a run that is carried on keeps its output filter: none if it is older than the setting
+    band_kept(dir; args = String[]) = redirect_stdout(devnull) do
+        keep_output_band_of_run!(load_config(; use_local = false, args), dir; args)["solver"]["output_band"]
+    end
+    @test band_kept(run_dir) == [2.0, 40.0]
+    @test band_kept(run_dir; args = ["--solver.output_band=[1, 45]"]) == [1.0, 45.0]
+    @test band_kept(mktempdir()) == [1.0, 48.0]                                # a new run
+    write(joinpath(run_dir, "config_latest.toml"), "[solver]\ndt = 0.01\n")
+    @test isempty(band_kept(run_dir))
+    @test_throws Exception load_config(; use_local = false, args = ["--solver.output_band=[48, 1]"])
+end
+
+@testset "output filter" begin
+    fs = 500
+    t = (0:(60 * fs - 1)) ./ fs
+    beta, drift, gamma = sin.(2pi * 20 .* t), 3 .* sin.(2pi * 0.1 .* t), sin.(2pi * 90 .* t)
+    signals = permutedims([beta .+ drift .+ gamma .+ 50 fill(NaN, length(t))])
+    @test filter_output!(copy(signals), fs)[1, :] == signals[1, :]              # off by default
+    try
+        set_output_band!([1, 48])
+        filtered = filter_output!(copy(signals), fs)
+        middle = (5 * fs):(55 * fs)
+        @test maximum(abs, filtered[1, middle] .- beta[middle]) < 0.05          # drift, gamma and offset gone, no time shift
+        @test all(isnan, filtered[2, :])                                        # a blown-up trial stays recognisable
+        @test_throws ArgumentError filter_output!(copy(signals), 90)
+
+        # the GA's trials and the network's regions are filtered, the E-beta ratio is measured before it
+        phenotype = random_phenotype(birth_gen = 0)
+        phenotype.params = first(load_phenotype_parameters(joinpath(@__DIR__, "..", "dynamics", "example_phenotype.json")))
+        solver = SolverParameters(0.01, (0.0, 5000.0), collect(1002.0:2.0:5000.0), 2)
+        connectome = Connectome(["A", "B"], [0.0 1.0; 1.0 0.0], [0.0 50.0; 50.0 0.0])
+        network() = simulate_network(phenotype.params, connectome,
+                                     NetworkSettings(duration_ms = 2000.0, buffer_ms = 100.0, sampling_rate = 500.0); seed = 1)
+        signal, e_beta = simulate_trials(phenotype, solver, 1:2; seed = 3)
+        regions = network()
+        set_output_band!([])
+        raw_signal, raw_e_beta = simulate_trials(phenotype, solver, 1:2; seed = 3)
+        raw_regions = network()
+        set_output_band!([1, 48])
+        @test signal == filter_output!(raw_signal, 500) && e_beta == raw_e_beta
+        @test regions == filter_output!(raw_regions, 500)
+    finally
+        set_output_band!([])
+    end
+    @test_throws ArgumentError set_output_band!([48, 1])
 end
 
 @testset "mass model" begin

@@ -43,7 +43,8 @@ end
     simulate_trials(phenotype, solver_parameters, trials; seed) -> (signals, e_beta)
 
 Simulate the trials numbered `trials` (a range such as `11:20`) of one
-phenotype. `signals` has one row per trial; `e_beta` holds each trial's
+phenotype. `signals` has one row per trial, filtered to `[solver] output_band`
+(`filter_output!`); `e_beta`, measured before that filter, holds each trial's
 `e_beta_ratio` (how beta-heavy the E rate is compared with the output, in
 `[fitness] e_beta_band`). Trial `j` always gets the same noise, whichever
 batch it is run in.
@@ -54,7 +55,8 @@ function simulate_trials(phenotype::Phenotype, solver::SolverParameters, trials:
     signals = monte_carlo_loop(phenotype, solver.dt, solver.time_range, solver.time_span, length(trials);
                                seed, first_trial = first(trials), e_beta,
                                e_beta_band = get(fitness_options, :e_beta_band, (13.0, 30.0)))
-    return signals, e_beta
+    sampling_rate = 1000 / (solver.time_range[2] - solver.time_range[1])   # time_range in ms
+    return filter_output!(signals, sampling_rate), e_beta
 end
 
 """

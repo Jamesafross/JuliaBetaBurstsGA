@@ -35,15 +35,23 @@ const network_config = load_network_config(; args = filter(arg -> !(arg in burst
 """A path from config/network, relative to the project folder unless absolute."""
 project_path(path::AbstractString) = path_in_project(project_root, path)
 
-# The output signal is made of the synaptic currents the starting phenotype was
-# fitted with. They can differ from config/ga's: a restarted GA run keeps the
-# ones it started with.
-let configured = burst_config["solver"]["output_currents"],
+# The output signal is made of the synaptic currents, and filtered to the band,
+# that the starting phenotype was fitted with. They can differ from config/ga's:
+# a run that is carried on keeps the ones it started with, and so does a network
+# fit. They are put in `burst_config`, which network_fit.jl saves with its fit.
+let solver = burst_config["solver"],
     phenotype_path = find_generation_path(project_path(network_config["model"]["phenotype"]))
-    fitted_with = output_currents_of_phenotype(phenotype_path, configured)
-    set_output_currents!(fitted_with)
-    fitted_with == configured || println("Output signal: \"$fitted_with\" currents, as the phenotype in ",
-                                         "$phenotype_path was fitted with (config/ga has \"$configured\")")
+    fitted_with = output_settings_of_phenotype(phenotype_path, solver)
+    if (fitted_with.output_currents, fitted_with.output_band) != (solver["output_currents"], solver["output_band"])
+        println("Output signal: \"$(fitted_with.output_currents)\" currents, filter $(fitted_with.output_band) Hz, as the ",
+                "phenotype in $phenotype_path was fitted with (config/ga has \"$(solver["output_currents"])\", ",
+                "$(solver["output_band"]))")
+    end
+    solver["output_currents"], solver["output_band"] = fitted_with
+    basename(PROGRAM_FILE) == "network_fit.jl" &&
+        keep_output_band_of_run!(burst_config, project_path(network_config["fit"]["out_dir"]))
+    set_output_currents!(solver["output_currents"])
+    set_output_band!(solver["output_band"])
 end
 
 """
