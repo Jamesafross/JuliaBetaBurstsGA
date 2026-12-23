@@ -70,7 +70,7 @@ end
     fitness_of_trials(meg, burst_stats, trials) -> Float64
 
 The summed fitness (as `calculate_fitness`) of a phenotype's burst
-statistics (one value per trial, as `hmm_burst_stats` returns them) using
+statistics (one value per trial, as `burst_stats` returns them) using
 only the trials at positions `trials`, which may repeat (bootstrap
 resamples). `Inf` if a statistic has no finite value in those trials.
 """
@@ -231,7 +231,7 @@ function race_generation!(
 
     # the phenotypes that ran every trial: score them from the saved files, as evaluate_phenotype does
     for i in findall(still_racing)
-        log_hmm_problems(phenotype_dirs[i], burst_stats[i])
+        log_burst_problems(phenotype_dirs[i], burst_stats[i])
         terms, errors[i] = saved_fitness_terms(meg_data_dir, phenotype_dirs[i])
         finish!(i, terms === nothing ? PENALTY_FITNESS : fitness_total(terms), terms)
     end
@@ -274,9 +274,9 @@ end
     run_racing_round(phenotypes, solver_parameters, sampling_rate, trials; seed)
         -> (burst_stats, errors)
 
-Simulate and HMM the trials numbered `trials` of every phenotype in
+Simulate the trials numbered `trials` of every phenotype in
 `phenotypes`. All their trials go into one pool shared by the threads, one
-trial (simulation, then its HMM fit) per job, so every thread stays busy
+trial (simulation, then burst detection) per job, so every thread stays busy
 even when each phenotype runs only a few trials. Trial `j` gets the same
 noise and HMM seed as in a single-batch evaluation, so the results are the
 same. Returns, for each phenotype, its burst statistics of these trials and
@@ -310,8 +310,8 @@ end
 """
     run_one_trial(phenotype, solver_parameters, sampling_rate, trial; seed)
 
-Simulate trial number `trial` of one phenotype and run the HMM burst
-pipeline on it (not threaded: `run_racing_round` runs many trials at once).
+Simulate trial number `trial` of one phenotype and find its
+bursts (not threaded: `run_racing_round` runs many trials at once).
 Returns its burst statistics, `:blew_up` if the simulation blew up, or a
 short error message if something failed.
 """
@@ -320,7 +320,7 @@ function run_one_trial(phenotype::Phenotype, solver::SolverParameters, sampling_
     try
         signal, e_beta = simulate_trials(phenotype, solver, trial:trial; seed)
         all(isfinite, signal) || return :blew_up
-        stage = "HMM"
+        stage = "burst detection"
         return burst_stats_of_trials(signal, sampling_rate, trial:trial; threaded = false, e_beta)
     catch e
         e isa InterruptException && rethrow()

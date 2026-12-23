@@ -390,7 +390,8 @@ def main():
     parser.add_argument("--noise-floor", action="store_true",
                         help="add the fitness expected from trial-to-trial noise alone (needs the MEG files)")
     parser.add_argument("--no-terms", action="store_true", help="leave out the per-statistic panels")
-    parser.add_argument("--meg", default="meg_data", help="folder with real_data_*.txt (default meg_data)")
+    parser.add_argument("--meg", help="folder with real_data_*.txt (default: meg_data, or meg_data/threshold for a run "
+                        "with the threshold burst method)")
     parser.add_argument("--recording", type=int,
                         help="compare with one MEG recording only, as [fitness] recording (0: all). "
                              "Default: the first run's [fitness] recording from its config_latest.toml")
@@ -402,6 +403,8 @@ def main():
     args = parser.parse_args()
     run_dirs, last_gen = split_inputs(args.inputs)
 
+    if args.meg is None:
+        args.meg = run_folders.meg_reference_dir(run_dirs[0])
     recording = args.recording if args.recording is not None else run_folders.run_recording(run_dirs[0])
     meg = {stat: read_meg_values(os.path.join(args.meg, f"real_data_{suffix}.txt"), recording)
            for stat, (suffix, _) in STATS.items()}

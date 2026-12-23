@@ -20,7 +20,8 @@ the same `--section.key=value` overrides. Examples you can copy are in
 
 | command | what it does |
 |---|---|
-| `scripts/make_meg_reference.jl [DATA_DIR]` | recompute the MEG burst statistics (`meg_data/real_data_*.txt`) with the same HMM pipeline as the model. Reads every `.mat`/`.jld2` file in `DATA_DIR` (default `meg_data/raw_data`). Sampling rate and variable name come from `[meg]` in `config/ga/bursts.toml`. |
+| `scripts/compare_burst_methods.jl [PATH]` | bursts of the same MEG files (or of a phenotype JSON) with the HMM and with the threshold method, side by side; see [Threshold burst method](@ref) |
+| `scripts/make_meg_reference.jl [DATA_DIR]` | recompute the MEG burst statistics (`meg_data/real_data_*.txt`) with the same burst method as the model (`--bursts.method=threshold`: into `meg_data/threshold/`). Reads every `.mat`/`.jld2` file in `DATA_DIR` (default `meg_data/raw_data`). Sampling rate and variable name come from `[meg]` in `config/ga/bursts.toml`. |
 | `scripts/convert_meg_to_jld2.jl` | convert the MEG `.mat` files in `meg_data/raw_data` to `.jld2`, which loads faster |
 | `scripts/meg_functional_connectivity.jl DATA_DIR` | MEG functional connectivity (beta AEC and burst coincidence), averaged over files, for comparison with the network |
 

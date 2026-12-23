@@ -1,5 +1,5 @@
-# Evaluating a generation: simulate each phenotype, measure its bursts with
-# the HMM, score it against the MEG data, and stop clearly bad phenotypes
+# Evaluating a generation: simulate each phenotype, measure its bursts,
+# score it against the MEG data, and stop clearly bad phenotypes
 # early (after a first batch of trials) to save time.
 
 """Save a phenotype's simulated signals (trials × time) as `phenotype_dir/pop_current.jld2`."""
@@ -60,18 +60,16 @@ end
 """
     burst_stats_of_trials(signals, sampling_rate, trials; e_beta = nothing) -> NamedTuple
 
-Run the HMM burst pipeline on the simulated `signals` of the trials numbered
-`trials` (one row each), fitting the rows in parallel if `threaded`. Trial
+Find the bursts (`burst_stats`) in the simulated `signals` of the trials
+numbered `trials` (one row each), in parallel if `threaded`. Trial
 `j` always gets the same HMM seed, whichever batch it is run in. The trials'
 `e_beta` ratios (from `simulate_trials`), if given, are kept with the
 statistics as `e_beta`.
 """
 function burst_stats_of_trials(signals::AbstractMatrix, sampling_rate, trials::AbstractUnitRange;
                                threaded::Bool = true, e_beta = nothing)
-    hmm_seed = get(hmm_options, :seed, 1)
     # HMMMAR seeds row r with seed + r: offset it so trial j keeps its seed
-    stats = hmm_burst_stats(signals, sampling_rate; hmm_options..., seed = hmm_seed + first(trials) - 1,
-                            threaded)
+    stats = burst_stats(signals, sampling_rate, burst_options; threaded, seed_offset = first(trials) - 1)
     return e_beta === nothing ? stats : merge(stats, (; e_beta = collect(Float64, e_beta)))
 end
 
@@ -79,12 +77,12 @@ end
     evaluate_phenotype(phenotype, phenotype_dir, solver_parameters, meg_data_dir, sampling_rate;
                        seed, first_trials = 0, cutoff = Inf) -> NamedTuple
 
-Simulate one phenotype's trials, run the HMM burst pipeline on them (writing
+Simulate one phenotype's trials, find their bursts (writing
 `pop_current_burst_*.txt` to `phenotype_dir`) and score them against the MEG
 statistics.
 
 With `0 < first_trials < num_trials` the trials are run in two batches.
-The first `first_trials` go through simulation, HMM and fitness; their
+The first `first_trials` go through simulation, burst detection and fitness; their
 fitness is the `partial` fitness. If it is above `cutoff` (or the first
 batch blows up) the phenotype is stopped there, without running the other
 trials. Otherwise the remaining trials are run and the fitness is computed
@@ -118,7 +116,7 @@ function evaluate_phenotype(phenotype::Phenotype, phenotype_dir::AbstractString,
                               (length(batches) > 1 ? " of batch $batch)" : ")"))
             end
             push!(simulations, signals)
-            stage = "HMM"
+            stage = "burst detection"
             batch_stats = burst_stats_of_trials(signals, sampling_rate, trials; e_beta)
             stats = stats === nothing ? batch_stats : map(vcat, stats, batch_stats)
             write_burst_stats(phenotype_dir, stats)
@@ -137,7 +135,7 @@ function evaluate_phenotype(phenotype::Phenotype, phenotype_dir::AbstractString,
                 end
             end
         end
-        log_hmm_problems(phenotype_dir, stats)
+        log_burst_problems(phenotype_dir, stats)
         SAVE_TIMESERIES && save_pop_current_jld2(phenotype_dir, reduce(vcat, simulations))
         stage = "fitness"
         terms = fitness_terms(meg_data_dir, phenotype_dir; fitness_options...)
@@ -233,7 +231,7 @@ end
     evaluate_generation!(population, gen_dir, solver_parameters, meg_data_dir,
                          sampling_rate; seed, gen, early_stop) -> (fitnesses, stopped, partials)
 
-Evaluate every phenotype in turn (simulation, HMM burst statistics,
+Evaluate every phenotype in turn (simulation, burst statistics,
 fitness), append the fitness to its `fitness_history` and the separate
 fitness terms to its `objective_history` (all `PENALTY_FITNESS` on a
 failure or early stop), save `phenotype<i>.json`, and

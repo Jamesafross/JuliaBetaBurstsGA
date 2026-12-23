@@ -5,7 +5,7 @@
 # Reads every .mat/.jld2 file in DATA_DIR (regions × time, as for
 # make_meg_reference.jl; sampling rate and variable name from [meg] in
 # config/ga), computes the same measures as network.jl (beta AEC with the
-# orthogonalisation in config/network, and HMM burst coincidence), averages
+# orthogonalisation in config/network, and burst coincidence), averages
 # them over the files and saves meg_data/meg_functional_connectivity.jld2
 # (or the path in config/network's analysis.meg_fc).
 #
@@ -14,7 +14,7 @@
 
 include(joinpath(@__DIR__, "..", "src", "setup", "init_network.jl"))
 
-data_dir = abspath(get(script_args(), 1, joinpath(meg_data_dir, "raw_data")))
+data_dir = abspath(get(script_args(), 1, joinpath(project_root, "meg_data", "raw_data")))
 meg_settings = load_config()["meg"]
 meg_fs = meg_settings["sampling_rate"]
 variable = isempty(meg_settings["variable"]) ? nothing : meg_settings["variable"]
@@ -35,7 +35,8 @@ mkpath(dirname(output_path))
 JLD2.jldsave(output_path; fc = Dict(string(k) => v for (k, v) in pairs(fc)),
              per_file_fc = [Dict(string(k) => v for (k, v) in pairs(r.fc)) for r in results],
              files = basename.(files), analysis = network_config["analysis"],
-             region_order = network_config["connectome"]["region_order"])
+             region_order = network_config["connectome"]["region_order"],
+             burst_method = String(burst_options.method))
 
 println("Mean beta AEC (off-diagonal): ", round(mean(upper_triangle(fc.aec)); digits = 4))
 println(describe_meg_ceiling([result.fc.aec for result in results]))

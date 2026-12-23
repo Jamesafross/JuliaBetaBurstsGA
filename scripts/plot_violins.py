@@ -233,7 +233,8 @@ def main():
     p.add_argument("--phenotypes", type=int, nargs="+", help="plot these phenotype indices instead of the top ones")
     p.add_argument("--stats", nargs="+", choices=list(STATS), default=list(STATS), help="panels to draw")
     p.add_argument("--ga-data", default="GA_data", help="GA output folder (default GA_data)")
-    p.add_argument("--meg", default="meg_data", help="folder with real_data_*.txt (default meg_data)")
+    p.add_argument("--meg", help="folder with real_data_*.txt (default: meg_data, or meg_data/threshold for a run "
+                        "with the threshold burst method)")
     p.add_argument("--recording", type=int,
                    help="compare with MEG recording k only (row k of real_data_*.txt; 0: all). "
                         "Default: the run's [fitness] recording from <ga-data>/config_latest.toml")
@@ -259,6 +260,9 @@ def main():
         a.top = 1 if a.gens else 5
     if a.top < 1:
         p.error("--top must be at least 1")
+
+    if a.meg is None:
+        a.meg = "meg_data" if a.meg_only else run_folders.meg_reference_dir(a.ga_data)
 
     # MEG groups: all regions together, the recording the run was fitted to, or one group per recording
     recording = a.recording if a.recording is not None else (0 if a.meg_only else run_folders.run_recording(a.ga_data))

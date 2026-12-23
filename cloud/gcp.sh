@@ -409,7 +409,8 @@ pull_results() {
     # The MEG reference the runs were scored against, which the plots need. Only
     # files missing here are copied: the ones already here are never replaced.
     mkdir -p "$repo_dir/meg_data"
-    rsync -avz --ignore-existing --include="real_data_*.txt" --exclude="*" \
+    rsync -avz --ignore-existing --include="threshold/" --include="real_data_*.txt" \
+        --include="threshold_settings.toml" --exclude="*" \
         "$SSH_HOST:$VM_REPO/meg_data/" "$repo_dir/meg_data/"
     rsync -avz "$SSH_HOST:$VM_REPO/per_recording.txt" "$repo_dir/per_recording_cloud.txt" || true
     echo "Copied into $repo_dir/GA_data_rec*/, GA_data_pooled/ and FC_fit*/"

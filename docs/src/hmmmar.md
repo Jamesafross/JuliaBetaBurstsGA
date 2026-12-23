@@ -1,5 +1,7 @@
 # How HMMMAR.jl is used
 
+The HMM is the default way of finding bursts; the other is the [Threshold burst method](@ref).
+
 - `Project.toml` lists `HMMMAR` with a git source (`[sources]`), so
   `Pkg.instantiate()` installs it from GitHub at the `main` branch.
   To work on both at once, use a local checkout instead:
@@ -9,8 +11,8 @@
   duration, power, rate and interval). Settings come from `[hmm]` in
   `config/ga/bursts.toml`.
 - GA: `src/ga/evaluate_generation.jl` simulates each phenotype's trials and
-  calls `run_hmm_on_phenotype`, which runs `hmm_burst_stats` on the trials
-  (one HMM per trial, threaded) and writes `pop_current_burst_*.txt`.
+  calls `burst_stats`, which with `[bursts] method = "hmm"` runs `hmm_burst_stats`
+  on them (one HMM per trial, threaded), and writes `pop_current_burst_*.txt`.
 - MEG: `scripts/make_meg_reference.jl` runs the same `hmm_burst_stats` on
   each MEG file (one HMM per region) and writes `meg_data/real_data_*.txt`.
 - `src/ga/fitness.jl` compares the two with Wasserstein distances.

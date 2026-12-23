@@ -1,8 +1,6 @@
-# Beta-burst statistics with the time-delay embedded HMM from HMMMAR.jl.
-#
-# The same function is used for the model simulations (one row per Monte
-# Carlo trial) and for the MEG data (one row per region), so both sides of
-# the fitness go through an identical pipeline.
+# Beta-burst statistics with the time-delay embedded HMM from HMMMAR.jl, one
+# of the two burst methods (see burst_detection.jl), and saving burst
+# statistics to files.
 
 using HMMMAR: hmm_burst_detect_and_stats
 
@@ -56,7 +54,8 @@ end
 Run the HMM burst pipeline on `data` (rows × time, sampled at `fs` Hz) and
 return per-row statistics: `duration` (mean burst duration, ms), `power`
 (mean peak beta envelope), `num_bursts` (bursts per second), `interval`
-(mean time between bursts, ms), plus `collapsed` (rows whose HMM ended with
+(mean time between bursts, ms), `fraction_bursting` and `burst_mask` (rows ×
+time at the HMM's sampling rate), plus `collapsed` (rows whose HMM ended with
 a single state), `failed` (rows the HMM could not analyse) and
 `failure_reason` (why, `""` for the others). Collapsed and failed rows have
 NaN statistics; the other rows are unaffected. Extra keyword arguments go to
@@ -67,29 +66,9 @@ function hmm_burst_stats(data::AbstractMatrix, fs::Real; threaded::Bool = true,
     result = hmm_burst_detect_and_stats(data, fs; threaded, verbose, kwargs...)
     return (duration = result.burst_dur, power = result.burst_amp,
             num_bursts = result.burst_rate, interval = result.burst_interval,
+            fraction_bursting = result.burst_fo, burst_mask = result.burst_mask,
             collapsed = result.collapsed, failed = result.failed,
             failure_reason = result.failure_reason)
-end
-
-"""
-    log_hmm_problems(phenotype_dir, stats)
-
-Write to the log how many trials collapsed to one HMM state or failed, and
-each distinct failure reason, so problems are visible without stopping the
-phenotype.
-"""
-function log_hmm_problems(phenotype_dir::AbstractString, stats)
-    n = length(stats.collapsed)
-    n_collapsed = count(stats.collapsed)
-    n_collapsed > 0 && log_info("$(phenotype_dir): $n_collapsed of $n trials collapsed to one HMM state")
-    n_failed = count(stats.failed)
-    if n_failed > 0
-        log_info("$(phenotype_dir): HMM failed on $n_failed of $n trials (their statistics are NaN)")
-        for reason in unique(stats.failure_reason[stats.failed])
-            log_info("$(phenotype_dir):   reason: $reason")
-        end
-    end
-    return nothing
 end
 
 """
@@ -122,38 +101,3 @@ Write the trials' E-beta ratios as one space-delimited row to `dir/E_BETA_FILE`
 """
 write_e_beta(dir::AbstractString, e_beta) =
     writedlm(joinpath(dir, E_BETA_FILE), permutedims(collect(Float64, e_beta)), ' ')
-
-"""
-    run_hmm_on_phenotype(phenotype_dir, pop_current, fs; kwargs...) -> NamedTuple
-
-Burst statistics for one phenotype's simulations (trials × time), written to
-`phenotype_dir`.
-"""
-function run_hmm_on_phenotype(phenotype_dir::AbstractString, pop_current::AbstractMatrix, fs::Real;
-                              kwargs...)
-    stats = hmm_burst_stats(pop_current, fs; kwargs...)
-    write_burst_stats(phenotype_dir, stats)
-    log_hmm_problems(phenotype_dir, stats)
-    return stats
-end
-
-"""
-    run_hmm_on_generation(gen_dir, fs; kwargs...)
-
-Recompute burst statistics for every `Phenotype*/pop_current.jld2` saved
-under `gen_dir` (when the GA was run with `save_timeseries = true`).
-"""
-function run_hmm_on_generation(gen_dir::AbstractString, fs::Real; kwargs...)
-    for phenotype_dir in sort(readdir(gen_dir; join = true))
-        isdir(phenotype_dir) && startswith(basename(phenotype_dir), "Phenotype") || continue
-        path = joinpath(phenotype_dir, "pop_current.jld2")
-        isfile(path) || continue
-        pop_current = JLD2.load(path, "pop_current")
-        try
-            run_hmm_on_phenotype(phenotype_dir, pop_current, fs; kwargs...)
-        catch e
-            log_info("HMM failed for $phenotype_dir: $(sprint(showerror, e))")
-        end
-    end
-    return nothing
-end
