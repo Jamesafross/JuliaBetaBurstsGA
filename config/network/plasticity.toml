@@ -1,16 +1,19 @@
-# Inhibitory plasticity: before the measured simulation, each region tunes
-# its own I→E strength κSEI until its excitatory population fires at the
-# target rate ρ0:
+# Homeostatic plasticity: before the measured simulation, each region tunes
+# one of its own parameters until its excitatory population fires at the
+# target rate ρ0. Two rules (rates per ms):
 #
-#     dκSEI_i/dt = ε · rI_i · (rE_i - ρ0)        (rates per ms, κSEI_i ≥ 0)
+#   "excitability"   dη_0E_i/dt = -ε · (rE_i - ρ0)
+#       too much E → less excitatory drive. Leaves the synapses alone.
+#   "inhibition"     dκSEI_i/dt = ε · rI_i · (rE_i - ρ0),  κSEI_i ≥ 0
+#       too much E → more inhibition. Also strengthens the beta loop.
 #
-# Too much E → more inhibition; too little E → less. It runs during a
-# burn-in; then κSEI is frozen for the measured simulation, so nothing is
-# learned while bursts and connectivity are measured. See
-# src/network/network_plasticity.jl and docs/src/network.md.
+# The rule runs during a burn-in; then the learned values are frozen for the
+# measured simulation, so nothing is learned while bursts and connectivity
+# are measured. See src/network/network_plasticity.jl and docs/src/network.md.
 
 [inhibitory_plasticity]
-enabled = false          # true: learn κSEI for every G, velocity and parameter set simulated
-learning_rate = 10.0     # ε: larger settles sooner but follows the noise more
+enabled = false          # true: learn the values for every G, velocity and parameter set simulated
+rule = "excitability"    # "excitability" (tunes η_0E) or "inhibition" (tunes κSEI)
+learning_rate = 0.0      # ε; 0 = the rule's default (0.03 for excitability, 10 for inhibition)
 target_rate_hz = 0.0     # ρ0 in Hz; 0 = mean rE of one uncoupled region with the fitted parameters
-burn_in_ms = 60000       # how long the rule runs; κSEI is frozen at its average over the last quarter
+burn_in_ms = 60000       # how long the rule runs; values are frozen at their average over the last quarter

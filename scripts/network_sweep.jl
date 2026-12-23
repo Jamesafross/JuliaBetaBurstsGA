@@ -18,16 +18,17 @@
 # regions of the excitatory rate: the spread shows how far the coupling pulls
 # regions apart.
 # With --inhibitory_plasticity.enabled=true every point first learns each
-# region's κSEI (I→E strength) in a burn-in, once for all its trials, and
-# then runs with it frozen (see src/network/network_plasticity.jl); the
-# columns mean_κSEI, max_κSEI and κSEI_drift (over 0.1: not settled, use a
-# longer burn-in) describe the result.
+# region's excitatory drive η_0E (inhibitory_plasticity.rule=excitability) or
+# I→E strength κSEI (rule=inhibition) in a burn-in, once for all its trials,
+# and then runs with it frozen (see src/network/network_plasticity.jl). For
+# the tuned parameter, the columns min_, mean_ and max_ (over regions) and
+# _drift (over 0.01: not settled, use a longer burn-in) describe the result.
 # The runs go in parallel on the Julia threads.
 #
 # Writes Network_data/sweep_<timestamp>/:
 #   sweep_results.csv          one row per grid point
 #   point_G<g>_v<v>.jld2       connectivity matrices of each point (and each trial's AEC,
-#                              and with plasticity the learned κSEI and its course)
+#                              and with plasticity the learned values and their course)
 #   <measure>.png              a map of each measure over the grid
 #   fc_matrices.png            the beta AEC matrix of every point, on one colour scale
 #   fc_matrices_own_scale.png  the same, each matrix on its own colour scale
@@ -42,7 +43,7 @@ connectome, weights = load_network_connectome(config)
 params = regional_parameters(base_params, number_of_regions(connectome), heterogeneity_settings_from_config(config))
 meg_fc = load_meg_connectivity(project_path(config["analysis"]["meg_fc"]), config["analysis"])
 options = analysis_options(config; bursts = sweep["bursts"])
-plasticity = inhibitory_plasticity_from_config(config)
+plasticity = plasticity_from_config(config)
 
 couplings, velocities = sweep["global_coupling"], sweep["conduction_velocity"]
 grid = [(g, v) for g in couplings for v in velocities]
@@ -78,13 +79,15 @@ point_settings(global_coupling, conduction_velocity) =
 
 """
 Simulate and analyse one trial of a grid point: the network with parameters
-`point_params` and noise seed [simulation] seed + trial - 1. Returns
+`point_params`, starting where the burn-in of `learned` ended (at rest
+without plasticity), and noise seed [simulation] seed + trial - 1. Returns
 `nothing` if it blew up.
 """
-function run_trial(point_params, global_coupling, conduction_velocity, trial)
+function run_trial(point_params, learned, global_coupling, conduction_velocity, trial)
     settings = point_settings(global_coupling, conduction_velocity)
     mean_rate_E = zeros(number_of_regions(connectome))
     output = simulate_network(point_params, connectome, settings; weights, mean_rate_E,
+                              start_states = start_states_after(learned),
                               seed = config["simulation"]["seed"] + trial - 1)
     all(isfinite, output) || return nothing
     return (; analyse_recording(output, settings.sampling_rate; options...)..., mean_rate_E)
@@ -94,7 +97,7 @@ end
 Row of results of a grid point from its trials: the measures of the FC
 averaged over trials (as the MEG's is over recordings), and each burst
 measure averaged over trials. Saves the averaged matrices. `learned` is what
-the inhibitory plasticity learned (`nothing` when off).
+the plasticity learned (`nothing` when off).
 """
 function summarise_grid_point(global_coupling, conduction_velocity, trials, learned)
     row = Dict{String,Any}("global_coupling" => global_coupling, "conduction_velocity" => conduction_velocity,
@@ -105,13 +108,19 @@ function summarise_grid_point(global_coupling, conduction_velocity, trials, lear
     JLD2.jldsave(joinpath(sweep_dir, "point_G$(global_coupling)_v$(conduction_velocity).jld2");
                  fc = Dict(string(k) => v for (k, v) in pairs(fc)), global_coupling, conduction_velocity,
                  trial_aecs = [trial_fc.aec for trial_fc in trial_fcs],
-                 (learned === nothing ? (;) : (; learned_κSEI = learned.κSEI, κSEI_history = learned.κSEI_history,
+                 (learned === nothing ? (;) : (; learned_parameter = string(learned.name), learned_values = learned.values,
+                                               learned_history = learned.history,
                                                target_rate_E = learned.target_rate))...)
     region_rates_hz = 1000 .* mean([trial.mean_rate_E for trial in trials])
     row["mean_rE_hz"], row["rE_spread_hz"] = mean(region_rates_hz), std(region_rates_hz)
     if learned !== nothing
-        row["mean_κSEI"], row["max_κSEI"] = mean(learned.κSEI), maximum(learned.κSEI)
-        row["κSEI_drift"] = remaining_drift(learned)
+        name = learned.name
+        row["min_$name"], row["max_$name"] = extrema(learned.values)
+        row["mean_$name"] = mean(learned.values)
+        row["$(name)_drift"] = remaining_drift(learned)
+        any(trial -> left_working_point(trial.mean_rate_E, learned), trials) &&
+            println("  G $global_coupling, $conduction_velocity m/s: WARNING, with the learned values frozen the rates ",
+                    "did not stay at the target (mean rE $(round(row["mean_rE_hz"]; digits = 1)) Hz)")
     end
     row["mean_aec"] = mean(upper_triangle(fc.aec))
     merge!(row, compare_with_meg(fc, meg_fc, weights))
@@ -128,25 +137,25 @@ function summarise_grid_point(global_coupling, conduction_velocity, trials, lear
     return row
 end
 
-# with inhibitory plasticity, first learn each point's κSEI (without it, this
+# with plasticity, first learn each point's regional values (without it, this
 # returns the same parameters for every point at once)
 if plasticity.enabled
     if plasticity.target_rate === nothing       # the same uncoupled rate for every point
         target_rate = uncoupled_excitatory_rate(base_params, point_settings(0.0, Inf))
-        plasticity = InhibitoryPlasticity(; plasticity.enabled, plasticity.learning_rate,
+        plasticity = HomeostaticPlasticity(; plasticity.enabled, plasticity.rule, plasticity.learning_rate,
                                           plasticity.burn_in_ms, target_rate)
     end
-    println("Inhibitory plasticity: learning κSEI for each point ($(plasticity.burn_in_ms / 1000) s burn-in, ",
+    println("Plasticity: learning $(PLASTICITY_RULES[plasticity.rule].parameter) for each point ($(plasticity.burn_in_ms / 1000) s burn-in, ",
             "target rE $(round(1000 * plasticity.target_rate; digits = 2)) Hz)")
 end
 point_params, point_learned = Vector{Any}(undef, length(grid)), Vector{Any}(undef, length(grid))
 Threads.@threads :dynamic for k in eachindex(grid)
-    point_params[k], point_learned[k] = apply_inhibitory_plasticity(
+    point_params[k], point_learned[k] = apply_homeostatic_plasticity(
         params, base_params, connectome, point_settings(grid[k]...), plasticity;
         weights, seed = config["simulation"]["seed"])
 end
 for (k, (g, v)) in enumerate(grid)
-    point_learned[k] === nothing || println("  G $g, $v m/s: ", describe_learned_inhibition(point_learned[k]))
+    point_learned[k] === nothing || println("  G $g, $v m/s: ", describe_learned_parameter(point_learned[k]))
 end
 
 num_trials = sweep["num_trials"]
@@ -155,7 +164,7 @@ trial_results = Matrix{Any}(undef, num_trials, length(grid))
 progress = Progress(length(runs); desc = "Sweep ")
 # one network run per thread (the threaded steps inside a run share the same threads)
 Threads.@threads :dynamic for (k, trial) in runs
-    trial_results[trial, k] = run_trial(point_params[k], grid[k]..., trial)
+    trial_results[trial, k] = run_trial(point_params[k], point_learned[k], grid[k]..., trial)
     next!(progress)
 end
 rows = [summarise_grid_point(grid[k]..., trial_results[:, k], point_learned[k]) for k in eachindex(grid)]
