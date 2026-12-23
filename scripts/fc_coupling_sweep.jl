@@ -6,7 +6,7 @@
 #       --model.phenotype=GA_data_pooled \
 #       --connectome.dir=data/connectome_mica_mics_schaefer100 --connectome.region_order=as_saved
 #
-# G values can also be a range, "(0,2,5)": 5 values from 0 to 2.
+# G values can also be a range, 0...2:5 for 5 values from 0 to 2.
 # --model.phenotype takes a phenotype<i>.json, a Gen<g> folder or a run
 # folder (its latest finished generation's best phenotype).
 #
@@ -26,7 +26,7 @@ include(joinpath(@__DIR__, "..", "src", "setup", "init_network.jl"))
 using CairoMakie
 
 config = network_config
-"""The G values from the command line: a list `0,1,2`, a range `(0,2,5)` or the default."""
+"""The G values from the command line: a list `0,1,2`, a range `0...2:5` or the default."""
 function couplings_from_args(args)
     given = filter(arg -> !startswith(arg, "--"), args)
     isempty(given) && return [0, 0.5, 1, 2, 4, 8, 16, 32, 64]

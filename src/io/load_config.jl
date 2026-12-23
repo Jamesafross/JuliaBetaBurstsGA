@@ -406,20 +406,27 @@ end
 """
     range_values(text) -> Vector{Float64} or nothing
 
-The numbers a range such as `"(7.5,9,3)"` stands for: from 7.5 to 9 in 3
-evenly spaced values, both ends included (7.5, 8.25, 9). `nothing` if `text`
-is not in brackets like that; a `ConfigError` if it is but makes no sense.
+The numbers a range such as `7.5...9:3` stands for: from 7.5 to 9 in 3 evenly
+spaced values, both ends included (7.5, 8.25, 9). `7.5:9:3` and `(7.5,9,3)`
+mean the same, but the brackets need quotes in the shell. The last number is
+how many values, not a step as in Julia's own `start:step:stop`. `nothing` if
+`text` is not written like a range; a `ConfigError` if it is but makes no sense.
 """
 function range_values(text::AbstractString)
-    inside = match(r"^\s*\((.*)\)\s*$", text)
-    inside === nothing && return nothing
-    parts = strip.(split(inside.captures[1], ","))
-    problem = ConfigError(["cannot read the range $text; use (first,last,how many), e.g. (7.5,9,3) for 7.5, 8.25, 9"])
+    in_brackets = match(r"^\s*\((.*)\)\s*$", text)
+    if in_brackets !== nothing
+        parts = strip.(split(in_brackets.captures[1], ","))
+    elseif occursin(r"^[-+.0-9eE:]*[0-9](\.\.\.|:)[-+.0-9eE:]*$", text)   # numbers with ... or : between them
+        parts = split(replace(text, "..." => ":"), ":")
+    else
+        return nothing
+    end
+    problem = ConfigError(["cannot read the range $text; use first...last:how many, e.g. 7.5...9:3 for 7.5, 8.25, 9"])
     length(parts) == 3 || throw(problem)
     first_value, last_value = tryparse(Float64, parts[1]), tryparse(Float64, parts[2])
     n_values = tryparse(Int, parts[3])
     any(isnothing, (first_value, last_value, n_values)) && throw(problem)
-    isfinite(first_value) && isfinite(last_value) && n_values >= 2 || throw(problem)
+    isfinite(first_value) && isfinite(last_value) && first_value != last_value && n_values >= 2 || throw(problem)
     # rounded so that 1.1 to 1.3 gives 1.2, not 1.2000000000000002
     return round.(collect(range(first_value, last_value; length = n_values)); sigdigits = 10)
 end
@@ -430,7 +437,7 @@ end
 Apply command-line overrides of the form `--section.key=value` (the value is
 read as a TOML value, so `--ga.population_size=200`, `--output.plots=false`,
 `--fitness.scale=none` or `--hmm.band=[15,25]` all work). A list of numbers can
-also be given as a range, `"--sweep.conduction_velocity=(7.5,9,3)"` (see
+also be given as a range, `--sweep.conduction_velocity=7.5...9:3` (see
 `range_values`). Other arguments are returned unchanged.
 """
 function apply_overrides!(raw::AbstractDict, args)
