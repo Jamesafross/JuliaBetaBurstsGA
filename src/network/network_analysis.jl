@@ -42,11 +42,20 @@ end
     resample_rows(data, fs, new_fs) -> Matrix
 
 Each row of `data` resampled from `fs` to `new_fs` Hz (with anti-alias
-filtering), using the same routine as the HMM pipeline.
+filtering), using the same routine as the HMM pipeline, after subtracting
+its mean.
+
+The mean has to go first: the resampling filter treats the signal as 0
+before its start and after its end. The model's output (unlike the MEG) has
+a large mean, so it would begin and end with a step, which rings through the
+beta band in every region at the same moment. That looks like correlated
+envelopes, strongest between the regions with the largest mean (the
+best-connected ones), so like connectivity that follows the structure.
 """
 function resample_rows(data::AbstractMatrix, fs::Real, new_fs::Real)
-    fs == new_fs && return Matrix{Float64}(data)
-    resampled, _ = HMMMAR.downsampledata(Matrix{Float64}(permutedims(data)), [size(data, 2)], new_fs, fs)
+    centred = data .- mean(data; dims = 2)
+    fs == new_fs && return centred
+    resampled, _ = HMMMAR.downsampledata(permutedims(centred), [size(data, 2)], new_fs, fs)
     return permutedims(resampled)
 end
 

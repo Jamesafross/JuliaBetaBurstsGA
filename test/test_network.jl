@@ -135,7 +135,7 @@ three_regions = Connectome(["a", "b", "c"], [0 1 1; 1 0 1; 1 1 0.0], fill(50.0, 
                                                 NetworkSettings(coupling_step_ms = 0.015); seed = 1)
 end
 
-@testset "inhibitory plasticity" begin
+@testset "homeostatic plasticity" begin
     # a loop of E and I with rE around 31 Hz (random parameter sets often have rE ≈ 0, where the rule can't act)
     balanced = MassModelParameters(σE = 0.034, σI = 0.06, τxE = 10.2, τxI = 20.4,
         κSEE = 4.33, κSIE = 10.57, κSEI = 2.77, κSII = 12.31, αEE = 1.0, αIE = 0.26, αEI = 0.37, αII = 0.22,
@@ -148,38 +148,57 @@ end
     simulate_rates(params) = (rates = zeros(3); simulate_network(params, uneven, settings; seed = 1, mean_rate_E = rates); rates)
 
     # off (the default): nothing changes
-    @test apply_inhibitory_plasticity(balanced, balanced, uneven, settings, InhibitoryPlasticity()) == (balanced, nothing)
+    @test apply_homeostatic_plasticity(balanced, balanced, uneven, settings, HomeostaticPlasticity()) == (balanced, nothing)
 
     # on: the best-connected region needs the most inhibition, and every region ends near the target
-    plasticity = InhibitoryPlasticity(enabled = true, burn_in_ms = 20_000.0)
-    tuned, learned = apply_inhibitory_plasticity(balanced, balanced, uneven, settings, plasticity; seed = 1)
+    plasticity = HomeostaticPlasticity(enabled = true, burn_in_ms = 20_000.0)
+    tuned, learned = apply_homeostatic_plasticity(balanced, balanced, uneven, settings, plasticity; seed = 1)
     target = uncoupled_excitatory_rate(balanced, settings)
-    @test learned.target_rate == target && learned.fitted_κSEI == fill(2.77, 3)
-    @test [p.κSEI for p in tuned] == learned.κSEI && argmax(learned.κSEI) == 1 && all(>(2.77), learned.κSEI)
+    @test learned.target_rate == target && learned.fitted == fill(2.77, 3)
+    @test [p.κSEI for p in tuned] == learned.values && argmax(learned.values) == 1 && all(>(2.77), learned.values)
     @test all(p -> p.κSIE == balanced.κSIE, tuned)                      # only κSEI is learned
-    @test size(learned.κSEI_history) == (3, 20) && remaining_drift(learned) < SETTLED_DRIFT
+    @test size(learned.history) == (3, 20) && remaining_drift(learned) < SETTLED_DRIFT
     error_with, error_without = (maximum(abs.(simulate_rates(p) .- target)) for p in (tuned, balanced))
     @test error_with < 0.05 * target && error_with < 0.5 * error_without
 
-    # the rule itself: dκSEI/dt = ε rI (rE - ρ0), and κSEI never below 0
+    # the excitability rule: only η_0E is learned, the best-connected region's falls most, and the rates
+    # come back even at the coupling where the inhibition rule locks the regions together
+    strong = NetworkSettings(settings; global_coupling = 1.0)
+    excitability = HomeostaticPlasticity(enabled = true, rule = "excitability")
+    lowered, learned_drive = apply_homeostatic_plasticity(balanced, balanced, uneven, strong, excitability; seed = 1)
+    @test learned_drive.name == :η_0E && [p.η_0E for p in lowered] == learned_drive.values
+    @test argmin(learned_drive.values) == 1 && all(<(1.73), learned_drive.values)
+    @test all(p -> p.κSEI == balanced.κSEI, lowered) && remaining_drift(learned_drive) < SETTLED_DRIFT
+    rates = zeros(3)
+    simulate_network(lowered, uneven, strong; seed = 1, mean_rate_E = rates, start_states = start_states_after(learned_drive))
+    @test all(rate -> isapprox(rate, target; rtol = 0.02), rates) && !left_working_point(rates, learned_drive)
+    @test left_working_point([rates[1], rates[2], 0.001], learned_drive)      # one region nearly silent
+    @test start_states_after(nothing) === nothing
+
+    # the inhibition rule itself: dκSEI/dt = ε rI (rE - ρ0), and κSEI never below 0
     network = start_network(balanced, uneven, settings; seed = 1)
     network.states[1] = setindex(network.states[1], 0.05, 1)            # rE above the target
     network.states[2] = setindex(network.states[2], 0.01, 1)            # rE below it
     foreach(i -> network.states[i] = setindex(network.states[i], 0.02, 2), 1:3)   # rI
     network.states[3] = setindex(network.states[3], -1e9, 1)            # far below: would take κSEI under 0
-    update_inhibition!(network, plasticity, 0.03)
+    apply_rule!(network, plasticity, 0.03)
     @test network.extra_κSEI ≈ [0.1 * 10 * 0.02 * 0.02, -0.1 * 10 * 0.02 * 0.02, -2.77]
+    network.states[3] = setindex(network.states[3], 0.03, 1)            # exactly at the target
+    apply_rule!(network, excitability, 0.03)                            # dη_0E/dt = -ε (rE - ρ0)
+    @test network.extra_η_0E ≈ [-0.1 * 0.03 * 0.02, 0.1 * 0.03 * 0.02, 0.0]
 
-    file = save_learned_inhibition(joinpath(mktempdir(), "learned.csv"), learned, uneven.labels)
+    file = save_learned_parameter(joinpath(mktempdir(), "learned.csv"), learned, uneven.labels)
     @test length(readlines(file)) == 4 && startswith(readlines(file)[2], "a,2.77,")
-    @test !occursin("NOT SETTLED", describe_learned_inhibition(learned))
+    @test !occursin("NOT SETTLED", describe_learned_parameter(learned))
 
     config = load_network_config(NETWORK_CONFIG_DIR; use_local = false)
-    @test !inhibitory_plasticity_from_config(config).enabled
+    @test !plasticity_from_config(config).enabled
     config = load_network_config(NETWORK_CONFIG_DIR; use_local = false, args = ["--inhibitory_plasticity.enabled=true",
                                                                                 "--inhibitory_plasticity.target_rate_hz=30"])
-    @test inhibitory_plasticity_from_config(config).target_rate ≈ 0.03   # Hz → per ms
-    settings_id = add_plasticity_to_settings_id!(Dict{String,Any}(), InhibitoryPlasticity())
+    @test plasticity_from_config(config).target_rate ≈ 0.03   # Hz → per ms
+    @test plasticity_from_config(config).learning_rate == PLASTICITY_RULES[plasticity_from_config(config).rule].learning_rate
+    @test_throws ConfigError load_network_config(NETWORK_CONFIG_DIR; args = ["--inhibitory_plasticity.rule=\"nope\""])
+    settings_id = add_plasticity_to_settings_id!(Dict{String,Any}(), HomeostaticPlasticity())
     @test isempty(settings_id)                                          # off: older fits still resume
     @test haskey(add_plasticity_to_settings_id!(settings_id, plasticity), "inhibitory_plasticity")
 end
@@ -258,6 +277,12 @@ end
     @test size(by_threshold.fc.burst_coincidence_ratio) == (3, 3)
     # resampling (as for 600 Hz MEG) keeps the length right
     @test size(resample_rows(randn(2, 6000), 600, 100)) == (2, 1000)
+    # independent regions with a large mean must not look connected (edge steps in the resampling)
+    offsets = [200.0, 300.0, 400.0]
+    independent = randn(Xoshiro(3), 3, 60_000) .+ offsets
+    resampled = resample_rows(independent, 500, 100)
+    @test maximum(abs.(resampled)) < 5 && all(row -> abs(mean(row)) < 0.01, eachrow(resampled))
+    @test maximum(abs.(envelope_correlation(resampled, 100.0))) < 0.3
 end
 
 @testset "network.toml" begin
@@ -498,9 +523,9 @@ end
                                                                                  measure = "pearson")),)); io = log)
     # with inhibitory plasticity each candidate's learned κSEI is saved
     plastic = merge(tiny, (out_dir = mktempdir(), inhibitory_plasticity =
-                           InhibitoryPlasticity(enabled = true, burn_in_ms = 4000.0)))
+                           HomeostaticPlasticity(enabled = true, burn_in_ms = 4000.0)))
     run_fc_fit!(merge(setup, (settings = plastic,)); io = log)
-    @test isfile(joinpath(plastic.out_dir, "generations", "Gen1", "Phenotype2", "learned_inhibition.csv"))
+    @test isfile(joinpath(plastic.out_dir, "generations", "Gen1", "Phenotype2", "learned_parameter.csv"))
 end
 
 end
