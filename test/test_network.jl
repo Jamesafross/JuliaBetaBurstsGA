@@ -402,6 +402,24 @@ end
         @test basename.(figures) == ["fc_matrices.png", "fc_matrices_own_scale.png"]
         @test all(path -> filesize(path) > 10_000, figures)
     end
+    # a grid of other settings, as scripts/node_differences.jl draws
+    path = plot_sweep_matrices(joinpath(sweep_dir, "differences.png"), [0.0, 0.02], 1:2,
+                               Dict((0.0, 1) => structure, (0.02, 2) => structure), structure;
+                               point_name = (spread, pattern) -> "spread $spread, pattern $pattern")
+    @test filesize(path) > 10_000
+end
+
+@testset "burst summaries skip regions without bursts" begin
+    @test finite_mean([1.0, NaN, 3.0]) == 2.0 && isnan(finite_mean([NaN]))
+    @test count_silent_regions([1.0, 0.1, NaN, 0.2]) == 2
+end
+
+@testset "[node_differences] settings" begin
+    with_settings(settings) = check_network_config(Dict("model" => Dict("phenotype" => "phenotype1.json"),
+                                                        "node_differences" => settings))["node_differences"]
+    @test with_settings(Dict())["parameter"] == "η_0E" && with_settings(Dict())["num_patterns"] == 3
+    @test_throws "node_differences.parameter" with_settings(Dict("parameter" => "nope"))
+    @test_throws "node_differences.spread" with_settings(Dict("spread" => [-0.1]))
 end
 
 @testset "network fit" begin

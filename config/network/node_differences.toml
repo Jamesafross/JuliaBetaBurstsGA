@@ -1,0 +1,8 @@
+# scripts/node_differences.jl: one coupling and velocity ([coupling]), with
+# slightly different regions. Run length, trials and bursts are those of [sweep].
+
+[node_differences]
+parameter = "η_0E"                 # the model parameter that differs between regions
+spread = [0.0, 0.01, 0.02, 0.03]   # sizes of the difference: standard deviation over regions, as a
+                                   # fraction of the parameter's GA range (15 for η_0E, so 0.02 = 0.3)
+num_patterns = 3                   # random patterns (which region gets more or less) tried at each size
