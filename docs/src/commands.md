@@ -7,9 +7,11 @@ core; leave it out if `JULIA_NUM_THREADS=auto` is set in `~/.bashrc`.
 Any setting in `config/` can be changed for one run by adding
 `--section.key=value` (for the network scripts, settings in
 `config/network`). The run saves the config it used next to its output.
-A list of numbers can be written out, `"--sweep.conduction_velocity=[7.5,8.25,9.0]"`,
-or given as a range (first,last,how many), `"--sweep.conduction_velocity=(7.5,9,3)"`.
-Keep the quotes: the shell trips over the brackets without them.
+A list of numbers can be given as a range, first...last:how many:
+`--sweep.conduction_velocity=7.5...9:3` is 7.5, 8.25, 9 (the last number is how many
+values, not a step). Or write it out, `"--sweep.conduction_velocity=[7.5,8.25,9.0]"`.
+`7.5:9:3` and `"(7.5,9,3)"` also work. With brackets, keep the quotes, as the
+shell trips over them otherwise.
 
 After `./install.sh`, the `ga` command runs any of these by short name from
 any folder: `ga run main`, `ga run main 70` (carry on from `GA_data/generations/Gen70`),

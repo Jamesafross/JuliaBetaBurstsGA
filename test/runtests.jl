@@ -524,8 +524,12 @@ end
     apply_overrides!(r, ["--sweep.conduction_velocity=(7.5,9,3)", "--sweep.global_coupling=(1.1, 1.3, 3)"])
     @test r["sweep"]["conduction_velocity"] == [7.5, 8.25, 9.0]
     @test r["sweep"]["global_coupling"] == [1.1, 1.2, 1.3]       # no 1.2000000000000002
-    @test range_values("[7.5,9,3]") === nothing && range_values("none") === nothing
-    for wrong in ("(7.5,9)", "(7.5,9,1)", "(7.5,9,2.5)", "(a,9,3)")
+    @test range_values("7.5...9:3") == [7.5, 8.25, 9.0] && range_values("1...2:3") == [1.0, 1.5, 2.0]
+    @test range_values("7.5:9:3") == [7.5, 8.25, 9.0] && range_values("-1:1e0:3") == [-1.0, 0.0, 1.0]
+    for not_a_range in ("[7.5,9,3]", "none", "7.5", "C:/data/run", "GA_data/a:b:3")
+        @test range_values(not_a_range) === nothing
+    end
+    for wrong in ("7.5:9", "7.5...9", "1.1:0.1:1.3", "2:2:5", "(7.5,9)", "(7.5,9,1)", "(7.5,9,2.5)", "(a,9,3)")
         @test_throws ConfigError range_values(wrong)
     end
     @test script_args(["3", "--ga.seed=2"]) == ["3"]

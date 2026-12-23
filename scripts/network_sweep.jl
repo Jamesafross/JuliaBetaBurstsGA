@@ -2,8 +2,8 @@
 #
 #   julia -t auto scripts/network_sweep.jl [--section.key=value ...]
 #
-# The couplings and velocities can be lists or ranges (first,last,how many); quote them:
-#   "--sweep.global_coupling=[1.0,1.5,3.0]" "--sweep.conduction_velocity=(7.5,9,3)"   # 7.5, 8.25, 9
+# The couplings and velocities can be ranges, first...last:how many, or lists (in quotes):
+#   --sweep.conduction_velocity=7.5...9:3 "--sweep.global_coupling=[1.0,1.5,3.0]"   # 7.5, 8.25, 9 m/s
 #
 # For every combination of [sweep] global_coupling × conduction_velocity in
 # config/network, simulates the network for [sweep] duration_ms (other settings
@@ -57,6 +57,7 @@ mkpath(sweep_dir)
 open(io -> TOML.print(io, config; sorted = true), joinpath(sweep_dir, "network.toml"), "w")
 println("Sweep of $(length(grid)) points ($(length(couplings)) couplings × $(length(velocities)) velocities), ",
         "$(sweep["num_trials"]) × $(sweep["duration_ms"] / 1000) s each, parameters from $phenotype_file")
+println("  global coupling $(join(couplings, ", "))  ·  conduction velocity $(join(velocities, ", ")) m/s")
 
 """Mean of the finite values of `values` (`NaN` if there are none)."""
 function finite_mean(values)
