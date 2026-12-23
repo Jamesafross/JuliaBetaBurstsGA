@@ -29,7 +29,7 @@ results = map(files) do file
     analyse_recording(data, meg_fs; analysis_options(network_config)...)
 end
 
-fc = average_connectivity(results)
+fc = average_connectivity([result.fc for result in results])
 output_path = project_path(network_config["analysis"]["meg_fc"])
 mkpath(dirname(output_path))
 JLD2.jldsave(output_path; fc = Dict(string(k) => v for (k, v) in pairs(fc)),
@@ -38,6 +38,7 @@ JLD2.jldsave(output_path; fc = Dict(string(k) => v for (k, v) in pairs(fc)),
              region_order = network_config["connectome"]["region_order"])
 
 println("Mean beta AEC (off-diagonal): ", round(mean(upper_triangle(fc.aec)); digits = 4))
+println(describe_meg_ceiling([result.fc.aec for result in results]))
 if haskey(fc, :burst_coincidence_ratio)
     println("Mean burst coincidence ratio (1 = chance): ",
             round(mean(filter(isfinite, upper_triangle(fc.burst_coincidence_ratio))); digits = 3))

@@ -268,7 +268,7 @@ run or its region count differs from the network's).
 """
 function fc_settings_from_config(config::AbstractDict, n_regions::Integer; meg_fc_path::AbstractString)
     analysis = config["analysis"]
-    meg_fc = load_meg_connectivity(meg_fc_path)
+    meg_fc = load_meg_connectivity(meg_fc_path, analysis)
     meg_aec = meg_fc === nothing ? nothing : meg_fc[:aec]
     if meg_aec !== nothing && size(meg_aec, 1) != n_regions
         log_info("MEG AEC in $meg_fc_path has $(size(meg_aec, 1)) regions, the network $n_regions: not compared")

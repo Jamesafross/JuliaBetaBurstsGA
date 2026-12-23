@@ -55,22 +55,6 @@ function resample_rows(data::AbstractMatrix, fs::Real, new_fs::Real)
 end
 
 """
-    average_connectivity(results) -> NamedTuple
-
-Element-wise mean of the `fc` matrices of several `analyse_recording`
-results (e.g. several MEG recordings or simulated trials), ignoring NaNs.
-"""
-function average_connectivity(results)
-    names = keys(first(results).fc)
-    function nanmean_matrix(name)
-        stacked = cat((getproperty(r.fc, name) for r in results)...; dims = 3)
-        return dropdims(mapslices(v -> (ok = filter(isfinite, v); isempty(ok) ? NaN : mean(ok)),
-                                  stacked; dims = 3); dims = 3)
-    end
-    return NamedTuple{names}(Tuple(nanmean_matrix(name) for name in names))
-end
-
-"""
     compare_with_meg(model_fc, meg_fc, structural_weights) -> NamedTuple
 
 How well the model's connectivity matches the MEG connectivity (correlation
@@ -90,24 +74,73 @@ function compare_with_meg(model_fc::NamedTuple, meg_fc, structural_weights::Abst
 end
 
 """
-    load_meg_connectivity(path) -> Dict or nothing
+    load_meg_connectivity(path, analysis) -> Dict or nothing
 
 The MEG functional connectivity saved by
 scripts/meg_functional_connectivity.jl, as a Dict of matrices with the
 same names as the model's (`aec`, `burst_coincidence_ratio`, ...), or
-`nothing` if the file does not exist.
+`nothing` if the file does not exist. `analysis` is the [analysis] section
+the model's connectivity is computed with: an error is thrown if the MEG's
+was computed with another band, orthogonalisation or envelope window,
+because the two could not be compared.
 """
-function load_meg_connectivity(path::AbstractString)
+function load_meg_connectivity(path::AbstractString, analysis::AbstractDict)
     isfile(path) || return nothing
     saved = JLD2.load(path)
+    for setting in ("band", "orthogonalisation", "envelope_window_s")
+        meg_value = saved["analysis"][setting]
+        meg_value == analysis[setting] || throw(ArgumentError(
+            "the MEG connectivity in $path was computed with $setting = $meg_value, the model's uses " *
+            "$(analysis[setting]): rerun scripts/meg_functional_connectivity.jl with the same setting " *
+            "(or leave the MEG out with --analysis.meg_fc=none)"))
+    end
     return Dict(Symbol(name) => matrix for (name, matrix) in saved["fc"])
+end
+
+"""
+    load_meg_recording_aecs(path) -> Vector{Matrix{Float64}}
+
+The beta AEC of each MEG recording, from the file saved by
+scripts/meg_functional_connectivity.jl.
+"""
+load_meg_recording_aecs(path::AbstractString) =
+    [Matrix{Float64}(recording["aec"]) for recording in JLD2.load(path)["per_file_fc"]]
+
+"""
+    meg_similarity_ceiling(recording_aecs) -> (; between_recordings, ceiling)
+
+Roughly the highest correlation with the averaged MEG AEC that a model can be
+expected to reach, given how much the recordings differ from each other:
+
+- `between_recordings`: mean correlation between the AECs of two recordings, r;
+- `ceiling`: √(n r / (1 + (n - 1) r)), the expected correlation of the mean of
+  the n recordings with the pattern they share (Spearman-Brown).
+
+Both are NaN for a single recording; the ceiling is 0 if the recordings have
+nothing in common. It is only a guide, and an optimistic one: source leakage
+that is the same in every recording makes them agree more.
+"""
+function meg_similarity_ceiling(recording_aecs::AbstractVector{<:AbstractMatrix})
+    n = length(recording_aecs)
+    between_recordings = similarity_between_trials(recording_aecs)
+    shared = max(between_recordings, 0.0)
+    return (; between_recordings, ceiling = sqrt(n * shared / (1 + (n - 1) * shared)))
+end
+
+"""One line on `meg_similarity_ceiling`, for the scripts to print."""
+function describe_meg_ceiling(recording_aecs::AbstractVector{<:AbstractMatrix})
+    length(recording_aecs) < 2 && return "One MEG recording: no estimate of how high the model-vs-MEG r can go"
+    result = meg_similarity_ceiling(recording_aecs)
+    return "The $(length(recording_aecs)) MEG recordings' AECs correlate at r = " *
+           "$(round(result.between_recordings; digits = 2)) with each other, so even a perfect model would reach " *
+           "at most about r = $(round(result.ceiling; digits = 2)) with their mean"
 end
 
 """
     average_connectivity(trial_fcs) -> NamedTuple
 
-Element-wise mean over trials of each connectivity matrix (`trial_fcs`: one
-`functional_connectivity` result per trial). Entries that are not finite in a
+Element-wise mean over trials (or MEG recordings) of each connectivity matrix
+(`trial_fcs`: one `functional_connectivity` result per trial). Entries that are not finite in a
 trial are left out of the mean; NaN if they are in every trial.
 """
 function average_connectivity(trial_fcs::AbstractVector{<:NamedTuple})
