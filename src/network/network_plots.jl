@@ -30,14 +30,16 @@ function plot_connectivity(path::AbstractString, matrices::AbstractVector{<:Pair
 end
 
 """
-    plot_sweep(path, couplings, velocities, values; label)
+    plot_sweep(path, couplings, velocities, values; label, xlabel, ylabel)
 
 Heatmap of one sweep result (`values[i, j]` for `couplings[i]`,
-`velocities[j]`), saved to `path`.
+`velocities[j]`), saved to `path`. For a grid of other settings, name them with
+`xlabel` and `ylabel`.
 """
-function plot_sweep(path::AbstractString, couplings, velocities, values::AbstractMatrix; label::AbstractString)
+function plot_sweep(path::AbstractString, couplings, velocities, values::AbstractMatrix; label::AbstractString,
+                    xlabel::AbstractString = "global coupling", ylabel::AbstractString = "conduction velocity (m/s)")
     figure = Figure(size = (560, 440), fontsize = 13)
-    axis = Axis(figure[1, 1]; xlabel = "global coupling", ylabel = "conduction velocity (m/s)",
+    axis = Axis(figure[1, 1]; xlabel, ylabel,
                 title = label, xticks = (1:length(couplings), string.(couplings)),
                 yticks = (1:length(velocities), string.(velocities)))
     image = heatmap!(axis, 1:length(couplings), 1:length(velocities), values; colormap = :viridis, nan_color = :grey80)
@@ -53,7 +55,7 @@ function colour_scale_top(matrices)
 end
 
 """
-    plot_sweep_matrices(path, couplings, velocities, matrices, structure; meg = nothing, shared_scale = true, label = "beta AEC")
+    plot_sweep_matrices(path, couplings, velocities, matrices, structure; meg = nothing, shared_scale = true, label = "beta AEC", point_name)
 
 The functional connectivity matrix of every sweep point: one column per
 coupling, one row per conduction velocity. `matrices[(g, v)]` is the matrix at
@@ -68,10 +70,14 @@ diagonal is grey.
 With `shared_scale` every model matrix has the same colours, so the strength
 can be compared between points; without it each has its own scale, which shows
 the pattern of weak matrices (but makes noise look strong too).
+
+For a grid of other settings, `point_name(column value, row value)` gives the
+title of a panel.
 """
 function plot_sweep_matrices(path::AbstractString, couplings, velocities, matrices::AbstractDict,
                              structure::AbstractMatrix; meg = nothing, shared_scale::Bool = true,
-                             label::AbstractString = "beta AEC")
+                             label::AbstractString = "beta AEC",
+                             point_name = (g, v) -> "G $g, $v m/s")
     n_rows = max(length(velocities), meg === nothing ? 1 : 2)
     figure = Figure(size = (230 * (length(couplings) + 1) + 160, 250 * n_rows + 60), fontsize = 13)
     function matrix_panel!(row, column, matrix; title, top)
@@ -93,7 +99,7 @@ function plot_sweep_matrices(path::AbstractString, couplings, velocities, matric
     common_top = colour_scale_top(values(matrices))
     for (row, v) in enumerate(velocities), (column, g) in enumerate(couplings)
         if !haskey(matrices, (g, v))
-            Label(figure[row, column + 2], "G $g, $v m/s\nblew up"; tellwidth = false, tellheight = false)
+            Label(figure[row, column + 2], "$(point_name(g, v))\nblew up"; tellwidth = false, tellheight = false)
             continue
         end
         matrix = matrices[(g, v)]
@@ -101,7 +107,7 @@ function plot_sweep_matrices(path::AbstractString, couplings, velocities, matric
         similarity(target) = round(connectivity_similarity(matrix, target); digits = 2)
         comparison = "r structure $(similarity(structure))" * (meg === nothing ? "" : ", MEG $(similarity(meg))")
         scale = shared_scale ? "" : " (0 to $(round(top; sigdigits = 2)))"
-        matrix_panel!(row, column + 2, matrix; title = "G $g, $v m/s$scale\n$comparison", top)
+        matrix_panel!(row, column + 2, matrix; title = "$(point_name(g, v))$scale\n$comparison", top)
     end
     shared_scale && Colorbar(figure[1:n_rows, length(couplings) + 3]; colormap = :inferno,
                              colorrange = (0, common_top), label = "model $label (negative: black)")

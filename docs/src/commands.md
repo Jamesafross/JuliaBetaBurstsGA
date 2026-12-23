@@ -331,6 +331,8 @@ julia -t auto scripts/network_sweep.jl --sweep.duration_ms=240000 --sweep.num_tr
 julia -t auto scripts/network_sweep.jl --inhibitory_plasticity.enabled=true --inhibitory_plasticity.rule=excitability --sweep.bursts=true
 # where the coupling starts to move the regions of a phenotype (silent_regions, rate_vs_input_weight)
 julia -t auto scripts/network_sweep.jl --model.phenotype=GA_data/pipeline_start_phenotype.json --sweep.bursts=true --sweep.conduction_velocity=[10.0] --sweep.global_coupling=[0.0,1.0,2.0,4.0,8.0,12.0,16.0,20.0]
+# one coupling and velocity, with regions that differ slightly in η_0E (or another --node_differences.parameter)
+julia -t auto scripts/node_differences.jl --coupling.global_coupling=1.2 --coupling.conduction_velocity=7.5
 julia -t auto scripts/meg_functional_connectivity.jl data
 
 # fit one MEG recording (person) at a time: [fitness] recording = k compares with row k of

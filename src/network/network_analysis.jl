@@ -178,3 +178,12 @@ function similarity_between_trials(matrices::AbstractVector{<:AbstractMatrix})
     isempty(pairs) && return NaN
     return mean(connectivity_similarity(matrices[i], matrices[j]) for (i, j) in pairs)
 end
+
+"""Mean of the finite values of `values` (`NaN` if there are none)."""
+function finite_mean(values)
+    finite_values = filter(isfinite, values)
+    return isempty(finite_values) ? NaN : mean(finite_values)
+end
+
+"""Regions with a burst rate under 0.2 per second, or no rate at all (HMM collapsed or failed)."""
+count_silent_regions(rates) = count(rate -> !isfinite(rate) || rate < 0.2, rates)

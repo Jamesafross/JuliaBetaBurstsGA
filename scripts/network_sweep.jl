@@ -59,17 +59,8 @@ println("Sweep of $(length(grid)) points ($(length(couplings)) couplings × $(le
         "$(sweep["num_trials"]) × $(sweep["duration_ms"] / 1000) s each, parameters from $phenotype_file")
 println("  global coupling $(join(couplings, ", "))  ·  conduction velocity $(join(velocities, ", ")) m/s")
 
-"""Mean of the finite values of `values` (`NaN` if there are none)."""
-function finite_mean(values)
-    finite_values = filter(isfinite, values)
-    return isempty(finite_values) ? NaN : mean(finite_values)
-end
-
 """Total input weight of each region (row sums of the scaled weights)."""
 const input_weight = vec(sum(weights; dims = 2))
-
-"""Regions with a burst rate under 0.2 per second, or no rate at all (HMM collapsed or failed)."""
-count_silent_regions(rates) = count(rate -> !isfinite(rate) || rate < 0.2, rates)
 
 """Correlation of the burst rate with the regions' total input weight (regions with a rate only)."""
 function rate_vs_input_weight(rates)

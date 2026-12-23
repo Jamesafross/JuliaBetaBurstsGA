@@ -109,6 +109,12 @@ analyse (the HMM per region). A 60 s sweep point without bursts takes about
   their GA range) or a scaling by a regional map from a file
   (`p = p0 * (1 + scaling * map)`, map rescaled to [0, 1]), to let the spread
   of burst statistics across regions match the MEG.
+- `scripts/node_differences.jl` tests what such differences do to the FC. It
+  keeps G and velocity fixed (`[coupling]`) and gives every region its own
+  value of one parameter, for several sizes of the difference and several
+  random patterns (`[node_differences]`). With the pooled E-I fit's working
+  point, η_0E moves a region's beta peak by about 2 Hz per 2% of its GA range,
+  and 5% already pushes some regions out of the beta band, so stay at a few %.
 
 ## Homeostatic plasticity
 

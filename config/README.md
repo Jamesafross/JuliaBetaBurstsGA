@@ -36,6 +36,7 @@ exactly as in the GA.
 | `fit.toml`      | `[fit]`: network_fit.jl                                                   |
 | `fc_fit.toml`   | `[fc_fit]`: fc_fit.jl                                                     |
 | `sweep.toml`    | `[sweep]`: scripts/network_sweep.jl                                       |
+| `node_differences.toml` | `[node_differences]`: scripts/node_differences.jl                 |
 
 ## Changing a setting
 

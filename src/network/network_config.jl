@@ -138,6 +138,13 @@ const NETWORK_CONFIG_SCHEMA = Dict{String,Vector{ConfigKey}}(
         ConfigKey("num_trials", Int, 1; check = >=(1), rule = "≥ 1"),
         ConfigKey("bursts", Bool, false),
     ],
+    "node_differences" => [
+        ConfigKey("parameter", String, "η_0E"; check = in(string.(GA_PARAM_ORDER)),
+                  rule = "a model parameter name ($(join(GA_PARAM_ORDER, ", ")))"),
+        ConfigKey("spread", Vector{Float64}, [0.0, 0.01, 0.02, 0.03];
+                  check = v -> !isempty(v) && all(>=(0), v) && allunique(v), rule = "non-empty, all ≥ 0, no repeats"),
+        ConfigKey("num_patterns", Int, 3; check = >=(1), rule = "≥ 1"),
+    ],
 )
 
 """
