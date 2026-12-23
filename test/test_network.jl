@@ -280,6 +280,32 @@ end
     @test average_connectivity([first_trial]).aec == first_trial.aec
     @test similarity_between_trials([first_trial.aec, second_trial.aec]) ≈ 1
     @test isnan(similarity_between_trials([first_trial.aec]))
+    # how high the model-vs-MEG correlation can go
+    @test meg_similarity_ceiling([first_trial.aec, first_trial.aec]).ceiling ≈ 1
+    @test meg_similarity_ceiling([first_trial.aec, -first_trial.aec]).ceiling == 0
+end
+
+@testset "MEG functional connectivity script" begin
+    # two short "recordings" of 4 regions at 600 Hz, through the script itself
+    mktempdir() do dir
+        for file in 1:2
+            recording = randn(Xoshiro(file), 4, 600 * 20)
+            JLD2.jldsave(joinpath(dir, "recording$file.jld2"); recording)
+        end
+        output_path = joinpath(dir, "meg_fc.jld2")
+        script = joinpath(@__DIR__, "..", "scripts", "meg_functional_connectivity.jl")
+        run(pipeline(`$(Base.julia_cmd()) $script $dir --analysis.bursts=false --analysis.meg_fc=$output_path`;
+                     stdout = devnull))
+
+        analysis = load_network_config(NETWORK_CONFIG_DIR; use_local = false)["analysis"]
+        recording_aecs = load_meg_recording_aecs(output_path)
+        @test load_meg_connectivity(output_path, analysis)[:aec] ≈ mean(recording_aecs)
+        @test length(recording_aecs) == 2 && size(first(recording_aecs)) == (4, 4)
+        # MEG and model computed with different settings are not compared
+        other_analysis = merge(analysis, Dict("orthogonalisation" => "none"))
+        @test_throws ArgumentError load_meg_connectivity(output_path, other_analysis)
+        @test load_meg_connectivity(joinpath(dir, "missing.jld2"), analysis) === nothing
+    end
 end
 
 @testset "sweep FC figures" begin

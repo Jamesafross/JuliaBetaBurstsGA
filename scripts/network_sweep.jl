@@ -40,7 +40,7 @@ sweep = config["sweep"]
 base_params, phenotype_file = load_phenotype_parameters(project_path(config["model"]["phenotype"]))
 connectome, weights = load_network_connectome(config)
 params = regional_parameters(base_params, number_of_regions(connectome), heterogeneity_settings_from_config(config))
-meg_fc = load_meg_connectivity(project_path(config["analysis"]["meg_fc"]))
+meg_fc = load_meg_connectivity(project_path(config["analysis"]["meg_fc"]), config["analysis"])
 options = analysis_options(config; bursts = sweep["bursts"])
 plasticity = inhibitory_plasticity_from_config(config)
 
@@ -185,6 +185,7 @@ if any(startswith("model_vs_meg_aec"), measure_names)
         best = scored[argmax([r["model_vs_meg_aec"] for r in scored])]
         println("Best match to the MEG AEC: global coupling $(best["global_coupling"]), ",
                 "velocity $(best["conduction_velocity"]) m/s (r = $(round(best["model_vs_meg_aec"]; digits = 3)))")
+        println(describe_meg_ceiling(load_meg_recording_aecs(project_path(config["analysis"]["meg_fc"]))))
     end
 end
 println("Saved to $sweep_dir")

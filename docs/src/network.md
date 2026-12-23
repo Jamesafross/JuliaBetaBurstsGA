@@ -21,6 +21,34 @@ velocity (m/s). See `src/network/network_model.jl`.
 - similarity: correlation of the upper triangles of model vs MEG, and of
   each vs the structure.
 
+**How the MEG FC is made, and the model's.** Step by step for the beta AEC
+(`src/network/functional_connectivity.jl`):
+
+| Step | MEG (each recording) | Model (each run) |
+| --- | --- | --- |
+| signal | source timeseries of 78 regions, 600 Hz | current onto the E population of 78 regions, 500 Hz |
+| length | 240-290 s, 3 recordings | `[sweep] duration_ms` (60 s) × `num_trials` (1); `[simulation] duration_ms` (240 s) |
+| 1. resample to 100 Hz, with anti-alias filter | yes | the same |
+| 2. band-pass 13-30 Hz (4th-order Butterworth, forwards and backwards) | yes | the same |
+| 3. for each pair, regress one signal out of the other | removes source leakage | the same (nothing to remove, but treated alike) |
+| 4. Hilbert envelope, averaged in 1 s windows | yes | the same |
+| 5. correlate the envelopes, mean of the two directions | yes | the same |
+| 6. plain mean of the matrices (no Fisher z) | over recordings | over runs |
+
+The band, orthogonalisation and window are `[analysis]` settings. They are
+saved with the MEG FC, and a script stops if the model's differ from them. To
+match the amount of data too, use
+`--sweep.duration_ms=240000 --sweep.num_trials=3`.
+
+What cannot be matched: the MEG has sensor noise and the model has none, and
+orthogonalisation removes direct leakage between two regions but not the
+leakage of their neighbours' connections. Burst coincidence comes from the
+signals before orthogonalisation, so leakage raises the MEG's and not the
+model's: trust the AEC comparison over that one.
+
+The MEG script and the sweep print how well the recordings' AECs agree with
+each other, and from that roughly the highest r a perfect model could reach.
+
 ## Steps
 
     julia scripts/download_connectome.jl                       # once: data/connectome/

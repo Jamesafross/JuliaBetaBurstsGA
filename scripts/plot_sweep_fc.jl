@@ -27,6 +27,6 @@ isfile(joinpath(sweep_dir, "network.toml")) || error("$sweep_dir is not a sweep 
 # the connectome and MEG FC the sweep used
 config = load_network_config(joinpath(sweep_dir, "network.toml"); use_local = false)
 _, weights = load_network_connectome(config)
-meg_fc = load_meg_connectivity(project_path(config["analysis"]["meg_fc"]))
+meg_fc = load_meg_connectivity(project_path(config["analysis"]["meg_fc"]), config["analysis"])
 figures = plot_sweep_fc(sweep_dir, weights; meg = meg_fc === nothing ? nothing : meg_fc[:aec])
 isempty(figures) ? println("No FC matrices in $sweep_dir (did every point blow up?)") : foreach(path -> println("Saved $path"), figures)
