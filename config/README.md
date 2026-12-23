@@ -14,7 +14,7 @@ pipeline, cmaes, abc, sweep and the scripts).
 | `ga.toml`         | `[ga]` `[mutation]` `[diversity]` `[ranking]` `[nsga2]` `[genotype]` | population sizes, breeding, keeping the population spread out, ranking that allows for fitness noise, multi-objective mode, which genes are log10-coded |
 | `trials.toml`     | `[early_stop]` `[racing]`                         | how many trials each phenotype gets |
 | `simulation.toml` | `[solver]`                                        | the neural mass model simulation of each trial |
-| `bursts.toml`     | `[hmm]` `[meg]`                                   | the HMM burst pipeline and the MEG files |
+| `bursts.toml`     | `[bursts]` `[threshold]` `[hmm]` `[meg]`          | how bursts are found (HMM or threshold) and the MEG files |
 | `fitness.toml`    | `[fitness]`                                       | how burst statistics are scored against the MEG |
 | `output.toml`     | `[output]` `[email]`                              | what each run saves, summary emails |
 | `pipeline.toml`   | `[pipeline]`                                      | GA then network fit (pipeline.jl) |
@@ -25,7 +25,7 @@ pipeline, cmaes, abc, sweep and the scripts).
 ## Network settings: `config/network/`
 
 Used by network.jl, network_fit.jl, fc_fit.jl and the network scripts. They
-take the HMM and fitness settings from `config/ga/`, so bursts are measured
+take the burst and fitness settings from `config/ga/`, so bursts are measured
 exactly as in the GA.
 
 | File            | Sections                                                                 |

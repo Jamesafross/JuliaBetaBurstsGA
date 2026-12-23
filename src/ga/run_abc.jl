@@ -39,7 +39,7 @@ function abc_settings_from_config(cfg::AbstractDict; project_root::AbstractStrin
         out_dir             = path_in_project(project_root, section["out_dir"]),
         solver_parameters   = solver_parameters_from_config(solver_cfg),
         sampling_rate       = cfg["solver"]["sampling_rate"],
-        meg_data_dir        = joinpath(project_root, "meg_data"),
+        meg_data_dir        = meg_reference_dir(project_root, cfg),
         early_stop          = early_stop_from_config(cfg),
     )
 end

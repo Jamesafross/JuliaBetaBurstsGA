@@ -55,7 +55,8 @@ all(isfinite, output) || error("the simulation blew up (non-finite values); try 
 analysis_time = @elapsed result = analyse_recording(output, settings.sampling_rate; analysis_options(config)...)
 println("  analysed in $(round(analysis_time / 60; digits = 1)) min")
 
-meg_fc = load_meg_connectivity(project_path(config["analysis"]["meg_fc"]), config["analysis"])
+meg_fc = load_meg_connectivity(project_path(config["analysis"]["meg_fc"]), config["analysis"];
+                               burst_method = burst_options.method)
 comparison = compare_with_meg(result.fc, meg_fc, weights)
 JLD2.jldsave(joinpath(run_dir, "connectivity.jld2");
              model_fc = Dict(string(k) => v for (k, v) in pairs(result.fc)),

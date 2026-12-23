@@ -34,21 +34,34 @@ def generation_folders(run_dir):
     return found
 
 
-def run_recording(run_dir):
-    """The MEG recording a run was fitted to: [fitness] recording in the run's
-    config_latest.toml (0, all recordings, if it isn't set or there is no file)."""
+def run_setting(run_dir, wanted_section, key, default):
+    """One setting of a run, as text, from its config_latest.toml (`default` if it
+    isn't set or there is no file)."""
     path = os.path.join(run_dir, "config_latest.toml")
     if not os.path.isfile(path):
-        return 0
+        return default
     with open(path) as f:
         section = ""
         for line in f:
             line = line.strip()
             if line.startswith("["):
                 section = line.strip("[]")
-            elif section == "fitness" and re.match(r"recording\s*=", line):
-                return int(line.split("=")[1].split("#")[0])
-    return 0
+            elif section == wanted_section and re.match(key + r"\s*=", line):
+                return line.split("=")[1].split("#")[0].strip().strip('"')
+    return default
+
+
+def run_recording(run_dir):
+    """The MEG recording a run was fitted to ([fitness] recording; 0: all recordings)."""
+    return int(run_setting(run_dir, "fitness", "recording", "0"))
+
+
+def meg_reference_dir(run_dir):
+    """Folder of the MEG reference a run was fitted to: each burst method
+    ([bursts] method) has its own, meg_data for the HMM and meg_data/threshold.
+    Same rule as src/bursts/meg_reference.jl."""
+    method = run_setting(run_dir, "bursts", "method", "hmm")
+    return "meg_data" if method == "hmm" else os.path.join("meg_data", method)
 
 
 def warn_missing_meg(meg_dir, missing):

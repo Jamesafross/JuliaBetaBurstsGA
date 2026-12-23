@@ -1,6 +1,53 @@
 # The MEG reference: burst statistics of the real MEG recordings, computed
-# with the same HMM pipeline as the model (see hmm_bursts.jl) and saved as
-# meg_data/real_data_*.txt for the fitness function.
+# with the same method as the model (see burst_detection.jl) and saved as
+# real_data_*.txt for the fitness function. Each method has its own folder, so
+# switching method never mixes them up.
+
+"""
+    meg_reference_dir(project_root, method) -> String
+
+Folder of the MEG reference made with a burst method (`"hmm"` or
+`"threshold"`): `meg_data/` for the HMM, `meg_data/threshold/` for the
+threshold. Given a config instead of a method, the folder of its `[bursts]
+method`.
+"""
+meg_reference_dir(project_root::AbstractString, method::AbstractString) =
+    method == "hmm" ? joinpath(project_root, "meg_data") : joinpath(project_root, "meg_data", method)
+meg_reference_dir(project_root::AbstractString, cfg::AbstractDict) =
+    meg_reference_dir(project_root, cfg["bursts"]["method"])
+
+"""File in the threshold method's MEG reference folder with the `[threshold]` settings it was made with."""
+const REFERENCE_SETTINGS_FILE = "threshold_settings.toml"
+
+"""
+    save_reference_settings(dir, cfg)
+
+With the threshold method, note its settings next to the MEG reference in
+`dir`, for `check_reference_settings`.
+"""
+function save_reference_settings(dir::AbstractString, cfg::AbstractDict)
+    cfg["bursts"]["method"] == "threshold" || return nothing
+    open(io -> TOML.print(io, cfg["threshold"]; sorted = true), joinpath(dir, REFERENCE_SETTINGS_FILE), "w")
+    return nothing
+end
+
+"""
+    check_reference_settings(dir, cfg)
+
+With the threshold method, stop if the MEG reference in `dir` was made with
+other `[threshold]` settings: the model and the MEG would not be measured in
+the same way. Nothing is checked if there is no reference yet.
+"""
+function check_reference_settings(dir::AbstractString, cfg::AbstractDict)
+    path = joinpath(dir, REFERENCE_SETTINGS_FILE)
+    (cfg["bursts"]["method"] == "threshold" && isfile(path)) || return nothing
+    made_with = TOML.parsefile(path)
+    changed = [key for key in sort(collect(keys(cfg["threshold"]))) if get(made_with, key, nothing) != cfg["threshold"][key]]
+    isempty(changed) && return nothing
+    details = join(("$key was $(get(made_with, key, "not set")), now $(cfg["threshold"][key])" for key in changed), "; ")
+    throw(ArgumentError("the MEG reference in $dir was made with other [threshold] settings ($details). " *
+                        "Rerun scripts/make_meg_reference.jl with the new settings, or change them back."))
+end
 
 """
     load_meg_matrix(path; varname = nothing) -> Matrix{Float64}
@@ -41,15 +88,15 @@ function meg_files(raw_dir::AbstractString)
 end
 
 """
-    meg_reference_stats(files, fs; varname = nothing, outdir = nothing, kwargs...)
+    meg_reference_stats(files, fs, burst_options; varname = nothing, outdir = nothing)
 
 Burst statistics for each MEG file (one row of 78 regions per file). With
 `outdir`, writes `real_data_<suffix>.txt`, one row per file, in the format
 `calculate_fitness` reads, and `real_data_files.txt` with the file names in
-row order. Extra keyword arguments go to `hmm_burst_stats`.
+row order.
 """
-function meg_reference_stats(files::AbstractVector{<:AbstractString}, fs::Real;
-                             varname = nothing, outdir = nothing, kwargs...)
+function meg_reference_stats(files::AbstractVector{<:AbstractString}, fs::Real, burst_options::NamedTuple;
+                             varname = nothing, outdir = nothing)
     rows = Dict(name => Vector{Vector{Float64}}() for name in keys(BURST_STAT_SUFFIXES))
     for file in files
         data = load_meg_matrix(file; varname)
@@ -57,7 +104,7 @@ function meg_reference_stats(files::AbstractVector{<:AbstractString}, fs::Real;
         message = "$(basename(file)): $(size(data, 1)) regions × $(size(data, 2)) samples = $seconds s"
         println(message)
         log_info(message)
-        stats = hmm_burst_stats(data, fs; kwargs...)
+        stats = burst_stats(data, fs, burst_options)
         for name in keys(BURST_STAT_SUFFIXES)
             push!(rows[name], getproperty(stats, name))
         end

@@ -26,7 +26,7 @@ const API_FOLDERS = [
     # folder     page title                    what is in it
     ("model",   "The neural mass model",      "The single-region neural mass model, its parameters and the Euler-Maruyama solver."),
     ("ga",      "Genetic algorithm",          "The GA loop, the multi-objective (NSGA-II) selection, the CMA-ES optimiser, evaluation of a generation, fitness, selection, duplicate checks, diversity, mutation, crossover, the genotype coding and the parameter sweep."),
-    ("bursts",  "Burst statistics",           "Burst statistics from the HMM (through HMMMAR.jl) and the MEG reference."),
+    ("bursts",  "Burst statistics",           "Burst statistics from the HMM (through HMMMAR.jl) or the threshold method, and the MEG reference."),
     ("io",      "Config, logging and output", "Reading and checking config.toml, the log, saving and loading phenotypes, generation reports and plots."),
     ("network", "Network",                    "The 78-region network: connectome, network model, fitting the network to the MEG, regional heterogeneity, functional connectivity, analysis, settings and plots."),
 ]
@@ -63,7 +63,7 @@ end
 
 makedocs(
     sitename = "JuliaBetaBurstsGA",
-    modules  = [JuliaBetaBurstsGA],
+    modules  = [JuliaBetaBurstsGA, JuliaBetaBurstsGA.ThresholdBursts],
     format   = Documenter.HTML(
         prettyurls = get(ENV, "CI", nothing) == "true",
         edit_link  = "main",
@@ -84,6 +84,7 @@ makedocs(
         "78-region network"             => "network.md",
         "Drive plane: bifurcations and noise" => "dynamics.md",
         "How HMMMAR.jl is used"         => "hmmmar.md",
+        "Threshold burst method"        => "threshold.md",
         "Scripts"                       => "scripts.md",
         "API reference" => [
             "Types and parameter table"  => "api/types.md",

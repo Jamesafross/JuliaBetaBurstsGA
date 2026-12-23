@@ -1,8 +1,9 @@
-# Loads the code, config/ga (for the HMM burst settings) and config/network
+# Loads the code, config/ga (for the burst settings) and config/network
 # (for the network and connectivity settings). Included by network.jl and
 # the network scripts.
 #
-# Command-line overrides (--section.key=value) apply to config/network.
+# Command-line overrides (--section.key=value) apply to config/network, except
+# those of the burst settings (--bursts.*, --hmm.*, --threshold.*).
 
 include(joinpath(@__DIR__, "activate_project.jl"))
 
@@ -10,25 +11,28 @@ using LinearAlgebra, Random, Parameters, Dates, MAT, DelimitedFiles, JSON3,
       ProgressMeter, Statistics, DSP, StatsBase, JLD2, TOML
 
 const project_root = normpath(joinpath(@__DIR__, "..", ".."))
-const meg_data_dir = joinpath(project_root, "meg_data")
 const network_data_dir = joinpath(project_root, "Network_data")
 
-# Network simulations are run one at a time on one thread, while the HMM
-# fits and the envelope correlations use Julia threads; BLAS threads on top
+# Network simulations are run one at a time on one thread, while the burst
+# detection and the envelope correlations use Julia threads; BLAS threads on top
 # only compete for the same cores.
 Threads.nthreads() > 1 && BLAS.set_num_threads(1)
 
 include(joinpath(project_root, "src", "load_code.jl"))
 
-# the GA's config/ga supplies the HMM burst settings ([hmm]), so bursts
-# are detected exactly as in the GA, and the output signal is made of the same
-# synaptic currents ([solver] output_currents)
-const hmm_options = let ga_config = load_config()
-    set_output_currents!(ga_config["solver"]["output_currents"])
-    hmm_options_from_config(ga_config)
-end
+# the GA's config/ga supplies the burst settings, so bursts are detected
+# exactly as in the GA, and the output signal is made of the same synaptic
+# currents ([solver] output_currents)
+const burst_args = filter(arg -> any(section -> startswith(arg, "--$section."), BURST_SECTIONS), ARGS)
+const burst_config = load_config(; args = burst_args)
+const burst_options = burst_options_from_config(burst_config)
+set_output_currents!(burst_config["solver"]["output_currents"])
 
-const network_config = load_network_config(; args = ARGS)
+# the MEG reference made with the same burst method
+const meg_data_dir = meg_reference_dir(project_root, burst_config)
+check_reference_settings(meg_data_dir, burst_config)
+
+const network_config = load_network_config(; args = filter(arg -> !(arg in burst_args), ARGS))
 
 """A path from config/network, relative to the project folder unless absolute."""
 project_path(path::AbstractString) = path_in_project(project_root, path)
@@ -51,7 +55,7 @@ end
 function analysis_options(config::AbstractDict; bursts = config["analysis"]["bursts"])
     a = config["analysis"]
     return (band = Tuple(a["band"]), orthogonalisation = a["orthogonalisation"],
-            envelope_window_s = a["envelope_window_s"], bursts, hmm_options)
+            envelope_window_s = a["envelope_window_s"], bursts, burst_options)
 end
 
 # Scripts can set LOG_NAME before including this file (network_fit.jl uses its own log)

@@ -1,13 +1,12 @@
 # Turning a network simulation (or an MEG recording) into the numbers we
-# compare: per-region burst statistics from the HMM, and functional
+# compare: per-region burst statistics, and functional
 # connectivity (beta envelope correlation and burst coincidence).
 
 import HMMMAR
-using HMMMAR: hmm_burst_detect_and_stats
 
 """
     analyse_recording(data, fs; band, orthogonalisation, envelope_window_s,
-                      bursts = true, hmm_options = NamedTuple()) -> NamedTuple
+                      bursts = true, burst_options = DEFAULT_BURST_OPTIONS) -> NamedTuple
 
 Burst statistics and functional connectivity of one recording, `data`
 (regions × time at `fs` Hz), simulated or MEG. Returns:
@@ -17,29 +16,26 @@ Burst statistics and functional connectivity of one recording, `data`
 - `burst_stats`: per-region `duration` (ms), `power`, `num_bursts` (per s),
   `interval` (ms) and `fraction_bursting`, or `nothing` without bursts.
 
-Bursts come from the same HMM pipeline the GA uses (`hmm_options` are the
-`[hmm]` settings in config/ga/bursts.toml). The envelope correlation is computed on
-the data resampled to the HMM rate (`hmm_options.new_fs`, 100 Hz by
-default), so the model and MEG go through identical steps.
+Bursts are found as in the GA (`burst_options`: see
+`burst_options_from_config`). The envelope correlation is computed on the
+data resampled to the rate of the burst detection (100 Hz by default), so the model and MEG go through identical steps.
 """
 function analyse_recording(data::AbstractMatrix, fs::Real; band = (13, 30),
                            orthogonalisation::AbstractString = "pairwise",
                            envelope_window_s::Real = 1.0, bursts::Bool = true,
-                           hmm_options::NamedTuple = NamedTuple())
-    analysis_fs = Float64(get(hmm_options, :new_fs, 100.0))
+                           burst_options::NamedTuple = DEFAULT_BURST_OPTIONS)
+    analysis_fs = burst_sampling_rate(burst_options)
     resampled = resample_rows(data, fs, analysis_fs)
 
-    burst_mask, burst_stats = nothing, nothing
+    burst_mask, region_stats = nothing, nothing
     if bursts
-        result = hmm_burst_detect_and_stats(resampled, analysis_fs; verbose = false, hmm_options...)
-        burst_mask = result.burst_mask
-        burst_stats = (duration = result.burst_dur, power = result.burst_amp,
-                       num_bursts = result.burst_rate, interval = result.burst_interval,
-                       fraction_bursting = result.burst_fo)
+        found = burst_stats(resampled, analysis_fs, burst_options)
+        burst_mask = found.burst_mask
+        region_stats = (; found.duration, found.power, found.num_bursts, found.interval, found.fraction_bursting)
     end
     fc = functional_connectivity(resampled, analysis_fs; band, orthogonalisation,
                                  window_s = envelope_window_s, burst_mask)
-    return (; fc, burst_stats)
+    return (; fc, burst_stats = region_stats)
 end
 
 """
@@ -74,7 +70,7 @@ function compare_with_meg(model_fc::NamedTuple, meg_fc, structural_weights::Abst
 end
 
 """
-    load_meg_connectivity(path, analysis) -> Dict or nothing
+    load_meg_connectivity(path, analysis; burst_method = :hmm) -> Dict or nothing
 
 The MEG functional connectivity saved by
 scripts/meg_functional_connectivity.jl, as a Dict of matrices with the
@@ -82,9 +78,10 @@ same names as the model's (`aec`, `burst_coincidence_ratio`, ...), or
 `nothing` if the file does not exist. `analysis` is the [analysis] section
 the model's connectivity is computed with: an error is thrown if the MEG's
 was computed with another band, orthogonalisation or envelope window,
-because the two could not be compared.
+because the two could not be compared. The burst measures are left out if
+the MEG's bursts were found with another method than `burst_method`.
 """
-function load_meg_connectivity(path::AbstractString, analysis::AbstractDict)
+function load_meg_connectivity(path::AbstractString, analysis::AbstractDict; burst_method::Symbol = :hmm)
     isfile(path) || return nothing
     saved = JLD2.load(path)
     for setting in ("band", "orthogonalisation", "envelope_window_s")
@@ -94,7 +91,12 @@ function load_meg_connectivity(path::AbstractString, analysis::AbstractDict)
             "$(analysis[setting]): rerun scripts/meg_functional_connectivity.jl with the same setting " *
             "(or leave the MEG out with --analysis.meg_fc=none)"))
     end
-    return Dict(Symbol(name) => matrix for (name, matrix) in saved["fc"])
+    fc = Dict(Symbol(name) => matrix for (name, matrix) in saved["fc"])
+    if get(saved, "burst_method", "hmm") != String(burst_method)
+        log_info("MEG bursts in $path were not found with the $burst_method method: burst coincidence not compared")
+        filter!(measure -> !startswith(String(first(measure)), "burst_"), fc)
+    end
+    return fc
 end
 
 """

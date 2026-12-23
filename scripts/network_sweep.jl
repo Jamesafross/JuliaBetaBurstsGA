@@ -40,7 +40,8 @@ sweep = config["sweep"]
 base_params, phenotype_file = load_phenotype_parameters(project_path(config["model"]["phenotype"]))
 connectome, weights = load_network_connectome(config)
 params = regional_parameters(base_params, number_of_regions(connectome), heterogeneity_settings_from_config(config))
-meg_fc = load_meg_connectivity(project_path(config["analysis"]["meg_fc"]), config["analysis"])
+meg_fc = load_meg_connectivity(project_path(config["analysis"]["meg_fc"]), config["analysis"];
+                               burst_method = burst_options.method)
 options = analysis_options(config; bursts = sweep["bursts"])
 plasticity = inhibitory_plasticity_from_config(config)
 

@@ -1,4 +1,22 @@
-# The HMM burst pipeline (HMMMAR.jl), used for the model and the MEG data.
+# How beta bursts are found, in the model and in the MEG data alike.
+
+[bursts]
+# "hmm":       a time-delay embedded HMM per trial or region (settings in [hmm])
+# "threshold": beta envelope above a threshold (settings in [threshold]), much faster
+# Each method has its own MEG reference: before the first run with a method, make it with
+#   ./run scripts/make_meg_reference.jl [DATA_DIR] --bursts.method=threshold
+method = "hmm"
+
+[threshold]
+# Settings of the threshold method (the ThresholdBursts folder, docs/src/threshold.md).
+# After changing them, rerun scripts/make_meg_reference.jl.
+new_fs = 100          # downsample to this rate (Hz)
+band = [13, 30]       # beta band (Hz)
+rule = "percentile"   # "percentile" of each envelope, or a multiple of its "median"
+percentile = 75       # used by rule = "percentile"
+median_multiple = 1.5 # used by rule = "median" (1.41 = the 75th percentile of noise)
+min_duration_ms = 100 # shorter bursts are dropped (100 ms = 2 cycles at 20 Hz); 50 lets many noise blips in
+merge_gap_ms = 0      # join bursts separated by a dip this short (0: never)
 
 [hmm]
 # Settings of the HMM burst pipeline (HMMMAR.jl), used for both the model
