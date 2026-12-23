@@ -46,8 +46,8 @@ function plot_sweep(path::AbstractString, couplings, velocities, values::Abstrac
     return path
 end
 
-"""Limit of a colour scale centred on 0: the 98th percentile of |value| over the off-diagonal of `matrices`."""
-function symmetric_limit(matrices)
+"""Top of a colour scale that starts at 0: the 98th percentile of |value| over the off-diagonal of `matrices`."""
+function colour_scale_top(matrices)
     values = [abs(x) for matrix in matrices for x in upper_triangle(matrix) if isfinite(x)]
     return isempty(values) ? 1.0 : max(quantile(values, 0.98), 1e-9)
 end
@@ -58,8 +58,12 @@ end
 The functional connectivity matrix of every sweep point: one column per
 coupling, one row per conduction velocity. `matrices[(g, v)]` is the matrix at
 coupling `g` and velocity `v`; points without one (blown up) stay empty. The
-left column shows the `structure`, and the MEG matrix below it if given. Each
-panel's title gives its correlation with the structure (and the MEG).
+left column shows the `structure`, and the MEG matrix below it if given, each
+with its own colour bar. Each model panel's title gives its correlation with
+the structure (and the MEG).
+
+Colours (inferno) run from 0 up, so negative values are black like 0; the
+diagonal is grey.
 
 With `shared_scale` every model matrix has the same colours, so the strength
 can be compared between points; without it each has its own scale, which shows
@@ -69,39 +73,38 @@ function plot_sweep_matrices(path::AbstractString, couplings, velocities, matric
                              structure::AbstractMatrix; meg = nothing, shared_scale::Bool = true,
                              label::AbstractString = "beta AEC")
     n_rows = max(length(velocities), meg === nothing ? 1 : 2)
-    figure = Figure(size = (230 * (length(couplings) + 1) + 90, 250 * n_rows + 60), fontsize = 13)
-    function matrix_panel!(row, column, matrix; title, colormap, colorrange)
+    figure = Figure(size = (230 * (length(couplings) + 1) + 160, 250 * n_rows + 60), fontsize = 13)
+    function matrix_panel!(row, column, matrix; title, top)
         axis = Axis(figure[row, column]; title, aspect = DataAspect(), yreversed = true)
         hidedecorations!(axis)
         shown = Float64.(matrix)
         shown[diagind(shown)] .= NaN
-        return heatmap!(axis, shown; colormap, colorrange, nan_color = :white)
+        return heatmap!(axis, shown; colormap = :inferno, colorrange = (0, top), nan_color = :grey60)
     end
 
-    matrix_panel!(1, 1, structure; title = "structure", colormap = :Blues,
-                  colorrange = (0, symmetric_limit([structure])))
+    # columns: structure and MEG, their colour bars, the couplings, the model's colour bar
+    image = matrix_panel!(1, 1, structure; title = "structure", top = colour_scale_top([structure]))
+    Colorbar(figure[1, 2], image; label = "scaled weight", height = Relative(0.8))
     if meg !== nothing
-        limit = symmetric_limit([meg])
-        matrix_panel!(2, 1, meg; title = "MEG (±$(round(limit; sigdigits = 2)))", colormap = Reverse(:RdBu),
-                      colorrange = (-limit, limit))
+        image = matrix_panel!(2, 1, meg; title = "MEG", top = colour_scale_top([meg]))
+        Colorbar(figure[2, 2], image; label = "MEG $label (negative: black)", height = Relative(0.8))
     end
 
-    common_limit = symmetric_limit(values(matrices))
+    common_top = colour_scale_top(values(matrices))
     for (row, v) in enumerate(velocities), (column, g) in enumerate(couplings)
         if !haskey(matrices, (g, v))
-            Label(figure[row, column + 1], "G $g, $v m/s\nblew up"; tellwidth = false, tellheight = false)
+            Label(figure[row, column + 2], "G $g, $v m/s\nblew up"; tellwidth = false, tellheight = false)
             continue
         end
         matrix = matrices[(g, v)]
-        limit = shared_scale ? common_limit : symmetric_limit([matrix])
+        top = shared_scale ? common_top : colour_scale_top([matrix])
         similarity(target) = round(connectivity_similarity(matrix, target); digits = 2)
         comparison = "r structure $(similarity(structure))" * (meg === nothing ? "" : ", MEG $(similarity(meg))")
-        scale = shared_scale ? "" : " (±$(round(limit; sigdigits = 2)))"
-        matrix_panel!(row, column + 1, matrix; title = "G $g, $v m/s$scale\n$comparison",
-                      colormap = Reverse(:RdBu), colorrange = (-limit, limit))
+        scale = shared_scale ? "" : " (0 to $(round(top; sigdigits = 2)))"
+        matrix_panel!(row, column + 2, matrix; title = "G $g, $v m/s$scale\n$comparison", top)
     end
-    shared_scale && Colorbar(figure[1:n_rows, length(couplings) + 2]; colormap = Reverse(:RdBu),
-                             colorrange = (-common_limit, common_limit), label)
+    shared_scale && Colorbar(figure[1:n_rows, length(couplings) + 3]; colormap = :inferno,
+                             colorrange = (0, common_top), label = "model $label (negative: black)")
     save(path, figure)
     return path
 end
