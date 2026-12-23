@@ -216,8 +216,9 @@ end
                      start_states = nothing) -> Matrix
 
 Simulate the network and return the output signal (`mass_model_current`) of every region
-(regions × samples) at `settings.sampling_rate`, after the buffer. This is
-the same output the GA uses for a single region.
+(regions × samples) at `settings.sampling_rate`, after the buffer, filtered to
+`[solver] output_band` (`filter_output!`). This is the same output the GA uses
+for a single region.
 
 `params` is either one `MassModelParameters` (the same for every region)
 or a vector with one per region (see `regional_parameters`), and `weights`
@@ -259,5 +260,5 @@ function simulate_network(params, connectome::Connectome, settings::NetworkSetti
             mean_rate_E === nothing || (mean_rate_E[i] += state[1] / n_samples)
         end
     end
-    return output
+    return filter_output!(output, settings.sampling_rate)
 end

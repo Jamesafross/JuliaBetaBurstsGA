@@ -53,8 +53,11 @@ re-evaluates the phenotypes saved in `GA_data/generations/Gen<GEN-1>` as generat
 
 A run that is carried on keeps the settings its scores depend on, as saved in its
 `config_latest.toml`: the MEG recording, statistics, scale and weights of
-`[fitness]`, its width and E-beta settings, and `[solver] output_currents`. An
-override on the command line still wins.
+`[fitness]`, its width and E-beta settings, and `[solver] output_currents` and
+`output_band` (the 1-48 Hz filter of the output, off for runs started before 23
+December 2026). An override on the command line still wins. CMA-ES, ABC, sweep and
+network fits that carry on keep their `output_band` too, and a network run uses
+the one its starting phenotype was fitted with.
 
 Wherever a run folder is given instead of a generation (`latest`,
 `--model.phenotype=GA_data_pooled`, `per_recording.jl`), the generation used is

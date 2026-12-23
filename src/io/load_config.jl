@@ -122,6 +122,9 @@ const CONFIG_SCHEMA = Dict{String,Vector{ConfigKey}}(
         # which synaptic currents make up the output signal (OUTPUT_CURRENTS in src/model/mass_model.jl)
         ConfigKey("output_currents", String, "all"; check = in(("all", "excitatory")),
                   rule = "\"all\" or \"excitatory\""),
+        # the band the output signal is filtered to (OUTPUT_BAND in src/model/output_filter.jl)
+        ConfigKey("output_band", Vector{Float64}, Float64[]; check = band -> is_output_band(band),
+                  rule = "[low, high] with 0 < low < high, or [] for no filter"),
     ],
     "hmm" => [
         ConfigKey("new_fs", Float64, 100.0; check = >(0), rule = "> 0"),
@@ -602,22 +605,25 @@ function keep_fitness_target_of_run!(cfg::AbstractDict, run_dir::AbstractString;
 end
 
 """
-    output_currents_of_phenotype(phenotype_path, default) -> String
+    output_settings_of_phenotype(phenotype_path, default) -> (; output_currents, output_band)
 
-The `[solver] output_currents` that the phenotype at `phenotype_path` (a file,
-a `Gen<g>` folder or a run folder) was fitted with, from the
-`config_latest.toml` of its run (`"all"` if that has none: the run is older
-than the setting). `default` if there is no saved config above it.
+The `[solver]` settings of the output signal that the phenotype at
+`phenotype_path` (a file, a `Gen<g>` folder or a run folder) was fitted with,
+from the `config_latest.toml` of its run. A run older than a setting used
+`"all"` currents and no filter (`[]`). If there is no saved config above the
+phenotype, they are those of `default` (a `[solver]` section).
 """
-function output_currents_of_phenotype(phenotype_path::AbstractString, default::AbstractString)
+function output_settings_of_phenotype(phenotype_path::AbstractString, default::AbstractDict)
+    settings_in(solver) = (output_currents = String(get(solver, "output_currents", "all")),
+                           output_band = Float64.(get(solver, "output_band", Float64[])))
     folder = abspath(phenotype_path)
     for _ in 1:5        # run/generations/Gen<g>/Phenotype<i>/phenotype<i>.json is the deepest
         saved_path = joinpath(folder, "config_latest.toml")
         isfile(saved_path) &&
-            return get(get(TOML.parsefile(saved_path), "solver", Dict{String,Any}()), "output_currents", "all")
+            return settings_in(get(TOML.parsefile(saved_path), "solver", Dict{String,Any}()))
         folder = dirname(folder)
     end
-    return default
+    return settings_in(default)
 end
 
 """
@@ -635,6 +641,28 @@ function keep_output_currents_of_run!(cfg::AbstractDict, run_dir::AbstractString
     any(arg -> startswith(arg, "--solver.output_currents="), args) && return cfg
     saved_solver = get(TOML.parsefile(saved_path), "solver", Dict{String,Any}())
     cfg["solver"]["output_currents"] = get(saved_solver, "output_currents", "all")
+    return cfg
+end
+
+"""
+    keep_output_band_of_run!(cfg, run_dir; args = String[]) -> cfg
+
+When a run is carried on, keep the `[solver] output_band` it started with, so
+its fitness values stay comparable: the value in `run_dir/config_latest.toml`,
+or no filter (`[]`) for a run saved before the setting existed.
+`--solver.output_band=...` in `args` still wins. Nothing changes if `run_dir`
+holds no saved config (a new run).
+"""
+function keep_output_band_of_run!(cfg::AbstractDict, run_dir::AbstractString; args = String[])
+    saved_path = joinpath(run_dir, "config_latest.toml")
+    isfile(saved_path) || return cfg
+    any(arg -> startswith(arg, "--solver.output_band="), args) && return cfg
+    saved_solver = get(TOML.parsefile(saved_path), "solver", Dict{String,Any}())
+    kept = Float64.(get(saved_solver, "output_band", Float64[]))
+    kept == cfg["solver"]["output_band"] ||
+        println("Output filter: ", isempty(kept) ? "none" : "$(kept[1])-$(kept[2]) Hz", ", as $run_dir started with. ",
+                "Use a new out_dir, or --solver.output_band=..., to change it.")
+    cfg["solver"]["output_band"] = kept
     return cfg
 end
 

@@ -52,5 +52,5 @@ src/network/network_config.jl): typos, wrong types and out-of-range values
 stop the run before anything is simulated. Each run saves the settings it
 used as one file, `<run folder>/config_latest.toml` (plus a dated copy), so
 you can always see what a run used. A restart reads the settings here again,
-except the `[fitness]` width and E-beta settings and `[solver] output_currents`,
-which it keeps from the run's saved file.
+except the `[fitness]` width and E-beta settings and `[solver] output_currents`
+and `output_band`, which it keeps from the run's saved file.

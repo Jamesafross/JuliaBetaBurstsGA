@@ -11,3 +11,6 @@ output_currents = "excitatory"   # the output signal: "excitatory" = currents on
                                  # gEE(VsynEE-vE) + gEI(VsynEI-vE), like the pyramidal-cell currents
                                  # MEG records; "all" = onto E and I (every run before 21 Dec 2026).
                                  # A restarted run keeps the value it started with.
+output_band = [1, 48]            # filter the output signal to this band (Hz), like the MEG recordings
+                                 # (VEf_b_1_48); [] = no filter (every run before 23 Dec 2026).
+                                 # A run that is carried on keeps the value it started with.

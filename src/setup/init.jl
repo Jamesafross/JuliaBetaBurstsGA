@@ -44,8 +44,19 @@ if basename(PROGRAM_FILE) in ("restart.jl", "pipeline.jl")
     keep_bursts_of_run!(cfg, joinpath(project_root, cfg["output"]["out_dir"]); args = ARGS)
 end
 
-# which synaptic currents make up the model's output signal ([solver] output_currents)
+# These carry on by themselves when their output folder already holds a run,
+# so they keep its output filter too.
+const RESUMABLE_PROGRAMS = Dict("restart.jl" => "output", "pipeline.jl" => "output", "cmaes.jl" => "cmaes",
+                                "abc.jl" => "abc", "sweep.jl" => "sweep")    # program => section with its out_dir
+if haskey(RESUMABLE_PROGRAMS, basename(PROGRAM_FILE))
+    section = RESUMABLE_PROGRAMS[basename(PROGRAM_FILE)]
+    keep_output_band_of_run!(cfg, joinpath(project_root, cfg[section]["out_dir"]); args = ARGS)
+end
+
+# which synaptic currents make up the model's output signal ([solver]
+# output_currents) and the band it is filtered to ([solver] output_band)
 set_output_currents!(cfg["solver"]["output_currents"])
+set_output_band!(cfg["solver"]["output_band"])
 
 # how bursts are found ([bursts], [hmm], [threshold]) and output options ([output])
 const burst_options   = burst_options_from_config(cfg)
