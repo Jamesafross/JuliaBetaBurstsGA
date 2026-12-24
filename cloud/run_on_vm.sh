@@ -26,9 +26,10 @@ echo "== $(date '+%Y-%m-%d %H:%M') per_recording.jl ended (exit $status) after $
 
 # Exit 0 = it ended by itself (a stop from systemctl or a pre-emption kills it).
 # The 30 minute floor stops a run that fails at once from switching the VM off at every boot.
-# An FC fit still going (cloud/gcp.sh fc-fit) keeps the VM on; it switches the VM off when it ends.
+# An FC fit or network fit still going (cloud/gcp.sh fc-fit, network-fit) keeps the VM on;
+# it switches the VM off when it ends.
 if [ $status -eq 0 ] && [ $minutes -ge 30 ] && [ ! -f "$HOME/ga_keep_on" ] &&
-   ! systemctl is-active -q ga-fc-fit.service; then
+   ! systemctl is-active -q ga-fc-fit.service && ! systemctl is-active -q ga-network-fit.service; then
     echo "== all runs ended: switching the VM off" >> per_recording.txt
     sudo /usr/sbin/poweroff
 fi

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Run the per-recording GA on a Google Cloud VM (spot, or on demand with GCP_SPOT=false), from your own computer.
+# Run the per-recording GA (and the FC and network fits) on a Google Cloud VM (spot, or on demand with GCP_SPOT=false), from your own computer.
 #
 #   cloud/gcp.sh create        make the VM (spot unless GCP_SPOT=false; it starts at once); tries other zones and machine types if there is no room
 #   cloud/gcp.sh setup         install Julia, clone the repo, install the packages (~20 min, once)
@@ -8,13 +8,19 @@
 #                              `run pooled --ga.num_trials=96` (runs already going stop and carry on later)
 #   cloud/gcp.sh status        is the VM running, was it pre-empted, which generation each run is at
 #   cloud/gcp.sh log [K]       follow per_recording.txt, or GA_data_rec<K>/console.txt (K = pooled: GA_data_pooled)
-#   cloud/gcp.sh pull          copy GA_data_rec*/, GA_data_pooled/ and FC_fit*/ back here (only what changed),
+#   cloud/gcp.sh pull          copy GA_data_rec*/, GA_data_pooled/, FC_fit*/ and Network_fit*/ back here (only what changed),
 #                              and any MEG reference file (meg_data/real_data_*.txt) that is missing here
 #   cloud/gcp.sh fc-fit [ARGS] (re)start programs/fc_fit.jl on the VM next to the GA, at low priority, with
 #                              these ARGS (default: the MICA-MICs Schaefer 100 fit to the fMRI FC, from the
 #                              pooled GA's best phenotype); copies data/connectome_mica_mics_*/ up first
 #   cloud/gcp.sh fc-log        follow the FC fit's output
 #   cloud/gcp.sh fc-halt       stop the FC fit (the GA runs carry on)
+#   cloud/gcp.sh network-fit [ARGS]   (re)start programs/network_fit.jl on the VM (the 78-region network
+#                              fitted to the MEG burst distributions) with these ARGS; without
+#                              --model.phenotype it starts from the pooled GA's best phenotype.
+#                              Copies data/connectome/ up first (or downloads it on the VM)
+#   cloud/gcp.sh network-log   follow the network fit's output
+#   cloud/gcp.sh network-halt  stop the network fit (anything else carries on)
 #   cloud/gcp.sh start         start the VM again (after a pre-emption, stop or budget stop): the runs carry on.
 #                              No machines left in its zone: tries other machine types, then moves it (with its disk)
 #   cloud/gcp.sh move          move the VM and its disk to another zone of the region
@@ -375,6 +381,9 @@ show_status() {
                systemctl is-enabled -q ga-fc-fit.service 2> /dev/null && \
                    { systemctl is-active ga-fc-fit.service | sed 's/^/  FC fit: /'; \
                      grep -a '^Generation ' $VM_REPO/fc_fit_console.txt | tail -n 1 | sed 's/^/    /'; }; \
+               systemctl is-enabled -q ga-network-fit.service 2> /dev/null && \
+                   { systemctl is-active ga-network-fit.service | sed 's/^/  network fit: /'; \
+                     grep -a '^Generation ' $VM_REPO/network_fit_console.txt | tail -n 1 | sed 's/^/    /'; }; \
                echo \"  started with: per_recording.jl \$(cat ~/ga_run_args 2> /dev/null)\"; \
                grep -aE '^(Starting|Fitting) ' $VM_REPO/per_recording.txt | tail -n 1 | sed 's/^/  /'; \
                systemctl is-active -q ga-runs.service || \
@@ -405,6 +414,7 @@ pull_results() {
     require_running_vm
     refresh_ssh_config
     rsync -avz --include="GA_data_rec*/***" --include="GA_data_pooled/***" --include="FC_fit*/***" \
+        --include="Network_fit*/***" \
         --exclude="*" "$SSH_HOST:$VM_REPO/" "$repo_dir/"
     # The MEG reference the runs were scored against, which the plots need. Only
     # files missing here are copied: the ones already here are never replaced.
@@ -413,7 +423,7 @@ pull_results() {
         --include="threshold_settings.toml" --exclude="*" \
         "$SSH_HOST:$VM_REPO/meg_data/" "$repo_dir/meg_data/"
     rsync -avz "$SSH_HOST:$VM_REPO/per_recording.txt" "$repo_dir/per_recording_cloud.txt" || true
-    echo "Copied into $repo_dir/GA_data_rec*/, GA_data_pooled/ and FC_fit*/"
+    echo "Copied into $repo_dir/GA_data_rec*/, GA_data_pooled/, FC_fit*/ and Network_fit*/"
 }
 
 # ---- FC fit next to the GA ---------------------------------------------------
@@ -457,6 +467,50 @@ start_fc_fit() {
            done; tail -n 12 $VM_REPO/fc_fit_console.txt; \
            systemctl is-active -q ga-fc-fit.service || echo 'The FC fit has STOPPED: see the error above.'"
     echo "Follow it with: cloud/gcp.sh fc-log    Results: cloud/gcp.sh pull (FC_fit_mica_mics_local/, a figure per generation)"
+}
+
+# ---- Network fit ------------------------------------------------------------
+# programs/network_fit.jl as its own service (ga-network-fit) on the VM: the
+# 78-region network fitted to the MEG burst distributions (duration, power,
+# rate), as on your own machine. It runs at nice 10 on NETWORK_FIT_THREADS
+# threads (default: every core), so GA runs on the same VM keep priority. It
+# restarts at boot like the GA (carrying on from its last generation) and
+# switches the VM off when it ends and nothing else is going.
+NETWORK_FIT_THREADS="${NETWORK_FIT_THREADS:-auto}"
+
+start_network_fit() {
+    require_running_vm
+    refresh_ssh_config
+    # The connectome is not in git: copy it up, or download it on the VM.
+    if compgen -G "$repo_dir/data/connectome/*.csv" > /dev/null; then
+        on_vm "mkdir -p $VM_REPO/data"
+        rsync -az "$repo_dir/data/connectome" "$SSH_HOST:$VM_REPO/data/"
+    fi
+    [ -f "$repo_dir/network.local.toml" ] && rsync -az "$repo_dir/network.local.toml" "$SSH_HOST:$VM_REPO/"
+    on_vm "git -C $VM_REPO pull -q --ff-only origin $GCP_BRANCH || echo 'Could not update the code on the VM: run cloud/gcp.sh setup'"
+    on_vm "ls $VM_REPO/data/connectome/*.csv > /dev/null 2>&1 || \
+           (cd $VM_REPO && \$(systemctl show -p Environment ga-runs.service | grep -o 'JULIA_BIN=[^ ]*' | cut -d= -f2) \
+                --project=. scripts/download_connectome.jl)"
+    local quoted=""
+    [ $# -gt 0 ] && quoted="$(printf '%q ' "$@")"
+    # the same Julia as the GA service
+    on_vm "julia_bin=\$(systemctl show -p Environment ga-runs.service | grep -o 'JULIA_BIN=[^ ]*' | cut -d= -f2); \
+           cp $VM_REPO/cloud/run_network_fit_on_vm.sh ~/run_network_fit_on_vm.sh && chmod +x ~/run_network_fit_on_vm.sh; \
+           printf '%s\n' '[Unit]' 'Description=JuliaBetaBurstsGA network fit (programs/network_fit.jl)' \
+               'After=network-online.target' 'Wants=network-online.target' '' '[Service]' \
+               \"User=\$(whoami)\" \"WorkingDirectory=\$HOME/$VM_REPO\" \"Environment=JULIA_BIN=\$julia_bin\" \
+               'Environment=NETWORK_FIT_THREADS=$NETWORK_FIT_THREADS' \"ExecStart=\$HOME/run_network_fit_on_vm.sh\" 'Restart=no' '' \
+               '[Install]' 'WantedBy=multi-user.target' | sudo tee /etc/systemd/system/ga-network-fit.service > /dev/null; \
+           sudo systemctl daemon-reload; \
+           echo $(printf '%q' "$quoted") > ~/network_fit_args && sudo systemctl enable ga-network-fit.service && \
+           sudo systemctl restart ga-network-fit.service"
+    echo "Waiting for the network fit to start (up to 3 minutes) ..."
+    on_vm "for i in \$(seq 36); do sleep 5; \
+               tail -n 30 $VM_REPO/network_fit_console.txt | grep -q '^\(Network fit\|Generation \|Evaluating\)' && break; \
+               systemctl is-active -q ga-network-fit.service || break; \
+           done; tail -n 12 $VM_REPO/network_fit_console.txt; \
+           systemctl is-active -q ga-network-fit.service || echo 'The network fit has STOPPED: see the error above.'"
+    echo "Follow it with: cloud/gcp.sh network-log    Results: cloud/gcp.sh pull (Network_fit*/)"
 }
 
 # ---- Budget guard: a budget that stops the VMs, not only emails -------------
@@ -603,6 +657,9 @@ case "${1:-}" in
     fc-fit) shift; start_fc_fit "$@" ;;
     fc-log) require_running_vm; on_vm "tail -n 40 -f $VM_REPO/fc_fit_console.txt" ;;
     fc-halt) require_running_vm; on_vm "sudo systemctl disable --now ga-fc-fit.service" && echo "FC fit stopped; the GA runs carry on." ;;
+    network-fit)  shift; start_network_fit "$@" ;;
+    network-log)  require_running_vm; on_vm "tail -n 40 -f $VM_REPO/network_fit_console.txt" ;;
+    network-halt) require_running_vm; on_vm "sudo systemctl disable --now ga-network-fit.service" && echo "Network fit stopped; anything else carries on." ;;
     start)  start_vm ;;
     move)   move_vm ;;
     halt)   require_running_vm; on_vm "sudo systemctl disable --now ga-runs.service" && echo "Runs stopped; the VM is still on (and billed)." ;;
@@ -613,5 +670,5 @@ case "${1:-}" in
             [ -n "${2:-}" ] || { echo "Usage: cloud/gcp.sh budget-guard AMOUNT   (or: budget-guard test)"; exit 1; }
             if [ "$2" = "test" ]; then test_budget_guard; else install_budget_guard "$2"; fi ;;
     ssh)    require_running_vm; gcloud compute ssh "$GCP_VM" --project="$GCP_PROJECT" --zone="$GCP_ZONE" ;;
-    *)      sed -n '2,27p' "$0"; exit 1 ;;
+    *)      sed -n '2,/^# Settings/p' "$0"; exit 1 ;;
 esac

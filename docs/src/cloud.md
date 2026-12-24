@@ -301,3 +301,31 @@ it at the limit, the VM switches itself off when the runs finish, and the
 auto-restart, which only acts on pre-emptions, simply has nothing to do.
 On-demand machines are also easier to get when spot ones are short, but a
 stockout can still happen; the fallbacks above apply to them too.
+
+## 13. The network fit on the VM
+
+    cloud/gcp.sh network-fit                       # from the pooled GA's best phenotype, settings from config/network
+    cloud/gcp.sh network-fit --model.phenotype=GA_data_rec1/generations/Gen80 --fit.out_dir=Network_fit_rec1
+    cloud/gcp.sh network-log                       # follow its output
+    cloud/gcp.sh network-halt                      # stop it
+    cloud/gcp.sh pull                              # copies Network_fit*/ back too
+
+This runs `programs/network_fit.jl`, the 78-region network fitted to the MEG
+burst distributions, as its own service (`ga-network-fit`) next to the GA
+runs. Any `--section.key=value` options go to `network_fit.jl` as on your own
+machine (e.g. `--fit.population_size=31 --fit.num_trials=2`). Without
+`--model.phenotype` it starts from the best phenotype of the latest finished
+generation of `GA_data_pooled`; give a phenotype file or a `Gen` folder that
+is on the VM (`push` copies `GA_data_rec*/` and `GA_data_pooled/`).
+
+- The connectome (`data/connectome/`, not in git) is copied up from here if
+  you have it, otherwise downloaded on the VM with
+  `scripts/download_connectome.jl`. `network.local.toml` is copied up too.
+- It uses every core (`NETWORK_FIT_THREADS=auto`; set e.g.
+  `NETWORK_FIT_THREADS=16` in your shell before `network-fit` for fewer),
+  at low priority, so GA runs on the same VM keep the cores they need. For
+  the fit alone, `cloud/gcp.sh halt` the GA runs first.
+- After a pre-emption or a restart it carries on from its last finished
+  generation (rerun with the same `--fit.out_dir`). When it ends and nothing
+  else is going, the VM switches itself off.
+- `status` shows whether it is going and its latest generation.
