@@ -25,6 +25,15 @@
         @test argmax(scores) == true_name && scores[true_name] > 0.5
         @test median(row_position_errors_mm(similarity, true_labels)) < 20
     end
+    nottingham = orders["nottingham"]
+    far_back = [-centre[2] for centre in region_centres_mm(nottingham)]
+    @test posterior_score(far_back, nottingham) ≈ 1
+    @test z_against_shuffles(labels -> posterior_score(far_back, labels), nottingham) > 4
+    @test sensorimotor_score(Float64.(in.(nottingham, Ref(("Precentral_L", "Postcentral_R")))), nottingham) > 0
+    alpha_wave = sin.(2π * 10 .* (1:6000) ./ 100)'
+    @test only(band_share(alpha_wave, 100, (8, 13))) > 0.95
+    block_pairs = [abs(i - j) == 39 ? 1.0 : 0.0 for i in 1:78, j in 1:78]
+    @test first(strongest_row_offsets(block_pairs)) == (39, 1.0)
     pairs_only = [a[1:end-2] == b[1:end-2] ? 1.0 : 0.0 for a in orders["aal"], b in orders["aal"]]
     @test homotopic_contrast(pairs_only, orders["aal"]) == (homotopic = 1.0, other = 0.0)
 

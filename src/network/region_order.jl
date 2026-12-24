@@ -4,6 +4,10 @@
 # regions are alike (part of each region's signal leaks into the next), so
 # their correlation falls with the distance between the regions. With the
 # right names on the rows this shows clearly; with wrong names it vanishes.
+# Recordings that were leakage-corrected before saving have little of this
+# left, so the check also uses the envelope correlations and two well-known
+# maps: alpha is strongest at the back of the head, beta over the sensorimotor
+# cortex.
 # Used by scripts/check_meg_region_order.jl.
 
 """
@@ -137,4 +141,55 @@ function homotopic_contrast(connectivity::AbstractMatrix, labels)
     homotopic = [connectivity[i, j] for i in left, j in right if same_region(i, j)]
     other = [connectivity[i, j] for i in left, j in right if !same_region(i, j)]
     return (homotopic = mean(homotopic), other = mean(other))
+end
+
+"""
+    band_share(data, fs, band) -> Vector
+
+Share of each region's 2-45 Hz power that lies in `band` (Hz).
+"""
+function band_share(data::AbstractMatrix, fs::Real, band)
+    window = round(Int, 2 * fs)
+    return map(axes(data, 1)) do region
+        signal = data[region, :]
+        spectrum = welch_pgram(signal .- mean(signal), window, window ÷ 2; fs, window = hanning)
+        power_in(low, high) = sum(spectrum.power[low .<= spectrum.freq .<= high])
+        power_in(band...) / power_in(2, 45)
+    end
+end
+
+region_centres_mm(labels) = [AAL78_REGION_CENTRES_MM[label[1:end-2]][endswith(label, "_L") ? 1 : 2] for label in labels]
+
+"""Rank correlation of a per-region value with how far back in the head the region is."""
+posterior_score(values, labels) = -corspearman(values, [centre[2] for centre in region_centres_mm(labels)])
+
+"""Minus the rank correlation of a per-region value with the distance to the nearest pre- or postcentral gyrus."""
+function sensorimotor_score(values, labels)
+    distances = region_distances_mm(labels)
+    sensorimotor = findall(in(("Precentral_L", "Precentral_R", "Postcentral_L", "Postcentral_R")), labels)
+    return -corspearman(values, [minimum(distances[region, sensorimotor]) for region in eachindex(labels)])
+end
+
+"""
+    z_against_shuffles(score, labels; n_shuffles = 500) -> Float64
+
+`score(labels)` in standard deviations above its mean over random region
+orders, so different kinds of score can be compared.
+"""
+function z_against_shuffles(score, labels; n_shuffles::Integer = 500)
+    shuffled = [score(shuffle(Xoshiro(k), labels)) for k in 1:n_shuffles]
+    return (score(labels) - mean(shuffled)) / std(shuffled)
+end
+
+"""
+    strongest_row_offsets(connectivity; top = 5) -> Vector of (offset, mean connectivity)
+
+Mean connectivity of rows `offset` apart, the highest first (offsets with
+at least 20 pairs). Needs no region names: with a left block and then a right
+block, the two copies of a region are 39 rows apart, so 39 stands out.
+"""
+function strongest_row_offsets(connectivity::AbstractMatrix; top::Integer = 5)
+    n = size(connectivity, 1)
+    offsets = [(offset, mean(diag(connectivity, offset))) for offset in 1:n-20]
+    return first(sort(offsets; by = last, rev = true), top)
 end
