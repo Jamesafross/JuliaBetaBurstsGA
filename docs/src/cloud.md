@@ -317,6 +317,8 @@ machine (e.g. `--fit.population_size=31 --fit.num_trials=2`). Without
 `--model.phenotype` it starts from the best phenotype of the latest finished
 generation of `GA_data_pooled`; give a phenotype file or a `Gen` folder that
 is on the VM (`push` copies `GA_data_rec*/` and `GA_data_pooled/`).
+All regions get the same parameters (`--fit.spread_parameters=[]`, no fitted
+regional spread) unless you pass `--fit.spread_parameters=[...]` yourself.
 
 - The connectome (`data/connectome/`, not in git) is copied up from here if
   you have it, otherwise downloaded on the VM with

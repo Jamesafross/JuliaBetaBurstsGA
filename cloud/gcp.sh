@@ -17,7 +17,8 @@
 #   cloud/gcp.sh fc-halt       stop the FC fit (the GA runs carry on)
 #   cloud/gcp.sh network-fit [ARGS]   (re)start programs/network_fit.jl on the VM (the 78-region network
 #                              fitted to the MEG burst distributions) with these ARGS; without
-#                              --model.phenotype it starts from the pooled GA's best phenotype.
+#                              --model.phenotype it starts from the pooled GA's best phenotype; identical
+#                              nodes (--fit.spread_parameters=[]) unless ARGS set spread_parameters.
 #                              Copies data/connectome/ up first (or downloads it on the VM)
 #   cloud/gcp.sh network-log   follow the network fit's output
 #   cloud/gcp.sh network-halt  stop the network fit (anything else carries on)
@@ -491,8 +492,10 @@ start_network_fit() {
     on_vm "ls $VM_REPO/data/connectome/*.csv > /dev/null 2>&1 || \
            (cd $VM_REPO && \$(systemctl show -p Environment ga-runs.service | grep -o 'JULIA_BIN=[^ ]*' | cut -d= -f2) \
                 --project=. scripts/download_connectome.jl)"
-    local quoted=""
-    [ $# -gt 0 ] && quoted="$(printf '%q ' "$@")"
+    # Identical nodes (no fitted regional spread) unless the arguments say otherwise.
+    [[ " $* " == *"--fit.spread_parameters"* ]] || set -- '--fit.spread_parameters=[]' "$@"
+    local quoted
+    quoted="$(printf '%q ' "$@")"
     # the same Julia as the GA service
     on_vm "julia_bin=\$(systemctl show -p Environment ga-runs.service | grep -o 'JULIA_BIN=[^ ]*' | cut -d= -f2); \
            cp $VM_REPO/cloud/run_network_fit_on_vm.sh ~/run_network_fit_on_vm.sh && chmod +x ~/run_network_fit_on_vm.sh; \
