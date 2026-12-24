@@ -409,6 +409,18 @@ end
     @test filesize(path) > 10_000
 end
 
+@testset "sweep map ticks" begin
+    @test short_labels([0.0, 0.2222222, 12.88888889, 5.0, 0.5]) == ["0", "0.22", "12.89", "5", "0.5"]
+    @test short_labels([0.001, 0.002]) == ["0.001", "0.002"]    # not both "0"
+    @test short_labels([5.0, Inf]) == ["5", "Inf"]
+    @test short_labels(1:3) == ["1", "2", "3"]
+    couplings = range(0, 2; length = 20)
+    @test grid_ticks(couplings, 10) == (1:2:19, short_labels(couplings)[1:2:19])
+    @test grid_ticks([0.1, 0.2], 10) == (1:1:2, ["0.1", "0.2"])
+    path = plot_sweep(joinpath(mktempdir(), "map.png"), couplings, range(2, 20; length = 20), rand(20, 20); label = "map")
+    @test filesize(path) > 10_000
+end
+
 @testset "burst summaries skip regions without bursts" begin
     @test finite_mean([1.0, NaN, 3.0]) == 2.0 && isnan(finite_mean([NaN]))
     @test count_silent_regions([1.0, 0.1, NaN, 0.2]) == 2
