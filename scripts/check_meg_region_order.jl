@@ -44,7 +44,7 @@ orders = candidate_region_orders()
 println("Region order check on $(length(files)) recordings in $data_dir")
 @printf("mean |r| between regions: %.3f\n\n", mean(upper_triangle(similarity)))
 
-fc_path = path_in_project(project_root, load_network_config()["analysis"]["meg_fc"])
+fc_path = path_in_project(project_root, load_network_config(; args = filter(startswith("--"), ARGS))["analysis"]["meg_fc"])
 beta_aec = isfile(fc_path) ? JLD2.load(fc_path, "fc")["aec"] : nothing
 
 @printf("%-34s %9s   %-20s %9s   %s\n", "order", "closeness", "(each recording)", "row error", "homotopic / other AEC")
@@ -67,5 +67,5 @@ if closeness_score(similarity, best_labels) <= maximum(shuffled_scores)
 else
     println("Best fit: $best_name")
 end
-configured = load_network_config()["connectome"]["region_order"]
+configured = load_network_config(; args = filter(startswith("--"), ARGS))["connectome"]["region_order"]
 println("config/network's connectome.region_order is \"$configured\".")
