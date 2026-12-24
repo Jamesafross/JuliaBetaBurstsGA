@@ -31,7 +31,8 @@ function analyse_recording(data::AbstractMatrix, fs::Real; band = (13, 30),
     if bursts
         found = burst_stats(resampled, analysis_fs, burst_options)
         burst_mask = found.burst_mask
-        region_stats = (; found.duration, found.power, found.num_bursts, found.interval, found.fraction_bursting)
+        region_stats = (; found.duration, found.power, found.num_bursts, found.interval, found.fraction_bursting,
+                        found.collapsed)
     end
     fc = functional_connectivity(resampled, analysis_fs; band, orthogonalisation,
                                  window_s = envelope_window_s, burst_mask)

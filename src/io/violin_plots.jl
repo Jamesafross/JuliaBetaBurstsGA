@@ -31,22 +31,24 @@ function meg_stat_values(meg_data_dir::AbstractString, name::Symbol, recording::
 end
 
 """
-    plot_generation_violins(path, gen_dir, top, meg_data_dir; gen, fitness, recording) -> path
+    plot_generation_violins(path, gen_dir, top, meg_data_dir; gen, fitness, recording, names, figure_title) -> path
 
 One panel per burst statistic, each with a violin for the MEG data (regions)
 and one per phenotype in `top` (its simulated trials), in rank order. The
 MEG median is drawn as a dashed line across each panel. The MEG violin shows
 the recording the run is fitted to (`recording`, default [fitness] recording;
-0 = all recordings).
+0 = all recordings). `names` (one per phenotype) replaces the "#i" labels,
+and `figure_title` the title above the panels.
 """
 function plot_generation_violins(path::AbstractString, gen_dir::AbstractString,
                                  top::AbstractVector{<:Integer}, meg_data_dir::AbstractString;
                                  gen = "", fitness = nothing,
-                                 recording::Integer = get(fitness_options, :recording, 0))
+                                 recording::Integer = get(fitness_options, :recording, 0),
+                                 names = ["#$i" for i in top], figure_title = nothing)
     meg_label = recording == 0 ? "MEG" : "MEG rec $recording"
-    labels = vcat(meg_label, ["#$i" for i in top])
+    labels = vcat(meg_label, names)
     if fitness !== nothing
-        labels[2:end] .= ["#$i\n$(fmt(f))" for (i, f) in zip(top, fitness)]
+        labels[2:end] .= ["$name\n$(fmt(f))" for (name, f) in zip(names, fitness)]
     end
     # The MEG data first, then each phenotype's simulated trials.
     colors = vcat([:gray60], Makie.wong_colors()[mod1.(1:length(top), 7)])
@@ -75,7 +77,8 @@ function plot_generation_violins(path::AbstractString, gen_dir::AbstractString,
         end
         xlims!(ax, 0.4, length(labels) + 0.6)
     end
-    Label(fig[0, :], "Generation $gen: best phenotypes (simulated trials) vs $meg_label (regions)";
+    figure_title === nothing && (figure_title = "Generation $gen: best phenotypes (simulated trials) vs $meg_label (regions)")
+    Label(fig[0, :], figure_title;
           fontsize = 18, font = :bold)
     save(path, fig)
     return path
