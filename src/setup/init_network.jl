@@ -55,16 +55,25 @@ let solver = burst_config["solver"],
 end
 
 """
-    load_network_connectome(config) -> (connectome, scaled_weights)
+    load_network_connectome(config; homotopic_boost) -> (connectome, scaled_weights)
 
 The connectome in the configured region order, and its weights scaled as
-configured (see `scale_weights`).
+configured (see `scale_weights`), with the configured homotopic boost or
+the one given.
 """
-function load_network_connectome(config::AbstractDict)
+function load_network_connectome(config::AbstractDict; homotopic_boost::Real = config["connectome"]["homotopic_boost"])
     c = config["connectome"]
     connectome = load_connectome(project_path(c["dir"]); region_order = c["region_order"])
+    pairs = homotopic_pairs(connectome.labels)
+    if homotopic_boost > 0
+        isempty(pairs) && error("homotopic_boost needs region names ending in _L and _R, and $(c["dir"]) has no such pairs")
+        2 * length(pairs) == number_of_regions(connectome) || println("Homotopic boost: only $(2 * length(pairs)) of ",
+            "$(number_of_regions(connectome)) regions have a partner of the same name in the other hemisphere")
+        any(((i, j),) -> connectome.tract_lengths_mm[i, j] == 0, pairs) &&
+            println("Homotopic boost: WARNING, some boosted connections have no tract length, so no conduction delay")
+    end
     weights = scale_weights(connectome.weights; transform = c["weight_transform"],
-                            normalisation = c["weight_normalisation"])
+                            normalisation = c["weight_normalisation"], homotopic_pairs = pairs, homotopic_boost)
     return connectome, weights
 end
 

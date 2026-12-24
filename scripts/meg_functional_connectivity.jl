@@ -4,7 +4,7 @@
 #
 # Reads every .mat/.jld2 file in DATA_DIR (regions × time, as for
 # make_meg_reference.jl; sampling rate and variable name from [meg] in
-# config/ga), computes the same measures as network.jl (beta AEC with the
+# config/ga), computes the same measures as network.jl (beta coherence, beta AEC with the
 # orthogonalisation in config/network, and burst coincidence), averages
 # them over the files and saves meg_data/meg_functional_connectivity.jld2
 # (or the path in config/network's analysis.meg_fc).
@@ -38,8 +38,11 @@ JLD2.jldsave(output_path; fc = Dict(string(k) => v for (k, v) in pairs(fc)),
              region_order = network_config["connectome"]["region_order"],
              burst_method = String(burst_options.method))
 
-println("Mean beta AEC (off-diagonal): ", round(mean(upper_triangle(fc.aec)); digits = 4))
-println(describe_meg_ceiling([result.fc.aec for result in results]))
+for measure in (:coherence, :imaginary_coherence, :aec)
+    label = FC_MEASURE_NAMES[string(measure)]
+    println("Mean $label (off-diagonal): ", round(mean(upper_triangle(fc[measure])); digits = 4))
+    println("  ", describe_meg_ceiling([result.fc[measure] for result in results]; label))
+end
 if haskey(fc, :burst_coincidence_ratio)
     println("Mean burst coincidence ratio (1 = chance): ",
             round(mean(filter(isfinite, upper_triangle(fc.burst_coincidence_ratio))); digits = 3))

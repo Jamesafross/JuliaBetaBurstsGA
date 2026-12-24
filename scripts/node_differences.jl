@@ -35,6 +35,7 @@ base_params, phenotype_file = load_phenotype_parameters(project_path(config["mod
 connectome, weights = load_network_connectome(config)
 meg_fc = load_meg_connectivity(project_path(config["analysis"]["meg_fc"]), config["analysis"];
                                burst_method = burst_options.method)
+fc_measure = Symbol(config["analysis"]["fc_measure"])
 options = analysis_options(config; bursts = sweep["bursts"])
 plasticity = plasticity_from_config(config)
 settings = network_settings_from_config(config; duration_ms = sweep["duration_ms"])
@@ -78,7 +79,9 @@ function summarise_point(spread, pattern, params, trials)
     JLD2.jldsave(joinpath(output_dir, "spread$(spread)_pattern$(pattern).jld2");
                  fc = Dict(string(name) => matrix for (name, matrix) in pairs(fc)), spread, pattern,
                  parameter = string(parameter), regional_values = [getfield(p, parameter) for p in params])
-    row["mean_aec"] = mean(upper_triangle(fc.aec))
+    for measure in Symbol.(keys(FC_MEASURE_NAMES))
+        row["mean_$measure"] = mean(upper_triangle(fc[measure]))
+    end
     merge!(row, compare_with_meg(fc, meg_fc, weights))
     if first(trials).burst_stats !== nothing
         trial_mean(measure) = finite_mean([measure(trial.burst_stats) for trial in trials])
@@ -124,18 +127,20 @@ for name in filter(!startswith("meg_vs_"), measure_names)
     plot_sweep(joinpath(output_dir, "$name.png"), spreads, patterns, values;
                label = name, xlabel = "spread of $parameter (fraction of its GA range)", ylabel = "pattern")
 end
-matrices = Dict(point => JLD2.load(joinpath(output_dir, "spread$(point[1])_pattern$(point[2]).jld2"), "fc")["aec"]
+matrices = Dict(point => JLD2.load(joinpath(output_dir, "spread$(point[1])_pattern$(point[2]).jld2"), "fc")[string(fc_measure)]
                 for (point, row) in zip(grid, rows) if !row["blew_up"])
-meg_aec = meg_fc === nothing || size(meg_fc[:aec]) != size(weights) ? nothing : meg_fc[:aec]
+meg = meg_matrix(meg_fc, fc_measure)
+meg !== nothing && size(meg) != size(weights) && (meg = nothing)
 if !isempty(matrices)
     for (file, shared_scale) in (("fc_matrices.png", true), ("fc_matrices_own_scale.png", false))
-        plot_sweep_matrices(joinpath(output_dir, file), spreads, patterns, matrices, weights; meg = meg_aec, shared_scale,
+        plot_sweep_matrices(joinpath(output_dir, file), spreads, patterns, matrices, weights; meg, shared_scale,
+                            label = FC_MEASURE_NAMES[string(fc_measure)],
                             point_name = (spread, pattern) -> "spread $spread, pattern $pattern")
     end
 end
 
 # the mean and range over patterns, to compare the sizes with the chance changes at spread 0
-for name in filter(in(("model_vs_structure_aec", "model_vs_meg_aec")), measure_names)
+for name in filter(in(("model_vs_structure_$fc_measure", "model_vs_meg_$fc_measure")), measure_names)
     println("$name: mean over patterns (lowest to highest)")
     for spread in spreads
         values = filter(isfinite, [get(row, name, NaN) for row in rows if row["spread"] == spread])

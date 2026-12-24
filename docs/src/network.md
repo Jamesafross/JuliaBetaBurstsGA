@@ -13,7 +13,12 @@ velocity (m/s). See `src/network/network_model.jl`.
 
 **Connectivity.** Computed the same way for the model and the MEG, at 100 Hz:
 
-- beta (13-30 Hz) amplitude envelope correlation (AEC), with the signals
+- beta (13-30 Hz) coherence, the measure of Finger et al. (2016, PLoS Comput
+  Biol 12:e1005025): how constant the phase difference between two regions is.
+  It is what figures and "best match" lines show by default
+  (`[analysis] fc_measure`), and it keeps zero-lag coupling;
+- beta imaginary coherence: the part of it that is not at zero lag;
+- beta amplitude envelope correlation (AEC), with the signals
   orthogonalised first as MEG leakage correction requires (pairwise by
   default, or symmetric/none), envelopes averaged in 1 s windows;
 - burst coincidence: how much more often two regions are in their HMM burst
@@ -46,7 +51,24 @@ leakage of their neighbours' connections. Burst coincidence comes from the
 signals before orthogonalisation, so leakage raises the MEG's and not the
 model's: trust the AEC comparison over that one.
 
-The MEG script and the sweep print how well the recordings' AECs agree with
+**Coherence or AEC?** For the coherence, step 2 is the same; then the analytic
+signals `A` (Hilbert transform) give `|⟨A_m · conj(A_n)⟩| / √(⟨|A_m|²⟩ ⟨|A_n|²⟩)`,
+averaged over the whole recording, without orthogonalisation or windows. The
+paper found its model matched EEG far better with coherence (r = 0.67) than
+with the measures that ignore zero-lag coupling (r = 0.10 to 0.18, imaginary
+coherence 0.10) and argues that much real coupling is near zero lag. But
+source leakage is also at zero lag: it raises the MEG's coherence between
+neighbouring regions, and the model has none. Neighbours are strongly
+connected in the structure too, so part of a high r with the coherence can come
+from leakage alone. All measures are computed on every run: trust a
+better coherence match more if the imaginary coherence or AEC match improves
+as well. `network_fit.jl` and `fc_fit.jl` still use the AEC.
+
+The MEG file must have the same measures: one made before the coherence was
+added needs `scripts/meg_functional_connectivity.jl` run again (the scripts
+say so, and carry on without the MEG).
+
+The MEG script and the sweep print how well the recordings' matrices agree with
 each other, and from that roughly the highest r a perfect model could reach.
 
 ## Steps
@@ -68,12 +90,12 @@ with `--section.key=value`). The HMM settings come from `[hmm]` in
   `connectivity.png` (structure, model and MEG matrices), `burst_stats.csv`
   per region, and the simulation and matrices as `.jld2`.
 - `scripts/network_sweep.jl` runs every `[sweep]` combination of global
-  coupling and velocity (shorter runs, grid points in parallel) and writes
+  coupling, velocity and, if given, homotopic boost (shorter runs, grid points in parallel) and writes
   `Network_data/sweep_<time>/sweep_results.csv` and a map per measure
-  (`model_vs_meg_aec.png` is the one to look at). `[sweep] num_trials` runs each
+  (`model_vs_meg_coherence.png` and `model_vs_meg_aec.png` are the ones to look at). `[sweep] num_trials` runs each
   point several times on different noise and averages the FC matrices.
   `fc_matrices.png` shows the
-  model AEC matrix at every grid point on one colour scale, and
+  model FC matrix (`[analysis] fc_measure`) at every grid point on one colour scale, and
   `fc_matrices_own_scale.png` each on its own. For a sweep that was run
   before these figures existed: `./run scripts/plot_sweep_fc.jl [SWEEP_DIR]`
   (default: the latest).
@@ -104,6 +126,19 @@ analyse (the HMM per region). A 60 s sweep point without bursts takes about
   inhibitory population (feed-forward inhibition), 0 by default.
 - `connectome.weight_transform` / `weight_normalisation`: how the streamline
   counts become weights (log and average total input 1 by default).
+- `connectome.homotopic_boost` (h, off by default): strengthens the connection
+  of each region with its mirror region in the other hemisphere, which
+  tractography underestimates, as Finger et al. (2016) do. It adds `h ×` the
+  regions' total input (average of the two) to the log weights before they are
+  normalised, so the average total input stays 1 and G means the same at any
+  h. Tract lengths, so delays, stay as they are. The paper used 0.1 (its fit
+  rose from r = 0.65 to 0.67). In the AAL connectome a mirror connection is
+  about 2% of a region's input, so h = 0.1 makes it about 6 times stronger. The
+  pairs are found from the region names (`_L`/`_R`), whatever the region order.
+  In the Schaefer parcellations regions of the same name are not exact
+  mirror images, so use it with AAL only.
+  Sweep it with `"--sweep.homotopic_boost=[0,0.1,0.2]"`: the maps and matrices
+  of each boost get `_h<boost>` in their names.
 - `[heterogeneity]` (off by default): regional differences in the
   parameters, either a random spread of chosen parameters (as a fraction of
   their GA range) or a scaling by a regional map from a file

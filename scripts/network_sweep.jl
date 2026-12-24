@@ -1,4 +1,4 @@
-# Sweep the global coupling and the conduction velocity of the network.
+# Sweep the global coupling, the conduction velocity and the homotopic boost of the network.
 #
 #   julia -t auto scripts/network_sweep.jl [--section.key=value ...]
 #
@@ -8,15 +8,20 @@
 # For every combination of [sweep] global_coupling × conduction_velocity in
 # config/network, simulates the network for [sweep] duration_ms (other settings
 # as in config/network), computes its functional connectivity and records:
-# mean AEC, how well the model AEC matches the MEG AEC and the structure,
+# mean FC, how well the model FC matches the MEG FC and the structure (for the beta
+# coherence, imaginary coherence and AEC),
 # and, with [sweep] bursts = true, burst statistics, burst coincidence, how
 # many regions are silent (burst rate under 0.2 per s, or none) and how the
 # burst rate follows each region's total input weight (a strong correlation
 # means the coupling is shifting regions by how well connected they are).
+# With several values in [sweep] homotopic_boost (e.g. "--sweep.homotopic_boost=[0,0.1,0.2]")
+# the grid is repeated for each boost of the left-right mirror connections (see
+# `boost_homotopic!` in src/network/connectome.jl). "Structure" is always the boosted one, so
+# meg_vs_structure_* also tells how much the boost alone brings the structure closer to the MEG.
 # With [sweep] num_trials > 1 each point is run that many times on different
 # noise and the FC matrices are averaged (as the MEG's are over recordings)
 # before they are compared, which averages out noise; the burst measures are
-# averaged too, and aec_between_trials says how alike the trials' AECs are.
+# averaged too, and <measure>_between_trials says how alike the trials' FCs are.
 # mean_rE_hz and rE_spread_hz are the mean and the standard deviation over
 # regions of the excitatory rate: the spread shows how far the coupling pulls
 # regions apart.
@@ -35,12 +40,13 @@
 #
 # Writes Network_data/sweep_<timestamp>/:
 #   sweep_results.csv          one row per grid point
-#   point_G<g>_v<v>.jld2       connectivity matrices of each point (and each trial's AEC,
+#   point_G<g>_v<v>.jld2       connectivity matrices of each point (and each trial's FC,
 #                              and with plasticity the learned values and their course)
 #   <measure>.png              a map of each measure over the grid
-#   fc_matrices.png            the beta AEC matrix of every point, on one colour scale
+#   fc_matrices.png            the FC matrix ([analysis] fc_measure) of every point, on one colour scale
 #   fc_matrices_own_scale.png  the same, each matrix on its own colour scale
 #   network.toml               the settings used
+# (with several homotopic boosts, the maps, matrices and point files of each have _h<boost> in their names)
 # and with bursts on:
 #   burst_fitness.png          the fitness against the MEG burst statistics over the grid
 #   violins_best.png           burst statistics of the best points vs the MEG
@@ -57,30 +63,38 @@ sweep = config["sweep"]
 const fitness_options = merge(fitness_options_from_config(burst_config), (; e_beta_weight = 0.0))
 const PENALTY_FITNESS = 1e9   # fitness of a point without bursts, as in the GA (the plots skip these)
 base_params, phenotype_file = load_phenotype_parameters(project_path(config["model"]["phenotype"]))
-connectome, weights = load_network_connectome(config)
+couplings, velocities = sweep["global_coupling"], sweep["conduction_velocity"]
+boosts = isempty(sweep["homotopic_boost"]) ? [config["connectome"]["homotopic_boost"]] : sweep["homotopic_boost"]
+connectome, _ = load_network_connectome(config)
+# the scaled weights at each boost
+const weights_at = Dict(boost => last(load_network_connectome(config; homotopic_boost = boost)) for boost in boosts)
+"""What the file names of one boost end in (nothing extra when there is only one)."""
+boost_suffix(boost) = length(boosts) > 1 ? "_h$boost" : ""
+const fc_measures = (:coherence, :imaginary_coherence, :aec)
+const shown_measure = Symbol(config["analysis"]["fc_measure"])
 params = regional_parameters(base_params, number_of_regions(connectome), heterogeneity_settings_from_config(config))
 meg_fc = load_meg_connectivity(project_path(config["analysis"]["meg_fc"]), config["analysis"];
                                burst_method = burst_options.method)
 options = analysis_options(config; bursts = sweep["bursts"])
 plasticity = plasticity_from_config(config)
 
-couplings, velocities = sweep["global_coupling"], sweep["conduction_velocity"]
-grid = [(g, v) for g in couplings for v in velocities]
+grid = [(g, v, boost) for boost in boosts for g in couplings for v in velocities]
 
 sweep_dir = joinpath(network_data_dir, "sweep_" * Dates.format(now(), "yyyymmdd-HHMMSS"))
 mkpath(sweep_dir)
 open(io -> TOML.print(io, config; sorted = true), joinpath(sweep_dir, "network.toml"), "w")
 open(io -> TOML.print(io, burst_config; sorted = true), joinpath(sweep_dir, "config_latest.toml"), "w")
 points_dir = generation_dir(sweep_dir, 1)
-println("Sweep of $(length(grid)) points ($(length(couplings)) couplings × $(length(velocities)) velocities), ",
+println("Sweep of $(length(grid)) points ($(length(couplings)) couplings × $(length(velocities)) velocities × ",
+        "$(length(boosts)) homotopic boosts), ",
         "$(sweep["num_trials"]) × $(sweep["duration_ms"] / 1000) s each, parameters from $phenotype_file")
-println("  global coupling $(join(couplings, ", "))  ·  conduction velocity $(join(velocities, ", ")) m/s")
+println("  global coupling $(join(couplings, ", "))  ·  conduction velocity $(join(velocities, ", ")) m/s",
+        "  ·  homotopic boost $(join(boosts, ", "))")
+meg_shown = meg_matrix(meg_fc, shown_measure)
 
-"""Total input weight of each region (row sums of the scaled weights)."""
-const input_weight = vec(sum(weights; dims = 2))
-
-"""Correlation of the burst rate with the regions' total input weight (regions with a rate only)."""
-function rate_vs_input_weight(rates)
+"""Correlation of the burst rate with the regions' total input weight, the row sums of `weights` (regions with a rate only)."""
+function rate_vs_input_weight(rates, weights)
+    input_weight = vec(sum(weights; dims = 2))
     has_rate = isfinite.(rates)
     count(has_rate) > 2 || return NaN
     return cor(rates[has_rate], input_weight[has_rate])
@@ -96,10 +110,10 @@ Simulate and analyse one trial of a grid point: the network with parameters
 without plasticity), and noise seed [simulation] seed + trial - 1. Returns
 `nothing` if it blew up.
 """
-function run_trial(point_params, learned, global_coupling, conduction_velocity, trial)
+function run_trial(point_params, learned, global_coupling, conduction_velocity, boost, trial)
     settings = point_settings(global_coupling, conduction_velocity)
     mean_rate_E = zeros(number_of_regions(connectome))
-    output = simulate_network(point_params, connectome, settings; weights, mean_rate_E,
+    output = simulate_network(point_params, connectome, settings; weights = weights_at[boost], mean_rate_E,
                               start_states = start_states_after(learned),
                               seed = config["simulation"]["seed"] + trial - 1)
     all(isfinite, output) || return nothing
@@ -137,7 +151,8 @@ function score_point_bursts!(row, k, trials)
         JSON3.write(io, Dict("current_fitness" => isfinite(fitness) ? fitness : PENALTY_FITNESS,
                              "fitness_history" => [isfinite(fitness) ? fitness : PENALTY_FITNESS],
                              "global_coupling" => row["global_coupling"],
-                             "conduction_velocity" => row["conduction_velocity"]))
+                             "conduction_velocity" => row["conduction_velocity"],
+                             "homotopic_boost" => row["homotopic_boost"]))
     end
     return row
 end
@@ -148,15 +163,19 @@ averaged over trials (as the MEG's is over recordings), and each burst
 measure averaged over trials. Saves the averaged matrices. `learned` is what
 the plasticity learned (`nothing` when off).
 """
-function summarise_grid_point(k, global_coupling, conduction_velocity, trials, learned)
+function summarise_grid_point(k, global_coupling, conduction_velocity, boost, trials, learned)
+    weights = weights_at[boost]
     row = Dict{String,Any}("point" => k, "global_coupling" => global_coupling,
-                           "conduction_velocity" => conduction_velocity, "blew_up" => any(isnothing, trials))
+                           "conduction_velocity" => conduction_velocity, "homotopic_boost" => boost,
+                           "blew_up" => any(isnothing, trials))
     row["blew_up"] && return row
     trial_fcs = [trial.fc for trial in trials]
     fc = average_connectivity(trial_fcs)
-    JLD2.jldsave(joinpath(sweep_dir, "point_G$(global_coupling)_v$(conduction_velocity).jld2");
+    JLD2.jldsave(joinpath(sweep_dir, "point_G$(global_coupling)_v$(conduction_velocity)$(boost_suffix(boost)).jld2");
                  fc = Dict(string(k) => v for (k, v) in pairs(fc)), global_coupling, conduction_velocity,
+                 homotopic_boost = boost,
                  trial_aecs = [trial_fc.aec for trial_fc in trial_fcs],
+                 trial_coherences = [trial_fc.coherence for trial_fc in trial_fcs],
                  (learned === nothing ? (;) : (; learned_parameter = string(learned.name), learned_values = learned.values,
                                                learned_history = learned.history,
                                                target_rate_E = learned.target_rate))...)
@@ -171,16 +190,19 @@ function summarise_grid_point(k, global_coupling, conduction_velocity, trials, l
             println("  G $global_coupling, $conduction_velocity m/s: WARNING, with the learned values frozen the rates ",
                     "did not stay at the target (mean rE $(round(row["mean_rE_hz"]; digits = 1)) Hz)")
     end
-    row["mean_aec"] = mean(upper_triangle(fc.aec))
     merge!(row, compare_with_meg(fc, meg_fc, weights))
-    length(trials) > 1 && (row["aec_between_trials"] = similarity_between_trials([f.aec for f in trial_fcs]))
+    for measure in fc_measures
+        row["mean_$measure"] = mean(upper_triangle(fc[measure]))
+        length(trials) > 1 &&
+            (row["$(measure)_between_trials"] = similarity_between_trials([f[measure] for f in trial_fcs]))
+    end
     if first(trials).burst_stats !== nothing
         trial_mean(measure) = finite_mean([measure(trial.burst_stats) for trial in trials])
         row["mean_burst_duration_ms"] = trial_mean(stats -> finite_mean(stats.duration))
         row["mean_burst_rate_per_s"] = trial_mean(stats -> finite_mean(stats.num_bursts))
         row["mean_burst_amplitude"] = trial_mean(stats -> finite_mean(stats.power))
         row["silent_regions"] = trial_mean(stats -> count_silent_regions(stats.num_bursts))
-        row["rate_vs_input_weight"] = trial_mean(stats -> rate_vs_input_weight(stats.num_bursts))
+        row["rate_vs_input_weight"] = trial_mean(stats -> rate_vs_input_weight(stats.num_bursts, weights))
         row["mean_burst_coincidence_ratio"] = finite_mean(upper_triangle(fc.burst_coincidence_ratio))
         score_point_bursts!(row, k, trials)
     end
@@ -201,11 +223,11 @@ end
 point_params, point_learned = Vector{Any}(undef, length(grid)), Vector{Any}(undef, length(grid))
 Threads.@threads :dynamic for k in eachindex(grid)
     point_params[k], point_learned[k] = apply_homeostatic_plasticity(
-        params, base_params, connectome, point_settings(grid[k]...), plasticity;
-        weights, seed = config["simulation"]["seed"])
+        params, base_params, connectome, point_settings(grid[k][1:2]...), plasticity;
+        weights = weights_at[grid[k][3]], seed = config["simulation"]["seed"])
 end
-for (k, (g, v)) in enumerate(grid)
-    point_learned[k] === nothing || println("  G $g, $v m/s: ", describe_learned_parameter(point_learned[k]))
+for (k, (g, v, boost)) in enumerate(grid)
+    point_learned[k] === nothing || println("  G $g, $v m/s, homotopic boost $boost: ", describe_learned_parameter(point_learned[k]))
 end
 
 num_trials = sweep["num_trials"]
@@ -219,7 +241,7 @@ Threads.@threads :dynamic for (k, trial) in runs
 end
 rows = [summarise_grid_point(k, grid[k]..., trial_results[:, k], point_learned[k]) for k in eachindex(grid)]
 
-columns = ["point", "global_coupling", "conduction_velocity", "blew_up"]
+columns = ["point", "global_coupling", "conduction_velocity", "homotopic_boost", "blew_up"]
 measure_names = sort(unique(name for row in rows for name in keys(row) if !(name in columns)))
 open(joinpath(sweep_dir, "sweep_results.csv"), "w") do io
     println(io, join([columns; measure_names], ","))
@@ -228,24 +250,30 @@ open(joinpath(sweep_dir, "sweep_results.csv"), "w") do io
     end
 end
 
-# a map of every measure that changes over the grid (the MEG-vs-structure
-# similarity does not)
-for name in filter(name -> !startswith(name, "meg_vs_") && name != "point", measure_names)
-    values = [get(rows[findfirst(r -> r["global_coupling"] == g && r["conduction_velocity"] == v, rows)], name, NaN)
-              for g in couplings, v in velocities]
-    plot_sweep(joinpath(sweep_dir, "$name.png"), couplings, velocities, Float64.(values); label = name)
+# for each boost, a map of every measure that changes over the grid (the
+# MEG-vs-structure similarity does not) and the FC matrices
+for boost in boosts
+    suffix = boost_suffix(boost)
+    title_end = length(boosts) > 1 ? ", homotopic boost $boost" : ""
+    for name in filter(name -> !startswith(name, "meg_vs_") && name != "point", measure_names)
+        values = [get(rows[findfirst(==((g, v, boost)), grid)], name, NaN) for g in couplings, v in velocities]
+        plot_sweep(joinpath(sweep_dir, "$name$suffix.png"), couplings, velocities, Float64.(values);
+                   label = name * title_end)
+    end
+    plot_sweep_fc(sweep_dir, weights_at[boost]; meg = meg_shown, measure = shown_measure, homotopic_boost = boost, suffix)
 end
 
-plot_sweep_fc(sweep_dir, weights; meg = meg_fc === nothing ? nothing : meg_fc[:aec])
+"""A grid point's settings, for the printed summaries."""
+describe_point(row) = "G $(row["global_coupling"]), $(row["conduction_velocity"]) m/s" *
+                      (length(boosts) > 1 ? ", homotopic boost $(row["homotopic_boost"])" : "")
 
-if any(startswith("model_vs_meg_aec"), measure_names)
-    scored = filter(r -> isfinite(get(r, "model_vs_meg_aec", NaN)), rows)
-    if !isempty(scored)
-        best = scored[argmax([r["model_vs_meg_aec"] for r in scored])]
-        println("Best match to the MEG AEC: global coupling $(best["global_coupling"]), ",
-                "velocity $(best["conduction_velocity"]) m/s (r = $(round(best["model_vs_meg_aec"]; digits = 3)))")
-        println(describe_meg_ceiling(load_meg_recording_aecs(project_path(config["analysis"]["meg_fc"]))))
-    end
+for measure in unique([shown_measure; fc_measures...])
+    name, label = "model_vs_meg_$measure", FC_MEASURE_NAMES[string(measure)]
+    scored = filter(r -> isfinite(get(r, name, NaN)), rows)
+    isempty(scored) && continue
+    best = scored[argmax([r[name] for r in scored])]
+    println("Best match to the MEG $label: $(describe_point(best)) (r = $(round(best[name]; digits = 3)))")
+    println("  ", describe_meg_ceiling(load_meg_recording_fcs(project_path(config["analysis"]["meg_fc"]), measure); label))
 end
 if any(r -> isfinite(get(r, "burst_fitness", NaN)), rows)
     scored = filter(r -> isfinite(get(r, "burst_fitness", NaN)), rows)
@@ -253,7 +281,7 @@ if any(r -> isfinite(get(r, "burst_fitness", NaN)), rows)
     best = scored[1:min(6, length(scored))]
     println("Best fits to the MEG burst statistics:")
     for r in best
-        println("  point $(r["point"]): G $(r["global_coupling"]), $(r["conduction_velocity"]) m/s, ",
+        println("  point $(r["point"]): $(describe_point(r)), ",
                 "fitness $(round(r["burst_fitness"]; digits = 3)), ",
                 "silent regions $(round(get(r, "silent_regions", NaN); digits = 1))")
     end
@@ -261,7 +289,8 @@ if any(r -> isfinite(get(r, "burst_fitness", NaN)), rows)
         plot_generation_violins(joinpath(sweep_dir, "violins_best.png"), points_dir,
                                 [r["point"] for r in best], meg_data_dir;
                                 fitness = [r["burst_fitness"] for r in best],
-                                names = ["G $(r["global_coupling"])\nv $(r["conduction_velocity"])" for r in best],
+                                names = ["G $(r["global_coupling"])\nv $(r["conduction_velocity"])" *
+                                         (length(boosts) > 1 ? "\nh $(r["homotopic_boost"])" : "") for r in best],
                                 figure_title = "Sweep: best points (all regions pooled) vs the MEG")
     catch e
         println("Violin plot FAILED: $(sprint(showerror, e))")

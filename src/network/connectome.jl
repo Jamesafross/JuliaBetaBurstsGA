@@ -150,7 +150,41 @@ function load_connectome_fc(dir::AbstractString)
 end
 
 """
-    scale_weights(weights; transform = "log", normalisation = "mean_input") -> Matrix
+    homotopic_pairs(labels) -> Vector{Tuple{Int,Int}}
+
+The pairs of regions with the same name in the two hemispheres, as positions
+in `labels`: `Precentral_L` with `Precentral_R`, and so on. They are found from
+the names, so any region order works. A region without a partner is left out.
+"""
+function homotopic_pairs(labels::AbstractVector{<:AbstractString})
+    position = Dict(label => i for (i, label) in enumerate(labels))
+    return [(i, position[label[1:end-2] * "_R"]) for (i, label) in enumerate(labels)
+            if endswith(label, "_L") && haskey(position, label[1:end-2] * "_R")]
+end
+
+"""
+    boost_homotopic!(weights, pairs, boost) -> weights
+
+Strengthen the connection between the regions of each pair in both
+directions, as Finger et al. (2016, PLoS Comput Biol 12:e1005025) do, because
+tractography misses many of the callosal fibres that join them: add `boost`
+times the regions' total input (their row sums before any boost). The paper
+adds a fraction of each region's own input; here the pair's average is used,
+so symmetric weights stay symmetric.
+"""
+function boost_homotopic!(weights::AbstractMatrix, pairs, boost::Real)
+    total_input = vec(sum(weights; dims = 2))
+    for (left, right) in pairs
+        extra = boost * (total_input[left] + total_input[right]) / 2
+        weights[left, right] += extra
+        weights[right, left] += extra
+    end
+    return weights
+end
+
+"""
+    scale_weights(weights; transform = "log", normalisation = "mean_input",
+                  homotopic_pairs = [], homotopic_boost = 0) -> Matrix
 
 Prepare raw structural weights (such as streamline counts) for the model.
 
@@ -158,7 +192,12 @@ Prepare raw structural weights (such as streamline counts) for the model.
 - `"log"`: `log(1 + w)`, which tames the very heavy tail of streamline counts;
 - `"none"`: use the weights as they are.
 
-`normalisation`, applied after the transform:
+`homotopic_boost`: strengthens the connections between `homotopic_pairs`
+(see `boost_homotopic!`) after the transform and before the normalisation, as
+in the paper. With `"mean_input"` the average total input is therefore 1 at any
+boost, and the same global coupling can be compared between boosts.
+
+`normalisation`, applied last:
 - `"mean_input"`: divide by the mean over regions of the total input (row
   sum), so that the average region receives a total weight of 1 and the
   global coupling strength is the average total long-range input gain;
@@ -168,11 +207,13 @@ Prepare raw structural weights (such as streamline counts) for the model.
 The diagonal is always set to zero (no self-connections).
 """
 function scale_weights(weights::AbstractMatrix; transform::AbstractString = "log",
-                       normalisation::AbstractString = "mean_input")
+                       normalisation::AbstractString = "mean_input",
+                       homotopic_pairs = Tuple{Int,Int}[], homotopic_boost::Real = 0)
     scaled = transform == "log"  ? log1p.(weights) :
              transform == "none" ? Float64.(weights) :
              throw(ArgumentError("unknown weight transform \"$transform\""))
     scaled[diagind(scaled)] .= 0
+    homotopic_boost == 0 || boost_homotopic!(scaled, homotopic_pairs, homotopic_boost)
     if normalisation == "mean_input"
         scaled ./= mean(sum(scaled; dims = 2))
     elseif normalisation == "max"

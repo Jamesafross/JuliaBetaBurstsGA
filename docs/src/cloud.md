@@ -339,6 +339,11 @@ regional spread) unless you pass `--fit.spread_parameters=[...]` yourself.
     cloud/gcp.sh sweep-halt                        # stop it
     cloud/gcp.sh pull                              # copies Network_data/sweep_*/ back, without the .jld2 matrices
 
+Add `--sweep.homotopic_boost=0...0.2:3` to repeat the grid at homotopic boosts
+0, 0.1 and 0.2 (see the network page). After running
+`scripts/meg_functional_connectivity.jl` again, `cloud/gcp.sh push` copies the new
+MEG connectivity up.
+
 This runs `scripts/network_sweep.jl` (a grid over global coupling ×
 conduction velocity) as its own service (`ga-network-sweep`), with the burst
 statistics on and 240 s runs, like the MEG, unless you pass
