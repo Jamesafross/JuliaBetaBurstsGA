@@ -14,6 +14,20 @@
     @test aal78_labels("aal")[1:2] == ["Precentral_L", "Precentral_R"]
     @test_throws ArgumentError aal78_labels("destrieux")
 
+    # the region order check finds the order that leaky signals were made in
+    orders = Dict(candidate_region_orders())
+    @test orders["nottingham"] == aal78_labels("nottingham") && orders["aal"] == aal78_labels("aal")
+    @test all(allunique(labels) && Set(labels) == Set(orders["aal"]) for labels in values(orders))
+    for (true_name, true_labels) in orders
+        leakage = exp.(-region_distances_mm(true_labels) ./ 20)
+        similarity = signal_similarity(leakage * randn(Xoshiro(1), 78, 5000))
+        scores = Dict(name => closeness_score(similarity, labels) for (name, labels) in orders)
+        @test argmax(scores) == true_name && scores[true_name] > 0.5
+        @test median(row_position_errors_mm(similarity, true_labels)) < 20
+    end
+    pairs_only = [a[1:end-2] == b[1:end-2] ? 1.0 : 0.0 for a in orders["aal"], b in orders["aal"]]
+    @test homotopic_contrast(pairs_only, orders["aal"]) == (homotopic = 1.0, other = 0.0)
+
     weights = [0 4 1; 4 0 2; 1 2 0.0]
     lengths = [0 10 20; 10 0 30; 20 30 0.0]
     connectome = Connectome(["a", "b", "c"], weights, lengths)

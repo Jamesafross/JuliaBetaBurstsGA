@@ -64,6 +64,10 @@ with `--section.key=value`). The HMM settings come from `[hmm]` in
 - The MEG script prints how well the structure matches the MEG AEC for both
   region orders (`"nottingham"`: all left then all right; `"aal"`: left and
   right alternate). Set `connectome.region_order` to the one that fits.
+  `scripts/check_meg_region_order.jl` is a sharper test: signals of
+  neighbouring regions are alike, so similarity must fall with distance when
+  the rows have the right names. `"nottingham"` is the order of Gong et al.
+  (2009), which the Nottingham group's published AAL78 code uses.
 - `network.jl` writes `Network_data/run_<time>/`: `summary.txt`,
   `connectivity.png` (structure, model and MEG matrices), `burst_stats.csv`
   per region, and the simulation and matrices as `.jld2`.
@@ -299,8 +303,8 @@ for the best-fitness phenotype, `aec_vs_meg_mean` for the CMA-ES mean,
 `aec_vs_meg_highest`). By default the connectivity is a record
 only. With `[fit] fc_weight` above 0, `fc_weight × (1 - r)` is added to the
 fitness (r = `aec_vs_meg`), so bursts and connectivity are fitted together. Without `meg_data/meg_functional_connectivity.jld2` the matrices
-are still saved and the correlations are NaN. Remember the MEG region order
-is not confirmed (`connectome.region_order`, default `"nottingham"`).
+are still saved and the correlations are NaN. This needs the MEG rows to be in
+`connectome.region_order` (default `"nottingham"`); `scripts/check_meg_region_order.jl` checks it.
 
 To look at one phenotype's network, `python scripts/plot_fc.py GEN [PHENOTYPE]`
 (default: the generation's best) draws the model and MEG AEC matrices, each
