@@ -328,6 +328,7 @@ end
     overridden = load_network_config(NETWORK_CONFIG_DIR;
                                      args = ["--coupling.global_coupling=2.5", "--coupling.conduction_velocity=inf"])
     @test overridden["coupling"]["global_coupling"] == 2.5
+    @test config["analysis"]["fc_measure"] == "aec"          # corrected for source leakage
     @test config["connectome"]["homotopic_boost"] == 0 && isempty(config["sweep"]["homotopic_boost"])
     @test load_network_config(NETWORK_CONFIG_DIR;
                               args = ["--sweep.homotopic_boost=0...0.2:3"])["sweep"]["homotopic_boost"] == [0.0, 0.1, 0.2]

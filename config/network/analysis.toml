@@ -2,9 +2,9 @@
 
 [analysis]
 band = [13, 30]                 # Hz, for the coherence and the envelope correlation
-fc_measure = "coherence"        # what figures and "best match" lines show: "coherence" (Finger et al. 2016),
-                                # "imaginary_coherence" (ignores zero-lag coupling, so source leakage)
-                                # or "aec". All three are always computed and saved
+fc_measure = "aec"              # what figures show: "aec" (orthogonalised, so corrected for source leakage),
+                                # "coherence" (Finger et al. 2016; MEG leakage raises it) or
+                                # "imaginary_coherence" (ignores zero-lag coupling). All three are always computed and saved
 orthogonalisation = "pairwise"  # "pairwise", "symmetric" or "none" (leakage correction, as for MEG)
 envelope_window_s = 1.0         # envelopes averaged in windows of this length before correlating
 bursts = true                   # run the HMM per region: burst statistics and burst coincidence

@@ -57,8 +57,8 @@ const NETWORK_CONFIG_SCHEMA = Dict{String,Vector{ConfigKey}}(
     "analysis" => [
         ConfigKey("band", Vector{Float64}, [13.0, 30.0];
                   check = b -> length(b) == 2 && 0 < b[1] < b[2], rule = "[low, high] with 0 < low < high"),
-        ConfigKey("fc_measure", String, "coherence"; check = in(keys(FC_MEASURE_NAMES)),
-                  rule = "\"coherence\", \"imaginary_coherence\" or \"aec\""),
+        ConfigKey("fc_measure", String, "aec"; check = in(keys(FC_MEASURE_NAMES)),
+                  rule = "\"aec\", \"coherence\" or \"imaginary_coherence\""),
         ConfigKey("orthogonalisation", String, "pairwise"; check = in(ORTHOGONALISATION_METHODS),
                   rule = join(repr.(ORTHOGONALISATION_METHODS), ", ")),
         ConfigKey("envelope_window_s", Float64, 1.0; check = >=(0), rule = "≥ 0"),
