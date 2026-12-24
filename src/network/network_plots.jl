@@ -67,6 +67,50 @@ function plot_sweep(path::AbstractString, couplings, velocities, values::Abstrac
     return path
 end
 
+"""Colour limits from the finite values of `matrices`, a little apart if they are all the same."""
+function colour_limits(matrices)
+    finite_values = [x for matrix in matrices for x in matrix if isfinite(x)]
+    isempty(finite_values) && return (0.0, 1.0)
+    low, high = extrema(finite_values)
+    return high > low ? (low, high) : (low - max(abs(low), 1) * 1e-3, high + max(abs(high), 1) * 1e-3)
+end
+
+"""
+    plot_sweep_maps(path, couplings, velocities, panels; title = "", shared_scale = false,
+                    mark_highest = false, columns = 3)
+
+Heatmaps of several sweep results next to each other, `columns` per row, saved to
+`path`. `panels` has a `title => values` pair for each, with `values[i, j]` for
+`couplings[i]` and `velocities[j]`; points without a value (blown up) are grey. Each has its
+own colours, or with `shared_scale` all have the same. `mark_highest` puts a
+star on the highest value of each. Tick labels are rounded, and thinned out
+on large grids.
+"""
+function plot_sweep_maps(path::AbstractString, couplings, velocities, panels::AbstractVector{<:Pair};
+                         title::AbstractString = "", shared_scale::Bool = false, mark_highest::Bool = false,
+                         columns::Integer = 3)
+    n_columns, n_rows = min(columns, length(panels)), cld(length(panels), columns)
+    figure = Figure(size = (400 * n_columns + 40, 340 * n_rows + 50), fontsize = 13)
+    common_limits = colour_limits(last.(panels))
+    for (k, (name, values)) in enumerate(panels)
+        row, column = fldmod1(k, columns)
+        cell = figure[row, column] = GridLayout()
+        axis = Axis(cell[1, 1]; title = name, xlabel = "global coupling", ylabel = "conduction velocity (m/s)",
+                    xticks = grid_ticks(couplings, 8), yticks = grid_ticks(velocities, 12))
+        image = heatmap!(axis, 1:length(couplings), 1:length(velocities), values; colormap = :inferno,
+                         colorrange = shared_scale ? common_limits : colour_limits([values]), nan_color = :grey80)
+        Colorbar(cell[1, 2], image)
+        if mark_highest && any(isfinite, values)
+            best = argmax(map(x -> isfinite(x) ? x : -Inf, values))
+            scatter!(axis, [best[1]], [best[2]]; marker = :star5, markersize = 18, color = :cyan,
+                     strokecolor = :black, strokewidth = 1)
+        end
+    end
+    isempty(title) || Label(figure[0, 1:n_columns], title; fontsize = 15)
+    save(path, figure)
+    return path
+end
+
 """Top of a colour scale that starts at 0: the 98th percentile of |value| over the off-diagonal of `matrices`."""
 function colour_scale_top(matrices)
     values = [abs(x) for matrix in matrices for x in upper_triangle(matrix) if isfinite(x)]
@@ -144,26 +188,26 @@ end
                   homotopic_boost = nothing, suffix = "") -> Vector{String}
 
 Draw one connectivity `measure` of every point saved in a
-scripts/network_sweep.jl folder (`point_G<g>_v<v>.jld2`), in
-`fc_matrices<suffix>.png` (all points on one colour scale) and
-`fc_matrices_own_scale<suffix>.png` (each on its own). `meg` is the MEG's matrix of
+scripts/network_sweep.jl folder (`data/point_G<g>_v<v>.jld2`), in
+`fc/fc_matrices<suffix>.png` (all points on one colour scale) and
+`fc/fc_matrices_own_scale<suffix>.png` (each on its own). `meg` is the MEG's matrix of
 the same measure; it is left out if its regions are not the network's. For a
 sweep over several homotopic boosts, `homotopic_boost` picks the points of one.
 """
 function plot_sweep_fc(sweep_dir::AbstractString, structure::AbstractMatrix; meg = nothing, measure::Symbol = :aec,
                        homotopic_boost = nothing, suffix::AbstractString = "")
     matrices = Dict{Tuple{Float64,Float64},Matrix{Float64}}()
-    for file in filter(name -> startswith(name, "point_") && endswith(name, ".jld2"), readdir(sweep_dir))
-        point = JLD2.load(joinpath(sweep_dir, file))
+    for file in sweep_point_files(sweep_dir)
+        point = JLD2.load(file)
         homotopic_boost === nothing || point["homotopic_boost"] == homotopic_boost || continue
-        haskey(point["fc"], string(measure)) || error("$file has no $measure: it was saved before that measure " *
+        haskey(point["fc"], string(measure)) || error("$(basename(file)) has no $measure: it was saved before that measure " *
             "existed, use --analysis.fc_measure=aec")
         matrices[(point["global_coupling"], point["conduction_velocity"])] = point["fc"][string(measure)]
     end
     isempty(matrices) && return String[]
     settings = TOML.parsefile(joinpath(sweep_dir, "network.toml"))["sweep"]
     meg !== nothing && size(meg) != size(structure) && (meg = nothing)
-    return [plot_sweep_matrices(joinpath(sweep_dir, file), Float64.(settings["global_coupling"]),
+    return [plot_sweep_matrices(sweep_path(sweep_dir, :fc, file), Float64.(settings["global_coupling"]),
                                 Float64.(settings["conduction_velocity"]), matrices, structure; meg, shared_scale,
                                 label = FC_MEASURE_NAMES[string(measure)])
             for (file, shared_scale) in (("fc_matrices$suffix.png", true), ("fc_matrices_own_scale$suffix.png", false))]

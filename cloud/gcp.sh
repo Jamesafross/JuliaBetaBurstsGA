@@ -9,7 +9,7 @@
 #   cloud/gcp.sh status        is the VM running, was it pre-empted, which generation each run is at
 #   cloud/gcp.sh log [K]       follow per_recording.txt, or GA_data_rec<K>/console.txt (K = pooled: GA_data_pooled)
 #   cloud/gcp.sh pull          copy GA_data_rec*/, GA_data_pooled/, FC_fit*/, Network_fit*/ and the sweeps
-#                              (Network_data/sweep_*/, without their .jld2 matrices) back here (only what changed),
+#                              (Network_data/sweep_*/) back here (only what changed),
 #                              and any MEG reference file (meg_data/real_data_*.txt) that is missing here
 #   cloud/gcp.sh fc-fit [ARGS] (re)start programs/fc_fit.jl on the VM next to the GA, at low priority, with
 #                              these ARGS (default: the MICA-MICs Schaefer 100 fit to the fMRI FC, from the
@@ -425,10 +425,15 @@ follow_log() {
 pull_results() {
     require_running_vm
     refresh_ssh_config
-    rsync -avz --include="GA_data_rec*/***" --include="GA_data_pooled/***" --include="FC_fit*/***" \
+    # sweeps put in the new folder layout here (scripts/redraw_sweep.jl) are not
+    # copied again: that would bring their old files back
+    local tidied=() marker
+    for marker in "$repo_dir"/Network_data/sweep_*/.tidied; do
+        [ -f "$marker" ] && tidied+=("--exclude=/Network_data/$(basename "$(dirname "$marker")")/")
+    done
+    rsync -avz ${tidied[@]+"${tidied[@]}"} --include="GA_data_rec*/***" --include="GA_data_pooled/***" --include="FC_fit*/***" \
         --include="Network_fit*/***" \
-        --include="Network_data/" --include="Network_data/sweep_*/" --exclude="Network_data/sweep_*/*.jld2" \
-        --include="Network_data/sweep_*/***" \
+        --include="Network_data/" --include="Network_data/sweep_*/" --include="Network_data/sweep_*/***" \
         --exclude="*" "$SSH_HOST:$VM_REPO/" "$repo_dir/"
     # The MEG reference the runs were scored against, which the plots need. Only
     # files missing here are copied: the ones already here are never replaced.
@@ -550,7 +555,7 @@ start_sweep() {
     [[ " $* " == *"--sweep.bursts"* ]] || set -- --sweep.bursts=true "$@"
     [[ " $* " == *"--sweep.duration_ms"* ]] || set -- --sweep.duration_ms=240000 "$@"
     start_job network_sweep scripts/network_sweep.jl "$@"
-    echo "Follow it with: cloud/gcp.sh sweep-log    Results: cloud/gcp.sh pull (Network_data/sweep_*/, without the big .jld2 files)"
+    echo "Follow it with: cloud/gcp.sh sweep-log    Results: cloud/gcp.sh pull (Network_data/sweep_*/)"
 }
 
 # ---- Budget guard: a budget that stops the VMs, not only emails -------------

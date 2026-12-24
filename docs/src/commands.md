@@ -327,6 +327,8 @@ julia -t auto programs/network.jl --coupling.global_coupling=2.5
 julia -t auto scripts/network_sweep.jl
 # as much data per point as the MEG FC (3 recordings of about 240 s)
 julia -t auto scripts/network_sweep.jl --sweep.duration_ms=240000 --sweep.num_trials=3
+# score finished sweeps against each MEG recording, redraw them and tidy older ones into subfolders
+./run scripts/redraw_sweep.jl all
 # with homeostatic plasticity (each region tunes its η_0E first; see the network page)
 julia -t auto scripts/network_sweep.jl --inhibitory_plasticity.enabled=true --inhibitory_plasticity.rule=excitability --sweep.bursts=true
 # where the coupling starts to move the regions of a phenotype (silent_regions, rate_vs_input_weight)
