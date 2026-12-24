@@ -86,9 +86,9 @@ with `--section.key=value`). The HMM settings come from `[hmm]` in
 - The MEG script prints how well the structure matches the MEG AEC for both
   region orders (`"nottingham"`: all left then all right; `"aal"`: left and
   right alternate). Set `connectome.region_order` to the one that fits.
-  `scripts/check_meg_region_order.jl` is a sharper test: signals of
-  neighbouring regions are alike, so similarity must fall with distance when
-  the rows have the right names. `"nottingham"` is the order of Gong et al.
+  `scripts/check_meg_region_order.jl` is a sharper test: with the
+  right names on the rows, similarity falls with distance, homotopic AEC is
+  high, alpha is strongest at the back and beta near the sensorimotor cortex. `"nottingham"` is the order of Gong et al.
   (2009), which the Nottingham group's published AAL78 code uses.
 - `network.jl` writes `Network_data/run_<time>/`: `summary.txt`,
   `connectivity.png` (structure, model and MEG matrices), `burst_stats.csv`
