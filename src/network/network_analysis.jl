@@ -11,7 +11,8 @@ import HMMMAR
 Burst statistics and functional connectivity of one recording, `data`
 (regions × time at `fs` Hz), simulated or MEG. Returns:
 
-- `fc`: the matrices of `functional_connectivity` (`aec`, and with bursts
+- `fc`: the matrices of `functional_connectivity` (`aec`, `coherence`,
+  `imaginary_coherence`, and with bursts
   `burst_coincidence_ratio` and `burst_overlap`);
 - `burst_stats`: per-region `duration` (ms), `power`, `num_bursts` (per s),
   `interval` (ms) and `fraction_bursting`, or `nothing` without bursts.
@@ -110,21 +111,35 @@ function load_meg_connectivity(path::AbstractString, analysis::AbstractDict; bur
 end
 
 """
-    load_meg_recording_aecs(path) -> Vector{Matrix{Float64}}
+    meg_matrix(meg_fc, measure) -> Matrix or nothing
 
-The beta AEC of each MEG recording, from the file saved by
+The MEG's matrix of one measure (`:coherence`, `:aec`, ...). `nothing` without MEG connectivity, or, with a message, if
+its file was made before the measure existed.
+"""
+function meg_matrix(meg_fc, measure::Symbol)
+    meg_fc === nothing && return nothing
+    haskey(meg_fc, measure) && return meg_fc[measure]
+    println("The saved MEG connectivity has no $measure, so the model's is NOT compared with it: ",
+            "rerun scripts/meg_functional_connectivity.jl to add it")
+    return nothing
+end
+
+"""
+    load_meg_recording_fcs(path, measure = :aec) -> Vector{Matrix{Float64}}
+
+One connectivity measure of each MEG recording, from the file saved by
 scripts/meg_functional_connectivity.jl.
 """
-load_meg_recording_aecs(path::AbstractString) =
-    [Matrix{Float64}(recording["aec"]) for recording in JLD2.load(path)["per_file_fc"]]
+load_meg_recording_fcs(path::AbstractString, measure::Symbol = :aec) =
+    [Matrix{Float64}(recording[string(measure)]) for recording in JLD2.load(path)["per_file_fc"]]
 
 """
-    meg_similarity_ceiling(recording_aecs) -> (; between_recordings, ceiling)
+    meg_similarity_ceiling(recording_fcs) -> (; between_recordings, ceiling)
 
-Roughly the highest correlation with the averaged MEG AEC that a model can be
+Roughly the highest correlation with the averaged MEG connectivity that a model can be
 expected to reach, given how much the recordings differ from each other:
 
-- `between_recordings`: mean correlation between the AECs of two recordings, r;
+- `between_recordings`: mean correlation between the matrices of two recordings, r;
 - `ceiling`: √(n r / (1 + (n - 1) r)), the expected correlation of the mean of
   the n recordings with the pattern they share (Spearman-Brown).
 
@@ -132,18 +147,18 @@ Both are NaN for a single recording; the ceiling is 0 if the recordings have
 nothing in common. It is only a guide, and an optimistic one: source leakage
 that is the same in every recording makes them agree more.
 """
-function meg_similarity_ceiling(recording_aecs::AbstractVector{<:AbstractMatrix})
-    n = length(recording_aecs)
-    between_recordings = similarity_between_trials(recording_aecs)
+function meg_similarity_ceiling(recording_fcs::AbstractVector{<:AbstractMatrix})
+    n = length(recording_fcs)
+    between_recordings = similarity_between_trials(recording_fcs)
     shared = max(between_recordings, 0.0)
     return (; between_recordings, ceiling = sqrt(n * shared / (1 + (n - 1) * shared)))
 end
 
 """One line on `meg_similarity_ceiling`, for the scripts to print."""
-function describe_meg_ceiling(recording_aecs::AbstractVector{<:AbstractMatrix})
-    length(recording_aecs) < 2 && return "One MEG recording: no estimate of how high the model-vs-MEG r can go"
-    result = meg_similarity_ceiling(recording_aecs)
-    return "The $(length(recording_aecs)) MEG recordings' AECs correlate at r = " *
+function describe_meg_ceiling(recording_fcs::AbstractVector{<:AbstractMatrix}; label::AbstractString = "beta AEC")
+    length(recording_fcs) < 2 && return "One MEG recording: no estimate of how high the model-vs-MEG r can go"
+    result = meg_similarity_ceiling(recording_fcs)
+    return "The $(length(recording_fcs)) MEG recordings' $label matrices correlate at r = " *
            "$(round(result.between_recordings; digits = 2)) with each other, so even a perfect model would reach " *
            "at most about r = $(round(result.ceiling; digits = 2)) with their mean"
 end

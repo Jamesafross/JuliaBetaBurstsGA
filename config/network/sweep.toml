@@ -1,9 +1,10 @@
 # scripts
-# network_sweep.jl: a grid over coupling and conduction velocity.
+# network_sweep.jl: a grid over coupling, conduction velocity and homotopic boost.
 
 [sweep]
 global_coupling = [0.0, 0.5, 1.0, 2.0, 4.0, 8.0]
 conduction_velocity = [2.0, 4.0, 6.0, 10.0, 20.0]
+homotopic_boost = []            # e.g. [0.0, 0.1, 0.2]; empty: only the value in [connectome]
 duration_ms = 60000             # shorter runs per grid point
 num_trials = 1                  # runs per grid point on different noise; their FC matrices are averaged
 bursts = false                  # the HMM per region per point is slow; turn on for a final, finer sweep

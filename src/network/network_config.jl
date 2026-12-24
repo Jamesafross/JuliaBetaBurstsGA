@@ -11,6 +11,10 @@ const FC_TARGETS = ("structure", "meg", "fmri")
 const SIMILARITY_MEASURES = ("pearson", "spearman", "eigenmodes")
 const EIGENMODE_BASES = ("laplacian", "adjacency")
 
+# [analysis] fc_measure: the matrices of `functional_connectivity` that figures and summaries can show
+const FC_MEASURE_NAMES = Dict("coherence" => "beta coherence", "imaginary_coherence" => "beta imaginary coherence",
+                              "aec" => "beta AEC")
+
 const NETWORK_CONFIG_SCHEMA = Dict{String,Vector{ConfigKey}}(
     "model" => [
         # a phenotype<i>.json file, or a GA_data/generations/Gen<g> folder (its best
@@ -25,6 +29,7 @@ const NETWORK_CONFIG_SCHEMA = Dict{String,Vector{ConfigKey}}(
                   rule = "\"log\" or \"none\""),
         ConfigKey("weight_normalisation", String, "mean_input";
                   check = in(("mean_input", "max", "none")), rule = "\"mean_input\", \"max\" or \"none\""),
+        ConfigKey("homotopic_boost", Float64, 0.0; check = x -> 0 <= x < Inf, rule = "≥ 0 (0 = off)"),
     ],
     "coupling" => [
         ConfigKey("global_coupling", Float64, 1.0; check = >=(0), rule = "≥ 0"),
@@ -52,6 +57,8 @@ const NETWORK_CONFIG_SCHEMA = Dict{String,Vector{ConfigKey}}(
     "analysis" => [
         ConfigKey("band", Vector{Float64}, [13.0, 30.0];
                   check = b -> length(b) == 2 && 0 < b[1] < b[2], rule = "[low, high] with 0 < low < high"),
+        ConfigKey("fc_measure", String, "coherence"; check = in(keys(FC_MEASURE_NAMES)),
+                  rule = "\"coherence\", \"imaginary_coherence\" or \"aec\""),
         ConfigKey("orthogonalisation", String, "pairwise"; check = in(ORTHOGONALISATION_METHODS),
                   rule = join(repr.(ORTHOGONALISATION_METHODS), ", ")),
         ConfigKey("envelope_window_s", Float64, 1.0; check = >=(0), rule = "≥ 0"),
@@ -134,6 +141,9 @@ const NETWORK_CONFIG_SCHEMA = Dict{String,Vector{ConfigKey}}(
                   check = v -> !isempty(v) && all(>=(0), v), rule = "non-empty, all ≥ 0"),
         ConfigKey("conduction_velocity", Vector{Float64}, [2.0, 4.0, 6.0, 10.0, 20.0];
                   check = v -> !isempty(v) && all(>(0), v), rule = "non-empty, all > 0"),
+        ConfigKey("homotopic_boost", Vector{Float64}, Float64[];
+                  check = v -> all(x -> 0 <= x < Inf, v) && allunique(v),
+                  rule = "all ≥ 0, no repeats (empty = [connectome] homotopic_boost only)"),
         ConfigKey("duration_ms", Float64, 60_000.0; check = >(0), rule = "> 0"),
         ConfigKey("num_trials", Int, 1; check = >=(1), rule = "≥ 1"),
         ConfigKey("bursts", Bool, false),

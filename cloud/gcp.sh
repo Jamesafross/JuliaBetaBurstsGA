@@ -27,6 +27,7 @@
 #                              with the FC, the burst statistics and their fitness against the MEG at every
 #                              point (--sweep.bursts=true, 240 s runs unless ARGS say otherwise), e.g.
 #                              `sweep --sweep.global_coupling=0...4:9 --sweep.conduction_velocity=2...20:7`
+#                              (add "--sweep.homotopic_boost=[0,0.1,0.2]" to repeat it at several homotopic boosts)
 #   cloud/gcp.sh sweep-log     follow the sweep's output
 #   cloud/gcp.sh sweep-halt    stop the sweep (anything else carries on)
 #   cloud/gcp.sh start         start the VM again (after a pre-emption, stop or budget stop): the runs carry on.

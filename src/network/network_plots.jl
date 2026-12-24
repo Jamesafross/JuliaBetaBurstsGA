@@ -140,23 +140,31 @@ function plot_sweep_matrices(path::AbstractString, couplings, velocities, matric
 end
 
 """
-    plot_sweep_fc(sweep_dir, structure; meg = nothing) -> Vector{String}
+    plot_sweep_fc(sweep_dir, structure; meg = nothing, measure = :aec,
+                  homotopic_boost = nothing, suffix = "") -> Vector{String}
 
-Draw the beta AEC of every point saved in a scripts/network_sweep.jl folder
-(`point_G<g>_v<v>.jld2`), in `fc_matrices.png` (all points on one colour
-scale) and `fc_matrices_own_scale.png` (each on its own). `meg` is the MEG
-AEC; it is left out if its regions are not the network's.
+Draw one connectivity `measure` of every point saved in a
+scripts/network_sweep.jl folder (`point_G<g>_v<v>.jld2`), in
+`fc_matrices<suffix>.png` (all points on one colour scale) and
+`fc_matrices_own_scale<suffix>.png` (each on its own). `meg` is the MEG's matrix of
+the same measure; it is left out if its regions are not the network's. For a
+sweep over several homotopic boosts, `homotopic_boost` picks the points of one.
 """
-function plot_sweep_fc(sweep_dir::AbstractString, structure::AbstractMatrix; meg = nothing)
+function plot_sweep_fc(sweep_dir::AbstractString, structure::AbstractMatrix; meg = nothing, measure::Symbol = :aec,
+                       homotopic_boost = nothing, suffix::AbstractString = "")
     matrices = Dict{Tuple{Float64,Float64},Matrix{Float64}}()
     for file in filter(name -> startswith(name, "point_") && endswith(name, ".jld2"), readdir(sweep_dir))
         point = JLD2.load(joinpath(sweep_dir, file))
-        matrices[(point["global_coupling"], point["conduction_velocity"])] = point["fc"]["aec"]
+        homotopic_boost === nothing || point["homotopic_boost"] == homotopic_boost || continue
+        haskey(point["fc"], string(measure)) || error("$file has no $measure: it was saved before that measure " *
+            "existed, use --analysis.fc_measure=aec")
+        matrices[(point["global_coupling"], point["conduction_velocity"])] = point["fc"][string(measure)]
     end
     isempty(matrices) && return String[]
     settings = TOML.parsefile(joinpath(sweep_dir, "network.toml"))["sweep"]
     meg !== nothing && size(meg) != size(structure) && (meg = nothing)
     return [plot_sweep_matrices(joinpath(sweep_dir, file), Float64.(settings["global_coupling"]),
-                                Float64.(settings["conduction_velocity"]), matrices, structure; meg, shared_scale)
-            for (file, shared_scale) in (("fc_matrices.png", true), ("fc_matrices_own_scale.png", false))]
+                                Float64.(settings["conduction_velocity"]), matrices, structure; meg, shared_scale,
+                                label = FC_MEASURE_NAMES[string(measure)])
+            for (file, shared_scale) in (("fc_matrices$suffix.png", true), ("fc_matrices_own_scale$suffix.png", false))]
 end

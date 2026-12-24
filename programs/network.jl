@@ -84,7 +84,10 @@ println(summary, "global coupling $(settings.global_coupling), conduction veloci
         "region order $(config["connectome"]["region_order"])")
 learned_parameter === nothing || println(summary, describe_learned_parameter(learned_parameter))
 println(summary, "mean rE over regions: ", join(round.(1000 .* extrema(mean_rate_E); digits = 2), " to "), " Hz")
-println(summary, "mean AEC (off-diagonal): ", round(mean(upper_triangle(result.fc.aec)); digits = 4))
+for measure in (:coherence, :imaginary_coherence, :aec)
+    println(summary, "mean $(FC_MEASURE_NAMES[string(measure)]) (off-diagonal): ",
+            round(mean(upper_triangle(result.fc[measure])); digits = 4))
+end
 if result.burst_stats !== nothing
     s = result.burst_stats
     finite_median(v) = round(median(filter(isfinite, v)); digits = 3)
@@ -103,8 +106,11 @@ summary_text = String(take!(summary))
 write(joinpath(run_dir, "summary.txt"), summary_text)
 println(summary_text)
 
-panels = ["Structure (scaled weights)" => weights, "Model beta AEC" => result.fc.aec]
-meg_fc !== nothing && haskey(meg_fc, :aec) && push!(panels, "MEG beta AEC" => meg_fc[:aec])
+fc_measure = Symbol(config["analysis"]["fc_measure"])
+fc_label = FC_MEASURE_NAMES[string(fc_measure)]
+panels = ["Structure (scaled weights)" => weights, "Model $fc_label" => result.fc[fc_measure]]
+meg = meg_matrix(meg_fc, fc_measure)
+meg === nothing || push!(panels, "MEG $fc_label" => meg)
 haskey(result.fc, :burst_coincidence_ratio) &&
     push!(panels, "Model burst coincidence" => result.fc.burst_coincidence_ratio)
 meg_fc !== nothing && haskey(meg_fc, :burst_coincidence_ratio) &&

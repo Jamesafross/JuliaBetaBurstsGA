@@ -41,6 +41,21 @@
     @test conduction_delays_ms(connectome, 10.0)[1, 3] ≈ 2.0       # 20 mm at 10 m/s
     @test all(iszero, conduction_delays_ms(connectome, Inf))
 
+    # homotopic boost: only mirror pairs change, found by name in any region order
+    @test homotopic_pairs(["x_R", "y_L", "mid", "x_L", "z_L"]) == [(4, 1)]
+    for order in ("nottingham", "aal")
+        labels = aal78_labels(order)
+        pairs = homotopic_pairs(labels)
+        @test length(pairs) == 39 && all(((l, r),) -> labels[l][1:end-1] == labels[r][1:end-1], pairs)
+    end
+    raw = [0 2 1 3; 2 0 4 1; 1 4 0 2; 3 1 2 0.0]                       # row sums 6, 7, 7, 6
+    pairs = homotopic_pairs(["a_L", "b_L", "b_R", "a_R"])
+    boosted = scale_weights(raw; transform = "none", normalisation = "none", homotopic_pairs = pairs, homotopic_boost = 0.1)
+    @test boosted ≈ raw .+ [0 0 0 0.6; 0 0 0.7 0; 0 0.7 0 0; 0.6 0 0 0] && issymmetric(boosted)
+    boosted = scale_weights(raw; homotopic_pairs = pairs, homotopic_boost = 0.1)
+    @test mean(sum(boosted; dims = 2)) ≈ 1 && issymmetric(boosted)      # the same average input at any boost
+    @test scale_weights(raw; homotopic_pairs = pairs) == scale_weights(raw)
+
     dir = mktempdir()
     save_connectome(dir, connectome)
     loaded = load_connectome(dir)
@@ -257,6 +272,12 @@ end
     @test abs(pairwise[1, 3]) < 0.3
     @test plain[1, 4] > 0.9 && pairwise[1, 4] < plain[1, 4] - 0.3     # leakage removed
     @test dot(orthogonalise(b, a), a) ≈ 0 atol = 1e-6
+    phase = beta_coherence(data, fs)
+    @test issymmetric(phase.coherence) && all(iszero, diag(phase.coherence)) && maximum(phase.coherence) <= 1 + 1e-12
+    @test phase.coherence[1, 2] > 0.8 && phase.imaginary_coherence[1, 2] > 0.8         # constant 90° difference
+    @test phase.coherence[1, 4] > 0.9 && phase.imaginary_coherence[1, 4] < 0.05        # zero-lag copy
+    @test phase.coherence[1, 3] < 0.2                                                   # different frequencies
+    @test beta_coherence(data .* [1, 5, 0.1, 2], fs).coherence ≈ phase.coherence        # the scale does not matter
     hrf = canonical_hrf(0.6)
     @test sum(hrf) ≈ 1 && 4 < 0.6 * (argmax(hrf) - 1) < 6          # peaks about 5 s after a burst
     bold = bold_correlation(data, fs; tr_s = 0.6)
@@ -307,6 +328,11 @@ end
     overridden = load_network_config(NETWORK_CONFIG_DIR;
                                      args = ["--coupling.global_coupling=2.5", "--coupling.conduction_velocity=inf"])
     @test overridden["coupling"]["global_coupling"] == 2.5
+    @test config["connectome"]["homotopic_boost"] == 0 && isempty(config["sweep"]["homotopic_boost"])
+    @test load_network_config(NETWORK_CONFIG_DIR;
+                              args = ["--sweep.homotopic_boost=0...0.2:3"])["sweep"]["homotopic_boost"] == [0.0, 0.1, 0.2]
+    @test_throws ConfigError load_network_config(NETWORK_CONFIG_DIR; args = ["--connectome.homotopic_boost=-0.1"])
+    @test_throws ConfigError load_network_config(NETWORK_CONFIG_DIR; args = ["--analysis.fc_measure=plv"])
     @test network_settings_from_config(overridden).conduction_velocity == Inf
     @test_throws ConfigError load_network_config(NETWORK_CONFIG_DIR;
                                                  args = ["--coupling.global_coupplng=1"])
@@ -342,8 +368,12 @@ end
                      stdout = devnull))
 
         analysis = load_network_config(NETWORK_CONFIG_DIR; use_local = false)["analysis"]
-        recording_aecs = load_meg_recording_aecs(output_path)
+        recording_aecs = load_meg_recording_fcs(output_path)
         @test load_meg_connectivity(output_path, analysis)[:aec] ≈ mean(recording_aecs)
+        meg_fc = load_meg_connectivity(output_path, analysis)
+        @test meg_matrix(meg_fc, :coherence) ≈ mean(load_meg_recording_fcs(output_path, :coherence))
+        @test meg_matrix(Dict(:aec => zeros(4, 4)), :coherence) === nothing      # a file from before the coherence
+        @test meg_matrix(nothing, :coherence) === nothing
         @test length(recording_aecs) == 2 && size(first(recording_aecs)) == (4, 4)
         # MEG and model computed with different settings are not compared
         other_analysis = merge(analysis, Dict("orthogonalisation" => "none"))
@@ -416,6 +446,17 @@ end
         @test basename.(figures) == ["fc_matrices.png", "fc_matrices_own_scale.png"]
         @test all(path -> filesize(path) > 10_000, figures)
     end
+    @test_throws "no coherence" plot_sweep_fc(sweep_dir, structure; measure = :coherence)     # an old sweep
+    # several homotopic boosts: one figure for each, of its own points
+    boost_dir = mktempdir()
+    cp(joinpath(sweep_dir, "network.toml"), joinpath(boost_dir, "network.toml"))
+    for boost in (0.0, 0.1)
+        JLD2.jldsave(joinpath(boost_dir, "point_G1.0_v5.0_h$boost.jld2"); fc = Dict("coherence" => structure),
+                     global_coupling = 1.0, conduction_velocity = 5.0, homotopic_boost = boost)
+    end
+    figures = plot_sweep_fc(boost_dir, structure; measure = :coherence, homotopic_boost = 0.1, suffix = "_h0.1")
+    @test basename.(figures) == ["fc_matrices_h0.1.png", "fc_matrices_own_scale_h0.1.png"] && all(isfile, figures)
+    @test isempty(plot_sweep_fc(boost_dir, structure; measure = :coherence, homotopic_boost = 0.2))
     # a grid of other settings, as scripts/node_differences.jl draws
     path = plot_sweep_matrices(joinpath(sweep_dir, "differences.png"), [0.0, 0.02], 1:2,
                                Dict((0.0, 1) => structure, (0.02, 2) => structure), structure;

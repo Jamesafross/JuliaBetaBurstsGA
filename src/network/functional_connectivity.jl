@@ -7,6 +7,10 @@
 #   each other (zero-lag correlations that are not real connectivity), so MEG
 #   AEC is computed after orthogonalising the signals; the same is done to
 #   the model so the two are compared like for like.
+# - Beta coherence: how constant the phase difference (and amplitude ratio) of
+#   two regions' beta signals is, the measure of Finger et al. (2016). It keeps
+#   zero-lag coupling, and with it source leakage; the imaginary coherence
+#   leaves both out.
 # - BOLD-like FC, to compare with resting-state fMRI FC: the beta envelope
 #   (no orthogonalisation: the model has no source leakage), averaged per
 #   fMRI volume (TR), convolved with the canonical haemodynamic response,
@@ -165,6 +169,34 @@ function envelope_correlation(data::AbstractMatrix, fs::Real; band = (13, 30),
 end
 
 """
+    beta_coherence(data, fs; band = (13, 30)) -> (; coherence, imaginary_coherence)
+
+Phase coupling between every pair of regions of `data` (regions × time,
+sampled at `fs` Hz), as in Finger et al. (2016, PLoS Comput Biol
+12:e1005025): band-pass, take the analytic signals `A` (Hilbert transform),
+average the cross-spectrum `A_m conj(A_n)` over time and divide it by the
+square root of the two auto-spectra. Returns two symmetric matrices from 0
+to 1, with a zero diagonal:
+
+- `coherence`: the absolute value. High for any constant phase difference,
+  zero lag included, so source leakage raises it in MEG;
+- `imaginary_coherence`: the absolute imaginary part, which a zero-lag copy
+  does not contribute to (Nolte et al. 2004).
+"""
+function beta_coherence(data::AbstractMatrix, fs::Real; band = (13, 30))
+    beta = bandpass(data, fs; band)
+    analytic = reduce(hcat, [hilbert(beta[region, :]) for region in axes(beta, 1)])      # time × regions
+    cross_spectrum = analytic' * analytic
+    power = real.(diag(cross_spectrum))
+    coherency = cross_spectrum ./ sqrt.(power .* power')
+    coherence, imaginary_coherence = abs.(coherency), abs.(imag.(coherency))
+    for matrix in (coherence, imaginary_coherence)
+        matrix[diagind(matrix)] .= 0
+    end
+    return (; coherence, imaginary_coherence)
+end
+
+"""
     burst_coincidence(burst_mask) -> NamedTuple
 
 How often pairs of regions burst together, from a regions × time Bool
@@ -214,14 +246,16 @@ end
                             burst_mask = nothing) -> NamedTuple
 
 All the connectivity measures for one recording or simulation: `aec`
-(orthogonalised beta envelope correlation), and, if a burst mask from the
+(orthogonalised beta envelope correlation), `coherence` and
+`imaginary_coherence` (see `beta_coherence`), and, if a burst mask from the
 HMM is given, `burst_coincidence_ratio` and `burst_overlap`.
 """
 function functional_connectivity(data::AbstractMatrix, fs::Real; band = (13, 30),
                                  orthogonalisation::AbstractString = "pairwise",
                                  window_s::Real = 1.0, burst_mask = nothing)
     aec = envelope_correlation(data, fs; band, orthogonalisation, window_s)
-    burst_mask === nothing && return (; aec)
+    phase_coupling = beta_coherence(data, fs; band)
+    burst_mask === nothing && return (; aec, phase_coupling...)
     bursts = burst_coincidence(burst_mask)
-    return (; aec, burst_coincidence_ratio = bursts.coincidence_ratio, burst_overlap = bursts.overlap)
+    return (; aec, phase_coupling..., burst_coincidence_ratio = bursts.coincidence_ratio, burst_overlap = bursts.overlap)
 end
