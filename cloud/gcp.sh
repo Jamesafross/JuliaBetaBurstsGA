@@ -8,7 +8,8 @@
 #                              `run pooled --ga.num_trials=96` (runs already going stop and carry on later)
 #   cloud/gcp.sh status        is the VM running, was it pre-empted, which generation each run is at
 #   cloud/gcp.sh log [K]       follow per_recording.txt, or GA_data_rec<K>/console.txt (K = pooled: GA_data_pooled)
-#   cloud/gcp.sh pull          copy GA_data_rec*/, GA_data_pooled/, FC_fit*/ and Network_fit*/ back here (only what changed),
+#   cloud/gcp.sh pull          copy GA_data_rec*/, GA_data_pooled/, FC_fit*/, Network_fit*/ and the sweeps
+#                              (Network_data/sweep_*/, without their .jld2 matrices) back here (only what changed),
 #                              and any MEG reference file (meg_data/real_data_*.txt) that is missing here
 #   cloud/gcp.sh fc-fit [ARGS] (re)start programs/fc_fit.jl on the VM next to the GA, at low priority, with
 #                              these ARGS (default: the MICA-MICs Schaefer 100 fit to the fMRI FC, from the
@@ -22,6 +23,12 @@
 #                              Copies data/connectome/ up first (or downloads it on the VM)
 #   cloud/gcp.sh network-log   follow the network fit's output
 #   cloud/gcp.sh network-halt  stop the network fit (anything else carries on)
+#   cloud/gcp.sh sweep [ARGS]  (re)start scripts/network_sweep.jl on the VM: a grid over coupling and velocity
+#                              with the FC, the burst statistics and their fitness against the MEG at every
+#                              point (--sweep.bursts=true, 240 s runs unless ARGS say otherwise), e.g.
+#                              `sweep --sweep.global_coupling=0...4:9 --sweep.conduction_velocity=2...20:7`
+#   cloud/gcp.sh sweep-log     follow the sweep's output
+#   cloud/gcp.sh sweep-halt    stop the sweep (anything else carries on)
 #   cloud/gcp.sh start         start the VM again (after a pre-emption, stop or budget stop): the runs carry on.
 #                              No machines left in its zone: tries other machine types, then moves it (with its disk)
 #   cloud/gcp.sh move          move the VM and its disk to another zone of the region
@@ -385,6 +392,9 @@ show_status() {
                systemctl is-enabled -q ga-network-fit.service 2> /dev/null && \
                    { systemctl is-active ga-network-fit.service | sed 's/^/  network fit: /'; \
                      grep -a '^Generation ' $VM_REPO/network_fit_console.txt | tail -n 1 | sed 's/^/    /'; }; \
+               systemctl is-enabled -q ga-network-sweep.service 2> /dev/null && \
+                   { systemctl is-active ga-network-sweep.service | sed 's/^/  sweep: /'; \
+                     tail -c 400 $VM_REPO/network_sweep_console.txt | tr '\\r' '\\n' | grep -a . | tail -n 1 | sed 's/^/    /'; }; \
                echo \"  started with: per_recording.jl \$(cat ~/ga_run_args 2> /dev/null)\"; \
                grep -aE '^(Starting|Fitting) ' $VM_REPO/per_recording.txt | tail -n 1 | sed 's/^/  /'; \
                systemctl is-active -q ga-runs.service || \
@@ -416,6 +426,8 @@ pull_results() {
     refresh_ssh_config
     rsync -avz --include="GA_data_rec*/***" --include="GA_data_pooled/***" --include="FC_fit*/***" \
         --include="Network_fit*/***" \
+        --include="Network_data/" --include="Network_data/sweep_*/" --exclude="Network_data/sweep_*/*.jld2" \
+        --include="Network_data/sweep_*/***" \
         --exclude="*" "$SSH_HOST:$VM_REPO/" "$repo_dir/"
     # The MEG reference the runs were scored against, which the plots need. Only
     # files missing here are copied: the ones already here are never replaced.
@@ -424,7 +436,7 @@ pull_results() {
         --include="threshold_settings.toml" --exclude="*" \
         "$SSH_HOST:$VM_REPO/meg_data/" "$repo_dir/meg_data/"
     rsync -avz "$SSH_HOST:$VM_REPO/per_recording.txt" "$repo_dir/per_recording_cloud.txt" || true
-    echo "Copied into $repo_dir/GA_data_rec*/, GA_data_pooled/, FC_fit*/ and Network_fit*/"
+    echo "Copied into $repo_dir/GA_data_rec*/, GA_data_pooled/, FC_fit*/, Network_fit*/ and Network_data/sweep_*/"
 }
 
 # ---- FC fit next to the GA ---------------------------------------------------
@@ -470,19 +482,20 @@ start_fc_fit() {
     echo "Follow it with: cloud/gcp.sh fc-log    Results: cloud/gcp.sh pull (FC_fit_mica_mics_local/, a figure per generation)"
 }
 
-# ---- Network fit ------------------------------------------------------------
-# programs/network_fit.jl as its own service (ga-network-fit) on the VM: the
-# 78-region network fitted to the MEG burst distributions (duration, power,
-# rate), as on your own machine. It runs at nice 10 on NETWORK_FIT_THREADS
-# threads (default: every core), so GA runs on the same VM keep priority. It
-# restarts at boot like the GA (carrying on from its last generation) and
-# switches the VM off when it ends and nothing else is going.
-NETWORK_FIT_THREADS="${NETWORK_FIT_THREADS:-auto}"
+# ---- Jobs: the network fit and network sweeps --------------------------------
+# A Julia program as its own service (ga-<name>) on the VM, next to the GA
+# runs, run by cloud/run_job_on_vm.sh: at nice 10 on JOB_THREADS threads
+# (default: every core), so GA runs on the same VM keep priority. Its
+# arguments are saved on the VM, so it restarts at boot like the GA (the
+# network fit carries on from its last generation; a sweep starts again). The
+# VM switches itself off when it ends and nothing else is going.
+JOB_THREADS="${JOB_THREADS:-auto}"
 
-start_network_fit() {
+# Copy what the network programs need and the VM can't get from git: the
+# connectome (or download it there) and network.local.toml. Update the code.
+prepare_network_job() {
     require_running_vm
     refresh_ssh_config
-    # The connectome is not in git: copy it up, or download it on the VM.
     if compgen -G "$repo_dir/data/connectome/*.csv" > /dev/null; then
         on_vm "mkdir -p $VM_REPO/data"
         rsync -az "$repo_dir/data/connectome" "$SSH_HOST:$VM_REPO/data/"
@@ -492,28 +505,51 @@ start_network_fit() {
     on_vm "ls $VM_REPO/data/connectome/*.csv > /dev/null 2>&1 || \
            (cd $VM_REPO && \$(systemctl show -p Environment ga-runs.service | grep -o 'JULIA_BIN=[^ ]*' | cut -d= -f2) \
                 --project=. scripts/download_connectome.jl)"
-    # Identical nodes (no fitted regional spread) unless the arguments say otherwise.
-    [[ " $* " == *"--fit.spread_parameters"* ]] || set -- '--fit.spread_parameters=[]' "$@"
-    local quoted
+}
+
+# start_job NAME SCRIPT [ARGS...]: (re)start SCRIPT as the service ga-NAME
+# (NAME with - for _), output in NAME_console.txt, and show how it starts.
+start_job() {
+    local name="$1" script="$2"
+    shift 2
+    local service="ga-${name//_/-}" quoted
     quoted="$(printf '%q ' "$@")"
     # the same Julia as the GA service
     on_vm "julia_bin=\$(systemctl show -p Environment ga-runs.service | grep -o 'JULIA_BIN=[^ ]*' | cut -d= -f2); \
-           cp $VM_REPO/cloud/run_network_fit_on_vm.sh ~/run_network_fit_on_vm.sh && chmod +x ~/run_network_fit_on_vm.sh; \
-           printf '%s\n' '[Unit]' 'Description=JuliaBetaBurstsGA network fit (programs/network_fit.jl)' \
+           cp $VM_REPO/cloud/run_job_on_vm.sh ~/run_job_on_vm.sh && chmod +x ~/run_job_on_vm.sh; \
+           printf '%s\n' '[Unit]' 'Description=JuliaBetaBurstsGA $script' \
                'After=network-online.target' 'Wants=network-online.target' '' '[Service]' \
                \"User=\$(whoami)\" \"WorkingDirectory=\$HOME/$VM_REPO\" \"Environment=JULIA_BIN=\$julia_bin\" \
-               'Environment=NETWORK_FIT_THREADS=$NETWORK_FIT_THREADS' \"ExecStart=\$HOME/run_network_fit_on_vm.sh\" 'Restart=no' '' \
-               '[Install]' 'WantedBy=multi-user.target' | sudo tee /etc/systemd/system/ga-network-fit.service > /dev/null; \
+               'Environment=JOB_THREADS=$JOB_THREADS' \"ExecStart=\$HOME/run_job_on_vm.sh $name $script\" 'Restart=no' '' \
+               '[Install]' 'WantedBy=multi-user.target' | sudo tee /etc/systemd/system/$service.service > /dev/null; \
            sudo systemctl daemon-reload; \
-           echo $(printf '%q' "$quoted") > ~/network_fit_args && sudo systemctl enable ga-network-fit.service && \
-           sudo systemctl restart ga-network-fit.service"
-    echo "Waiting for the network fit to start (up to 3 minutes) ..."
+           echo $(printf '%q' "$quoted") > ~/${name}_args && sudo systemctl enable $service.service && \
+           sudo systemctl restart $service.service"
+    echo "Waiting for $script to start (up to 3 minutes) ..."
     on_vm "for i in \$(seq 36); do sleep 5; \
-               tail -n 30 $VM_REPO/network_fit_console.txt | grep -q '^\(Network fit\|Generation \|Evaluating\)' && break; \
-               systemctl is-active -q ga-network-fit.service || break; \
-           done; tail -n 12 $VM_REPO/network_fit_console.txt; \
-           systemctl is-active -q ga-network-fit.service || echo 'The network fit has STOPPED: see the error above.'"
+               tail -n 30 $VM_REPO/${name}_console.txt | grep -q '^\(Network fit\|Sweep of\|Generation \)' && break; \
+               systemctl is-active -q $service.service || break; \
+           done; tail -n 12 $VM_REPO/${name}_console.txt; \
+           systemctl is-active -q $service.service || echo '$script has STOPPED: see the error above.'"
+}
+
+# The network fit to the MEG burst distributions; identical nodes
+# (no fitted regional spread) unless the arguments say otherwise.
+start_network_fit() {
+    prepare_network_job
+    [[ " $* " == *"--fit.spread_parameters"* ]] || set -- '--fit.spread_parameters=[]' "$@"
+    start_job network_fit programs/network_fit.jl "$@"
     echo "Follow it with: cloud/gcp.sh network-log    Results: cloud/gcp.sh pull (Network_fit*/)"
+}
+
+# A grid over coupling and velocity (scripts/network_sweep.jl) with the burst
+# statistics on and 240 s runs like the MEG, unless the arguments say otherwise.
+start_sweep() {
+    prepare_network_job
+    [[ " $* " == *"--sweep.bursts"* ]] || set -- --sweep.bursts=true "$@"
+    [[ " $* " == *"--sweep.duration_ms"* ]] || set -- --sweep.duration_ms=240000 "$@"
+    start_job network_sweep scripts/network_sweep.jl "$@"
+    echo "Follow it with: cloud/gcp.sh sweep-log    Results: cloud/gcp.sh pull (Network_data/sweep_*/, without the big .jld2 files)"
 }
 
 # ---- Budget guard: a budget that stops the VMs, not only emails -------------
@@ -663,6 +699,9 @@ case "${1:-}" in
     network-fit)  shift; start_network_fit "$@" ;;
     network-log)  require_running_vm; on_vm "tail -n 40 -f $VM_REPO/network_fit_console.txt" ;;
     network-halt) require_running_vm; on_vm "sudo systemctl disable --now ga-network-fit.service" && echo "Network fit stopped; anything else carries on." ;;
+    sweep)        shift; start_sweep "$@" ;;
+    sweep-log)    require_running_vm; on_vm "tail -n 40 -f $VM_REPO/network_sweep_console.txt" ;;
+    sweep-halt)   require_running_vm; on_vm "sudo systemctl disable --now ga-network-sweep.service" && echo "Sweep stopped; anything else carries on." ;;
     start)  start_vm ;;
     move)   move_vm ;;
     halt)   require_running_vm; on_vm "sudo systemctl disable --now ga-runs.service" && echo "Runs stopped; the VM is still on (and billed)." ;;

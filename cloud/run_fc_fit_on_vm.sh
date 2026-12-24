@@ -38,7 +38,8 @@ minutes=$(( ($(date +%s) - started) / 60 ))
 echo "== $(date '+%Y-%m-%d %H:%M') fc_fit.jl ended (exit $status) after $minutes min" >> fc_fit_console.txt
 
 if [ $status -eq 0 ] && [ $minutes -ge 30 ] && [ ! -f "$HOME/ga_keep_on" ] &&
-   ! systemctl is-active -q ga-runs.service && ! systemctl is-active -q ga-network-fit.service; then
+   [ -z "$(systemctl list-units 'ga-*.service' --state=active --no-legend --plain 2> /dev/null |
+           awk '{print $1}' | grep -vx ga-fc-fit.service)" ]; then
     echo "== the FC fit and the GA runs have ended: switching the VM off" >> fc_fit_console.txt
     sudo /usr/sbin/poweroff
 fi

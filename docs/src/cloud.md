@@ -323,11 +323,46 @@ regional spread) unless you pass `--fit.spread_parameters=[...]` yourself.
 - The connectome (`data/connectome/`, not in git) is copied up from here if
   you have it, otherwise downloaded on the VM with
   `scripts/download_connectome.jl`. `network.local.toml` is copied up too.
-- It uses every core (`NETWORK_FIT_THREADS=auto`; set e.g.
-  `NETWORK_FIT_THREADS=16` in your shell before `network-fit` for fewer),
+- It uses every core (`JOB_THREADS=auto`; run e.g.
+  `JOB_THREADS=16 cloud/gcp.sh network-fit` for fewer),
   at low priority, so GA runs on the same VM keep the cores they need. For
   the fit alone, `cloud/gcp.sh halt` the GA runs first.
 - After a pre-emption or a restart it carries on from its last finished
   generation (rerun with the same `--fit.out_dir`). When it ends and nothing
   else is going, the VM switches itself off.
 - `status` shows whether it is going and its latest generation.
+
+## 14. Network sweeps on the VM
+
+    cloud/gcp.sh sweep --sweep.global_coupling=0...4:9 --sweep.conduction_velocity=2...20:7
+    cloud/gcp.sh sweep-log                         # follow it
+    cloud/gcp.sh sweep-halt                        # stop it
+    cloud/gcp.sh pull                              # copies Network_data/sweep_*/ back, without the .jld2 matrices
+
+This runs `scripts/network_sweep.jl` (a grid over global coupling ×
+conduction velocity) as its own service (`ga-network-sweep`), with the burst
+statistics on and 240 s runs, like the MEG, unless you pass
+`--sweep.bursts=false` or another `--sweep.duration_ms`. Other options go to
+the script as on your own machine (`--sweep.num_trials=2`,
+`--model.phenotype=...`); without `--model.phenotype` it uses the pooled GA's
+best phenotype, with the same parameters in every region.
+
+At every grid point it records the FC measures as before, plus the burst
+statistics of all regions **scored against the MEG with the GA's fitness**
+(regions of all trials pooled, silent regions as a rate of 0, as the network
+fit scores a candidate). In the sweep folder:
+
+- `burst_fitness.png` and `fitness_<term>.png`: the fitness and each of its
+  terms over the grid; `silent_regions.png`, `mean_burst_rate_per_s.png` and
+  the other burst maps show where the regions still burst;
+- `violins_best.png`: the burst statistics of the 6 best points vs the MEG;
+- `sweep_results.csv`: one row per point (`point` = its number);
+- `generations/Gen1/Phenotype<point>/`: each point's pooled burst statistics,
+  so any points can be plotted like GA phenotypes:
+  `python3 scripts/plot_violins.py 1 --ga-data Network_data/sweep_<time> --top 8`
+  or `--phenotypes 3 17 41`.
+
+`pull` leaves out the `point_G*_v*.jld2` FC matrices, which are large; the
+FC maps and `fc_matrices*.png` are copied. A sweep that is stopped (or
+pre-empted) starts again from the beginning when the VM restarts, in a new
+folder.

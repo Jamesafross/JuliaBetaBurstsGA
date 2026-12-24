@@ -26,6 +26,11 @@
 # and then runs with it frozen (see src/network/network_plasticity.jl). For
 # the tuned parameter, the columns min_, mean_ and max_ (over regions) and
 # _drift (over 0.01: not settled, use a longer burn-in) describe the result.
+# With bursts on, each point is also scored against the MEG burst
+# distributions with the GA's fitness (config/ga [fitness]), its regions of
+# all trials pooled and silent regions counted as a rate of 0, exactly as the
+# network fit scores a candidate: the burst_fitness column and map, one
+# column per fitness term, and violins of the best points.
 # The runs go in parallel on the Julia threads.
 #
 # Writes Network_data/sweep_<timestamp>/:
@@ -36,11 +41,21 @@
 #   fc_matrices.png            the beta AEC matrix of every point, on one colour scale
 #   fc_matrices_own_scale.png  the same, each matrix on its own colour scale
 #   network.toml               the settings used
+# and with bursts on:
+#   burst_fitness.png          the fitness against the MEG burst statistics over the grid
+#   violins_best.png           burst statistics of the best points vs the MEG
+#   generations/Gen1/Phenotype<k>/   each point's pooled burst statistics (k = the
+#                              point column of sweep_results.csv), so the plot scripts read
+#                              the sweep like a run: python3 scripts/plot_violins.py 1 --ga-data <sweep folder> --top 8
+#   config_latest.toml         the burst and fitness settings used (config/ga)
 
 include(joinpath(@__DIR__, "..", "src", "setup", "init_network.jl"))
 
 config = network_config
 sweep = config["sweep"]
+# the GA's fitness; the network has no per-trial E-beta ratios, so no E-beta term (as network_fit.jl)
+const fitness_options = merge(fitness_options_from_config(burst_config), (; e_beta_weight = 0.0))
+const PENALTY_FITNESS = 1e9   # fitness of a point without bursts, as in the GA (the plots skip these)
 base_params, phenotype_file = load_phenotype_parameters(project_path(config["model"]["phenotype"]))
 connectome, weights = load_network_connectome(config)
 params = regional_parameters(base_params, number_of_regions(connectome), heterogeneity_settings_from_config(config))
@@ -55,6 +70,8 @@ grid = [(g, v) for g in couplings for v in velocities]
 sweep_dir = joinpath(network_data_dir, "sweep_" * Dates.format(now(), "yyyymmdd-HHMMSS"))
 mkpath(sweep_dir)
 open(io -> TOML.print(io, config; sorted = true), joinpath(sweep_dir, "network.toml"), "w")
+open(io -> TOML.print(io, burst_config; sorted = true), joinpath(sweep_dir, "config_latest.toml"), "w")
+points_dir = generation_dir(sweep_dir, 1)
 println("Sweep of $(length(grid)) points ($(length(couplings)) couplings × $(length(velocities)) velocities), ",
         "$(sweep["num_trials"]) × $(sweep["duration_ms"] / 1000) s each, parameters from $phenotype_file")
 println("  global coupling $(join(couplings, ", "))  ·  conduction velocity $(join(velocities, ", ")) m/s")
@@ -90,14 +107,50 @@ function run_trial(point_params, learned, global_coupling, conduction_velocity, 
 end
 
 """
+    score_point_bursts!(row, k, trials)
+
+Pool the burst statistics of all the regions of all the `trials` of grid
+point `k` (silent regions as a rate of 0, as the network fit does), save
+them as `points_dir/Phenotype<k>/` and add their fitness against the MEG,
+and each fitness term, to `row`. The fitness is NaN if no region burst.
+"""
+function score_point_bursts!(row, k, trials)
+    pooled(name) = reduce(vcat, [getproperty(trial.burst_stats, name) for trial in trials])
+    stats = silent_rows_as_zero_rate((duration = pooled(:duration), power = pooled(:power),
+                                      num_bursts = pooled(:num_bursts), interval = pooled(:interval),
+                                      collapsed = pooled(:collapsed)))
+    point_dir = joinpath(points_dir, "Phenotype$k")
+    write_burst_stats(point_dir, stats)
+    fitness = NaN
+    try
+        terms = fitness_terms(meg_data_dir, point_dir; fitness_options...)
+        fitness = sum(terms)
+        for (name, term) in zip(fitness_options_term_names(), terms)
+            row["fitness_$name"] = term
+        end
+    catch e
+        is_no_bursts_error(e) || rethrow()
+    end
+    row["burst_fitness"] = fitness
+    # read by scripts/plot_violins.py like a GA phenotype
+    open(joinpath(point_dir, "phenotype$k.json"), "w") do io
+        JSON3.write(io, Dict("current_fitness" => isfinite(fitness) ? fitness : PENALTY_FITNESS,
+                             "fitness_history" => [isfinite(fitness) ? fitness : PENALTY_FITNESS],
+                             "global_coupling" => row["global_coupling"],
+                             "conduction_velocity" => row["conduction_velocity"]))
+    end
+    return row
+end
+
+"""
 Row of results of a grid point from its trials: the measures of the FC
 averaged over trials (as the MEG's is over recordings), and each burst
 measure averaged over trials. Saves the averaged matrices. `learned` is what
 the plasticity learned (`nothing` when off).
 """
-function summarise_grid_point(global_coupling, conduction_velocity, trials, learned)
-    row = Dict{String,Any}("global_coupling" => global_coupling, "conduction_velocity" => conduction_velocity,
-                           "blew_up" => any(isnothing, trials))
+function summarise_grid_point(k, global_coupling, conduction_velocity, trials, learned)
+    row = Dict{String,Any}("point" => k, "global_coupling" => global_coupling,
+                           "conduction_velocity" => conduction_velocity, "blew_up" => any(isnothing, trials))
     row["blew_up"] && return row
     trial_fcs = [trial.fc for trial in trials]
     fc = average_connectivity(trial_fcs)
@@ -129,6 +182,7 @@ function summarise_grid_point(global_coupling, conduction_velocity, trials, lear
         row["silent_regions"] = trial_mean(stats -> count_silent_regions(stats.num_bursts))
         row["rate_vs_input_weight"] = trial_mean(stats -> rate_vs_input_weight(stats.num_bursts))
         row["mean_burst_coincidence_ratio"] = finite_mean(upper_triangle(fc.burst_coincidence_ratio))
+        score_point_bursts!(row, k, trials)
     end
     return row
 end
@@ -163,9 +217,9 @@ Threads.@threads :dynamic for (k, trial) in runs
     trial_results[trial, k] = run_trial(point_params[k], point_learned[k], grid[k]..., trial)
     next!(progress)
 end
-rows = [summarise_grid_point(grid[k]..., trial_results[:, k], point_learned[k]) for k in eachindex(grid)]
+rows = [summarise_grid_point(k, grid[k]..., trial_results[:, k], point_learned[k]) for k in eachindex(grid)]
 
-columns = ["global_coupling", "conduction_velocity", "blew_up"]
+columns = ["point", "global_coupling", "conduction_velocity", "blew_up"]
 measure_names = sort(unique(name for row in rows for name in keys(row) if !(name in columns)))
 open(joinpath(sweep_dir, "sweep_results.csv"), "w") do io
     println(io, join([columns; measure_names], ","))
@@ -176,7 +230,7 @@ end
 
 # a map of every measure that changes over the grid (the MEG-vs-structure
 # similarity does not)
-for name in filter(!startswith("meg_vs_"), measure_names)
+for name in filter(name -> !startswith(name, "meg_vs_") && name != "point", measure_names)
     values = [get(rows[findfirst(r -> r["global_coupling"] == g && r["conduction_velocity"] == v, rows)], name, NaN)
               for g in couplings, v in velocities]
     plot_sweep(joinpath(sweep_dir, "$name.png"), couplings, velocities, Float64.(values); label = name)
@@ -192,5 +246,27 @@ if any(startswith("model_vs_meg_aec"), measure_names)
                 "velocity $(best["conduction_velocity"]) m/s (r = $(round(best["model_vs_meg_aec"]; digits = 3)))")
         println(describe_meg_ceiling(load_meg_recording_aecs(project_path(config["analysis"]["meg_fc"]))))
     end
+end
+if any(r -> isfinite(get(r, "burst_fitness", NaN)), rows)
+    scored = filter(r -> isfinite(get(r, "burst_fitness", NaN)), rows)
+    sort!(scored; by = r -> r["burst_fitness"])
+    best = scored[1:min(6, length(scored))]
+    println("Best fits to the MEG burst statistics:")
+    for r in best
+        println("  point $(r["point"]): G $(r["global_coupling"]), $(r["conduction_velocity"]) m/s, ",
+                "fitness $(round(r["burst_fitness"]; digits = 3)), ",
+                "silent regions $(round(get(r, "silent_regions", NaN); digits = 1))")
+    end
+    try
+        plot_generation_violins(joinpath(sweep_dir, "violins_best.png"), points_dir,
+                                [r["point"] for r in best], meg_data_dir;
+                                fitness = [r["burst_fitness"] for r in best],
+                                names = ["G $(r["global_coupling"])\nv $(r["conduction_velocity"])" for r in best],
+                                figure_title = "Sweep: best points (all regions pooled) vs the MEG")
+    catch e
+        println("Violin plot FAILED: $(sprint(showerror, e))")
+    end
+elseif sweep["bursts"]
+    println("No grid point had bursts that could be scored against the MEG.")
 end
 println("Saved to $sweep_dir")
