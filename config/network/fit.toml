@@ -13,6 +13,8 @@ local_parameters = ["η_0E", "η_0I", "σE", "σI"]  # model parameters refitted
 spread_parameters = ["η_0E", "η_0I"]  # parameters given a fitted random spread across regions; [] for none
 global_coupling_range = [0.0, 4.0]
 start_global_coupling = 0.0   # 0 = start from the GA's uncoupled region
+fixed_coupling = false     # true: hold G at start_global_coupling and the velocity at [coupling] conduction_velocity
+                           # (the ranges are not used), and fit only the parameters listed here at that point
 conduction_velocity_range = [2.0, 20.0]   # m/s, coded on a log scale
 max_spread = 0.2           # largest spread (standard deviation as a fraction of the GA range)
 start_spread = 0.03

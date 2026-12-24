@@ -91,6 +91,7 @@ const NETWORK_CONFIG_SCHEMA = Dict{String,Vector{ConfigKey}}(
         ConfigKey("global_coupling_range", Vector{Float64}, [0.0, 4.0];
                   check = r -> length(r) == 2 && 0 <= r[1] < r[2], rule = "[low, high] with 0 ≤ low < high"),
         ConfigKey("start_global_coupling", Float64, 0.0; check = >=(0), rule = "≥ 0"),
+        ConfigKey("fixed_coupling", Bool, false),
         ConfigKey("conduction_velocity_range", Vector{Float64}, [2.0, 20.0];
                   check = r -> length(r) == 2 && 0 < r[1] < r[2] < Inf, rule = "[low, high] with 0 < low < high < inf"),
         ConfigKey("max_spread", Float64, 0.2; check = >(0), rule = "> 0"),
@@ -205,6 +206,12 @@ function check_network_config(raw::AbstractDict)
         f = checked["fit"]
         f["start_spread"] <= f["max_spread"] || push!(problems, "fit: start_spread must be ≤ max_spread")
         f["fc_weight"] == 0 || f["save_fc"] || push!(problems, "fit: fc_weight > 0 needs save_fc = true")
+        if f["fixed_coupling"]
+            f["start_global_coupling"] > 0 ||
+                push!(problems, "fit: fixed_coupling = true holds the coupling at start_global_coupling, so set that above 0")
+            isempty(f["local_parameters"]) && isempty(f["spread_parameters"]) &&
+                push!(problems, "fit: fixed_coupling = true with no local_parameters or spread_parameters leaves nothing to fit")
+        end
         c = checked["fc_fit"]
         c["start_spread"] <= c["max_spread"] || push!(problems, "fc_fit: start_spread must be ≤ max_spread")
         c["measure"] != "eigenmodes" || c["target"] == "structure" ||

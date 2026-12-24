@@ -13,6 +13,8 @@
 #
 #   global_coupling          G, between [fit] global_coupling_range
 #   conduction_velocity      v (m/s), between [fit] conduction_velocity_range (log10-coded)
+#                            (with [fit] fixed_coupling = true, G and v are held at
+#                            their starting values and are not genes)
 #   <parameter>              each [fit] local_parameters entry, within the GA's
 #                            PARAM_BOUNDS (coded as in the GA)
 #   spread_<parameter>       for each [fit] spread_parameters entry, the
@@ -86,7 +88,8 @@ end
 
 Everything the network fit needs: the settings it shares with the FC fit
 (`shared_fit_settings` of `[fit]`), plus where the global coupling starts
-(`[fit] start_global_coupling`), whether each candidate's functional
+(`[fit] start_global_coupling`), whether it and the velocity stay there
+(`[fit] fixed_coupling`), whether each candidate's functional
 connectivity is saved (`[fit] save_fc`) and how much its match with the MEG
 counts (`[fit] fc_weight`).
 """
@@ -94,18 +97,24 @@ function network_fit_settings_from_config(config::AbstractDict; project_root::Ab
     fit = config["fit"]
     return merge(shared_fit_settings(fit, config; project_root),
                  (start_global_coupling = fit["start_global_coupling"], save_fc = fit["save_fc"],
-                  fc_weight = fit["fc_weight"]))
+                  fc_weight = fit["fc_weight"], fixed_coupling = fit["fixed_coupling"]))
 end
+
+"""True if global coupling and velocity are held at their starting values (`[fit] fixed_coupling`; the FC fit always fits them)."""
+has_fixed_coupling(settings) = get(settings, :fixed_coupling, false)
 
 """
     fit_genes(settings) -> Vector{FitGene}
 
-The fitted quantities, in gene order: global coupling, conduction velocity,
-the local model parameters, then one spread per spread parameter.
+The fitted quantities, in gene order: global coupling and conduction velocity
+(unless `[fit] fixed_coupling` holds them), the local model parameters, then one spread per spread parameter.
 """
 function fit_genes(settings)
-    genes = [FitGene("global_coupling", settings.global_coupling_range..., false),
-             FitGene("conduction_velocity", settings.conduction_velocity_range..., true)]
+    genes = FitGene[]
+    if !has_fixed_coupling(settings)
+        push!(genes, FitGene("global_coupling", settings.global_coupling_range..., false),
+                     FitGene("conduction_velocity", settings.conduction_velocity_range..., true))
+    end
     for name in settings.local_parameters
         push!(genes, FitGene(string(name), PARAM_BOUNDS[name]..., is_log_scaled(name)))
     end
@@ -137,7 +146,8 @@ end
 A decoded candidate: the model parameters shared by every region
 (`base_params`), the network `global_coupling` and `conduction_velocity`,
 and the regional `spread` of each spread parameter (as a fraction of its
-GA range). `values` holds every fitted quantity by name, for reports.
+GA range). `values` holds every fitted quantity by name, for reports, with
+the global coupling and velocity first even when they are held fixed.
 """
 struct NetworkCandidate
     base_params::MassModelParameters
@@ -151,11 +161,16 @@ end
     decode_candidate(x, genes, start_params, settings) -> NetworkCandidate
 
 The candidate coded by genes `x` (each in [0, 1]); parameters that are not
-fitted keep their values in `start_params`.
+fitted keep their values in `start_params`, and with `[fit] fixed_coupling`
+the global coupling and velocity are the starting ones in `settings`.
 """
 function decode_candidate(x::AbstractVector{<:Real}, genes::Vector{FitGene},
                           start_params::MassModelParameters, settings)
     values = [gene.name => gene_to_value(gene, xi) for (gene, xi) in zip(genes, x)]
+    if has_fixed_coupling(settings)
+        pushfirst!(values, "global_coupling" => settings.start_global_coupling,
+                           "conduction_velocity" => settings.start_conduction_velocity)
+    end
     lookup = Dict(values)
     local_values = (name => lookup[string(name)] for name in settings.local_parameters)
     base_params = MassModelParameters(; (name => getfield(start_params, name) for name in GA_PARAM_ORDER)...,
@@ -623,9 +638,12 @@ function run_network_fit!(setup; io::IO = stdout)
     # another FC weight is another fitness (left out when 0, so older runs still resume)
     fc_weight = get(settings, :fc_weight, 0.0)
     fc_weight > 0 && (settings_id["fc_weight"] = fc_weight)
+    # the genes don't show at which G and v they were fixed
+    has_fixed_coupling(settings) && (settings_id["fixed_coupling"] =
+        "G $(settings.start_global_coupling), v $(settings.start_conduction_velocity) m/s")
     add_plasticity_to_settings_id!(settings_id, settings.inhibitory_plasticity)
     state, first_gen = resume_or_start_fit(setup, settings_id; name = "network fit",
-        other_settings_message = "was saved with other fitted genes, fc_weight or inhibitory plasticity; use a new --fit.out_dir")
+        other_settings_message = "was saved with other fitted genes, fixed G or velocity, fc_weight or inhibitory plasticity; use a new --fit.out_dir")
     setup = keep_start_params_of_fit(setup, first_gen; name = "network fit")
     fc_settings = get(setup, :fc, nothing)
     fc_settings === nothing || save_fc_reference(settings.out_dir, setup.connectome, fc_settings)
