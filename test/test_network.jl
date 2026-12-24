@@ -380,6 +380,9 @@ end
         analysis = load_network_config(NETWORK_CONFIG_DIR; use_local = false)["analysis"]
         recording_aecs = load_meg_recording_fcs(output_path)
         @test load_meg_connectivity(output_path, analysis)[:aec] ≈ mean(recording_aecs)
+        recordings = load_meg_recordings(output_path, [:aec])
+        @test recordings.names == ["recording1.jld2", "recording2.jld2"]
+        @test [only(fcs) for fcs in recordings.fcs] == [:aec => matrix for matrix in recording_aecs]
         meg_fc = load_meg_connectivity(output_path, analysis)
         @test meg_matrix(meg_fc, :coherence) ≈ mean(load_meg_recording_fcs(output_path, :coherence))
         @test meg_matrix(Dict(:aec => zeros(4, 4)), :coherence) === nothing      # a file from before the coherence
@@ -472,6 +475,70 @@ end
                                Dict((0.0, 1) => structure, (0.02, 2) => structure), structure;
                                point_name = (spread, pattern) -> "spread $spread, pattern $pattern")
     @test filesize(path) > 10_000
+end
+
+@testset "sweep scores against each recording" begin
+    pattern(seed) = (m = randn(Xoshiro(seed), 6, 6); m + m')
+    recordings = (; names = ["one.mat", "two.mat"], fcs = [Dict(:aec => pattern(1)), Dict(:aec => pattern(2))])
+    model = (; aec = pattern(1), coherence = pattern(3))         # the recordings have no coherence
+    scores = compare_with_recordings(model, recordings.fcs)
+    between = connectivity_similarity(pattern(1), pattern(2))
+    @test Set(keys(scores)) == Set("model_vs_meg_aec_" .* ["rec1", "rec2", "recordings_mean"])
+    @test scores["model_vs_meg_aec_rec1"] ≈ 1 && scores["model_vs_meg_aec_rec2"] ≈ between
+    @test scores["model_vs_meg_aec_recordings_mean"] ≈ (1 + between) / 2
+    @test isempty(compare_with_recordings(model, Dict{Symbol,Matrix{Float64}}[]))    # no MEG
+
+    # the results table, with a point that blew up
+    path = joinpath(mktempdir(), "sweep_results.csv")
+    point(k, g, results) = merge(Dict{String,Any}("point" => k, "global_coupling" => g, "conduction_velocity" => 5.0,
+                                                  "homotopic_boost" => 0.0, "blew_up" => isempty(results)), results)
+    rows = [point(1, 0.5, merge(scores, Dict("model_vs_meg_aec" => 0.1))), point(2, 1.0, Dict())]
+    write_sweep_results(path, rows)
+    @test startswith(readline(path), "point,global_coupling,conduction_velocity,homotopic_boost,blew_up,")
+    saved = read_sweep_results(path)
+    @test all(isequal(saved[1][name], rows[1][name]) for name in keys(rows[1]))
+    @test saved[2]["blew_up"] == true && isnan(saved[2]["model_vs_meg_aec"])
+
+    @test best_row(saved, "model_vs_meg_aec")["point"] == 1 && best_row(saved, "missing") === nothing
+    text = join(describe_meg_match(saved, :aec, recordings; label = "beta AEC"), "\n")
+    @test occursin("recording 1 (one.mat): best 1.0 at G 0.5, 5.0 m/s", text)
+    @test occursin("the other recordings match it at $(round(between; digits = 3))", text)
+    @test isempty(describe_meg_match([point(1, 0.5, Dict())], :aec, recordings; label = "beta AEC"))
+end
+
+@testset "an old sweep folder is tidied" begin
+    sweep_dir = mktempdir()
+    phenotype(folder) = joinpath(mkpath(joinpath(folder, "generations", "Gen1", "Phenotype1")), "phenotype1.json")
+    write(phenotype(sweep_dir), "new")
+    kept = joinpath(sweep_dir, "bursts", "generations", "Gen1", "my_violins.png")
+    write(phenotype(joinpath(sweep_dir, "bursts")), "old")       # half tidied before
+    write(kept, "mine")
+    for name in ("point_G1.0_v5.0.jld2", "fc_matrices.png", "violins_best.png", "config_latest.toml", "network.toml",
+                 "mean_aec.png", "mean_aec_h0.1.png", "my_figure.png")
+        write(joinpath(sweep_dir, name), name)
+    end
+    move_to_sweep_folders(sweep_dir)
+    @test read(phenotype(joinpath(sweep_dir, "bursts")), String) == "new" && isfile(kept)
+    @test all(isfile, joinpath.(sweep_dir, ["data/point_G1.0_v5.0.jld2", "fc/fc_matrices.png", "bursts/violins_best.png",
+                                            "bursts/config_latest.toml", "network.toml"]))
+    @test sweep_point_files(sweep_dir) == [joinpath(sweep_dir, "data", "point_G1.0_v5.0.jld2")]
+    # only the maps whose values are in the results are deleted
+    @test remove_old_sweep_maps(sweep_dir, ["mean_aec"]) == 2
+    @test filter(endswith(".png"), readdir(sweep_dir)) == ["my_figure.png"]
+end
+
+@testset "sweep maps" begin
+    sweep_dir = mktempdir()
+    rows = [Dict{String,Any}("global_coupling" => g, "conduction_velocity" => v, "model_vs_meg_aec" => g * v,
+                             "model_vs_meg_aec_rec1" => g, "model_vs_meg_aec_recordings_mean" => g,
+                             "mean_aec" => 0.1, "burst_fitness" => NaN) for g in (0.0, 1.0) for v in (5.0, 10.0)]
+    draw(rows, boosts) = draw_sweep_maps(sweep_dir, rows; couplings = [0.0, 1.0], velocities = [5.0, 10.0], boosts,
+                                         measure = :aec, recording_names = ["one.mat"])
+    # no figure for the measures without a value; one value everywhere (mean_aec) is fine
+    @test basename.(draw(rows, [0.0])) == ["meg_match.png", "fc.png"]
+    @test all(name -> filesize(joinpath(sweep_dir, "maps", name)) > 10_000, ["meg_match.png", "fc.png"])
+    boosted = [merge(row, Dict("homotopic_boost" => 0.1)) for row in rows[1:3]]          # one point is missing
+    @test basename.(draw(boosted, [0.0, 0.1])) == ["meg_match_h0.1.png", "fc_h0.1.png"]
 end
 
 @testset "sweep map ticks" begin

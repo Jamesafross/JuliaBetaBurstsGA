@@ -96,14 +96,33 @@ with `--section.key=value`). The HMM settings come from `[hmm]` in
   per region, and the simulation and matrices as `.jld2`.
 - `scripts/network_sweep.jl` runs every `[sweep]` combination of global
   coupling, velocity and, if given, homotopic boost (shorter runs, grid points in parallel) and writes
-  `Network_data/sweep_<time>/sweep_results.csv` and a map per measure
-  (`model_vs_meg_coherence.png` and `model_vs_meg_aec.png` are the ones to look at). `[sweep] num_trials` runs each
+  `Network_data/sweep_<time>/` (below). `[sweep] num_trials` runs each
   point several times on different noise and averages the FC matrices.
-  `fc_matrices.png` shows the
-  model FC matrix (`[analysis] fc_measure`) at every grid point on one colour scale, and
-  `fc_matrices_own_scale.png` each on its own. For a sweep that was run
-  before these figures existed: `./run scripts/plot_sweep_fc.jl [SWEEP_DIR]`
-  (default: the latest).
+
+| in the sweep folder | what it is |
+| --- | --- |
+| `summary.txt` | the best points: against the average MEG FC, each recording, and the MEG bursts |
+| `sweep_results.csv` | one row per grid point, every measure |
+| `maps/meg_match.png` | the one to look at: r with the average MEG FC, with each recording, and the mean of those |
+| `maps/` | also `fc.png`, `rates.png` and, with bursts, `bursts.png` and `burst_fitness.png` |
+| `fc/` | the FC matrix at every grid point, on one colour scale (`fc_matrices.png`) and each on its own |
+| `bursts/` | `violins_best.png` and each point's burst statistics, laid out like a GA run for the plot scripts |
+| `data/` | the connectivity matrices of each point (`.jld2`) |
+
+The figures show `[analysis] fc_measure`; the other measures are in the CSV.
+`./run scripts/redraw_sweep.jl [SWEEP_DIR | all]` (default: the latest) scores and
+draws a finished sweep again, for example with
+`--analysis.fc_measure=coherence` or after making the MEG FC again. It also
+puts sweeps from before these folders in this layout.
+
+**One recording or the average?** Averaging the recordings' FC removes noise, so a model
+matches the average better than it matches any single recording.
+How well two recordings match each other is a comparison between single
+recordings: hold it against `model_vs_meg_aec_rec<k>` and their mean
+(`model_vs_meg_aec_recordings_mean`), not against `model_vs_meg_aec`. The
+summary gives, for each recording, the best model r and the r the other
+recordings reach. A model averaged over several runs has little noise of its own, which
+one recording does not, so this comparison still favours the model a little.
 
 A 240 s run of 78 regions takes about a minute to simulate and a few more to
 analyse (the HMM per region). A 60 s sweep point without bursts takes about

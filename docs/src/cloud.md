@@ -337,7 +337,7 @@ regional spread) unless you pass `--fit.spread_parameters=[...]` yourself.
     cloud/gcp.sh sweep --sweep.global_coupling=0...4:9 --sweep.conduction_velocity=2...20:7
     cloud/gcp.sh sweep-log                         # follow it
     cloud/gcp.sh sweep-halt                        # stop it
-    cloud/gcp.sh pull                              # copies Network_data/sweep_*/ back, without the .jld2 matrices
+    cloud/gcp.sh pull                              # copies Network_data/sweep_*/ back
 
 Add `--sweep.homotopic_boost=0...0.2:3` to repeat the grid at homotopic boosts
 0, 0.1 and 0.2 (see the network page). After running
@@ -357,17 +357,20 @@ statistics of all regions **scored against the MEG with the GA's fitness**
 (regions of all trials pooled, silent regions as a rate of 0, as the network
 fit scores a candidate). In the sweep folder:
 
-- `burst_fitness.png` and `fitness_<term>.png`: the fitness and each of its
-  terms over the grid; `silent_regions.png`, `mean_burst_rate_per_s.png` and
-  the other burst maps show where the regions still burst;
-- `violins_best.png`: the burst statistics of the 6 best points vs the MEG;
+- `summary.txt`: the best points against the average MEG FC, each recording
+  and the MEG bursts;
+- `maps/burst_fitness.png`: the fitness and each of its terms over the grid;
+  `maps/bursts.png` (burst rate, silent regions, ...) shows where the regions still burst;
+- `bursts/violins_best.png`: the burst statistics of the 6 best points vs the MEG;
 - `sweep_results.csv`: one row per point (`point` = its number);
-- `generations/Gen1/Phenotype<point>/`: each point's pooled burst statistics,
+- `bursts/generations/Gen1/Phenotype<point>/`: each point's pooled burst statistics,
   so any points can be plotted like GA phenotypes:
-  `python3 scripts/plot_violins.py 1 --ga-data Network_data/sweep_<time> --top 8`
+  `python3 scripts/plot_violins.py 1 --ga-data Network_data/sweep_<time>/bursts --top 8`
   or `--phenotypes 3 17 41`.
 
-`pull` leaves out the `point_G*_v*.jld2` FC matrices, which are large; the
-FC maps and `fc_matrices*.png` are copied. A sweep that is stopped (or
+The network page describes the rest of the folder. `pull` also copies the FC
+matrices (`data/`, about 0.5 MB per point), which `scripts/redraw_sweep.jl` needs.
+A sweep that this script has moved to the current layout is not pulled again.
+A sweep that is stopped (or
 pre-empted) starts again from the beginning when the VM restarts, in a new
 folder.
