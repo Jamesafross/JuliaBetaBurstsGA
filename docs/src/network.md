@@ -292,7 +292,9 @@ The optimiser is CMA-ES (the same code as `cmaes.jl`). What it fits is set
 in `[fit]` in `config/network/fit.toml`:
 
 - the global coupling G (`global_coupling_range`, default 0-4) and the
-  conduction velocity v (`conduction_velocity_range`, 2-20 m/s);
+  conduction velocity v (`conduction_velocity_range`, 2-20 m/s), or, with
+  `fixed_coupling = true`, neither: G stays at `start_global_coupling` and v at
+  `[coupling] conduction_velocity`, e.g. the best point of a sweep;
 - `local_parameters`: model parameters refitted within the GA ranges
   (default η_0E, η_0I, σE, σI, so the drives can make up for the extra
   input the coupling adds); the others stay at the starting phenotype's

@@ -533,6 +533,19 @@ end
     @test_throws ConfigError load_network_config(NETWORK_CONFIG_DIR;
                                                  args = ["--fit.start_spread=0.5"])
 
+    # fixed_coupling: G and v are no genes and stay at their starting values
+    fixed_args = ["--fit.fixed_coupling=true", "--fit.start_global_coupling=1.2", "--coupling.conduction_velocity=7",
+                  "--fit.spread_parameters=[]"]
+    fixed = network_fit_settings_from_config(load_network_config(NETWORK_CONFIG_DIR; args = fixed_args);
+                                             project_root = mktempdir())
+    fixed_genes = fit_genes(fixed)
+    @test [g.name for g in fixed_genes] == ["η_0E", "η_0I", "σE", "σI"]
+    fixed_candidate = decode_candidate(fill(0.5, 4), fixed_genes, params, fixed)
+    @test fixed_candidate.global_coupling == 1.2 && fixed_candidate.conduction_velocity == 7
+    @test first.(fixed_candidate.values) == ["global_coupling", "conduction_velocity", "η_0E", "η_0I", "σE", "σI"]
+    @test_throws ConfigError load_network_config(NETWORK_CONFIG_DIR; args = ["--fit.fixed_coupling=true"])
+    @test_throws ConfigError load_network_config(NETWORK_CONFIG_DIR; args = [fixed_args; "--fit.local_parameters=[]"])
+
     # a region whose HMM collapsed (no bursts) counts as a rate of 0, not as missing
     stats = (duration = [200.0, NaN, NaN], num_bursts = [1.1, NaN, NaN],
              collapsed = [false, true, false])
@@ -581,6 +594,16 @@ end
     @test_throws ArgumentError run_network_fit!(merge(with_fc, (settings = merge(with_fc.settings, (fc_weight = 1.0,)),)); io = log)
     @test fc_term(0.0, NaN) == 0 && fc_term(1.0, NaN) == PENALTY_FITNESS
     @test_throws ConfigError load_network_config(NETWORK_CONFIG_DIR; args = ["--fit.fc_weight=1", "--fit.save_fc=false"])
+    # a fit at a fixed G and v is not carried on at another
+    fixed_dir = mktempdir()
+    tiny_fixed = merge(tiny, (out_dir = fixed_dir, fixed_coupling = true, start_conduction_velocity = 7.0))
+    fixed_setup = merge(setup, (settings = tiny_fixed, genes = fit_genes(tiny_fixed)))
+    run_network_fit!(fixed_setup; io = log)
+    for i in 1:4
+        saved_values = JSON3.read(read(joinpath(fixed_dir, "generations", "Gen1", "Phenotype$i", "network$i.json"), String)).values
+        @test saved_values.global_coupling == 0.5 && saved_values.conduction_velocity == 7
+    end
+    @test_throws ArgumentError run_network_fit!(merge(fixed_setup, (settings = merge(tiny_fixed, (start_global_coupling = 0.6,)),)); io = log)
     # running again carries on at generation 2
     # even when [model] phenotype now gives other parameters (e.g. the GA has moved on), those not
     # fitted stay as they were at the start of the fit

@@ -320,6 +320,12 @@ is on the VM (`push` copies `GA_data_rec*/` and `GA_data_pooled/`).
 All regions get the same parameters (`--fit.spread_parameters=[]`, no fitted
 regional spread) unless you pass `--fit.spread_parameters=[...]` yourself.
 
+To refit only the drives and noise at the best G and velocity of a sweep, with
+the functional connectivity in the fitness:
+
+    cloud/gcp.sh network-fit --fit.out_dir=Network_fit_drives --fit.fixed_coupling=true \
+        --fit.start_global_coupling=1.2 --coupling.conduction_velocity=7 --fit.fc_weight=3
+
 - The connectome (`data/connectome/`, not in git) is copied up from here if
   you have it, otherwise downloaded on the VM with
   `scripts/download_connectome.jl`. `network.local.toml` is copied up too.
