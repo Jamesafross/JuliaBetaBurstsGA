@@ -30,18 +30,37 @@ function plot_connectivity(path::AbstractString, matrices::AbstractVector{<:Pair
 end
 
 """
+    short_labels(values; digits = 2) -> Vector{String}
+
+`values` as short text for axis ticks and titles: rounded to `digits`
+decimals, without trailing zeros (`12.888889` → `12.89`, `5.0` → `5`). Values
+closer together than that get the extra decimals that tell them apart.
+"""
+function short_labels(values; digits::Integer = 2)
+    shorten(x, digits) = (r = round(x; digits); isinteger(r) ? string(round(Int, r)) : string(r))
+    labels = [isfinite(x) ? shorten(x, digits) : string(x) for x in values]
+    more_needed = length(unique(labels)) < length(unique(values)) && digits < 10
+    return more_needed ? short_labels(values; digits = digits + 1) : labels
+end
+
+"""Ticks for a heatmap axis with one cell per value: every cell, or every 2nd, 3rd, ... to have at most `max_ticks`."""
+function grid_ticks(values, max_ticks::Integer)
+    shown = 1:max(1, cld(length(values), max_ticks)):length(values)
+    return (shown, short_labels(values)[shown])
+end
+
+"""
     plot_sweep(path, couplings, velocities, values; label, xlabel, ylabel)
 
 Heatmap of one sweep result (`values[i, j]` for `couplings[i]`,
 `velocities[j]`), saved to `path`. For a grid of other settings, name them with
-`xlabel` and `ylabel`.
+`xlabel` and `ylabel`. Tick labels are rounded, and thinned out on large grids.
 """
 function plot_sweep(path::AbstractString, couplings, velocities, values::AbstractMatrix; label::AbstractString,
                     xlabel::AbstractString = "global coupling", ylabel::AbstractString = "conduction velocity (m/s)")
     figure = Figure(size = (560, 440), fontsize = 13)
     axis = Axis(figure[1, 1]; xlabel, ylabel,
-                title = label, xticks = (1:length(couplings), string.(couplings)),
-                yticks = (1:length(velocities), string.(velocities)))
+                title = label, xticks = grid_ticks(couplings, 10), yticks = grid_ticks(velocities, 20))
     image = heatmap!(axis, 1:length(couplings), 1:length(velocities), values; colormap = :viridis, nan_color = :grey80)
     Colorbar(figure[1, 2], image)
     save(path, figure)
@@ -72,12 +91,17 @@ can be compared between points; without it each has its own scale, which shows
 the pattern of weak matrices (but makes noise look strong too).
 
 For a grid of other settings, `point_name(column value, row value)` gives the
-title of a panel.
+title of a panel (default: the rounded coupling and velocity).
 """
 function plot_sweep_matrices(path::AbstractString, couplings, velocities, matrices::AbstractDict,
                              structure::AbstractMatrix; meg = nothing, shared_scale::Bool = true,
                              label::AbstractString = "beta AEC",
-                             point_name = (g, v) -> "G $g, $v m/s")
+                             point_name = nothing)
+    if point_name === nothing
+        coupling_names = Dict(zip(couplings, short_labels(couplings)))
+        velocity_names = Dict(zip(velocities, short_labels(velocities)))
+        point_name = (g, v) -> "G $(coupling_names[g]), $(velocity_names[v]) m/s"
+    end
     n_rows = max(length(velocities), meg === nothing ? 1 : 2)
     figure = Figure(size = (230 * (length(couplings) + 1) + 160, 250 * n_rows + 60), fontsize = 13)
     function matrix_panel!(row, column, matrix; title, top)
