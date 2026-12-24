@@ -70,7 +70,7 @@ connectome, _ = load_network_connectome(config)
 const weights_at = Dict(boost => last(load_network_connectome(config; homotopic_boost = boost)) for boost in boosts)
 """What the file names of one boost end in (nothing extra when there is only one)."""
 boost_suffix(boost) = length(boosts) > 1 ? "_h$boost" : ""
-const fc_measures = (:coherence, :imaginary_coherence, :aec)
+const fc_measures = (:aec, :coherence, :imaginary_coherence)
 const shown_measure = Symbol(config["analysis"]["fc_measure"])
 params = regional_parameters(base_params, number_of_regions(connectome), heterogeneity_settings_from_config(config))
 meg_fc = load_meg_connectivity(project_path(config["analysis"]["meg_fc"]), config["analysis"];

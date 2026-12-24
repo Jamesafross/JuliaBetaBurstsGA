@@ -15,12 +15,12 @@ velocity (m/s). See `src/network/network_model.jl`.
 
 - beta (13-30 Hz) coherence, the measure of Finger et al. (2016, PLoS Comput
   Biol 12:e1005025): how constant the phase difference between two regions is.
-  It is what figures and "best match" lines show by default
-  (`[analysis] fc_measure`), and it keeps zero-lag coupling;
+  It keeps zero-lag coupling, and so MEG source leakage;
 - beta imaginary coherence: the part of it that is not at zero lag;
 - beta amplitude envelope correlation (AEC), with the signals
   orthogonalised first as MEG leakage correction requires (pairwise by
-  default, or symmetric/none), envelopes averaged in 1 s windows;
+  default, or symmetric/none), envelopes averaged in 1 s windows. It is
+  what the figures show by default (`[analysis] fc_measure`);
 - burst coincidence: how much more often two regions are in their HMM burst
   state at the same time than chance (1 = chance), and their burst overlap;
 - similarity: correlation of the upper triangles of model vs MEG, and of
@@ -60,13 +60,14 @@ coherence 0.10) and argues that much real coupling is near zero lag. But
 source leakage is also at zero lag: it raises the MEG's coherence between
 neighbouring regions, and the model has none. Neighbours are strongly
 connected in the structure too, so part of a high r with the coherence can come
-from leakage alone. All measures are computed on every run: trust a
+from leakage alone. That is why the orthogonalised AEC is the default. All
+measures are computed on every run: trust a
 better coherence match more if the imaginary coherence or AEC match improves
 as well. `network_fit.jl` and `fc_fit.jl` still use the AEC.
 
 The MEG file must have the same measures: one made before the coherence was
-added needs `scripts/meg_functional_connectivity.jl` run again (the scripts
-say so, and carry on without the MEG).
+added needs `scripts/meg_functional_connectivity.jl` run again to compare
+the coherence (the AEC comparison works without).
 
 The MEG script and the sweep print how well the recordings' matrices agree with
 each other, and from that roughly the highest r a perfect model could reach.
