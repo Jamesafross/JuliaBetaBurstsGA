@@ -31,6 +31,9 @@
 #                              (add "--sweep.homotopic_boost=[0,0.1,0.2]" to repeat it at several homotopic boosts)
 #   cloud/gcp.sh sweep-log     follow the sweep's output
 #   cloud/gcp.sh sweep-halt    stop the sweep (anything else carries on)
+#   cloud/gcp.sh clean [RUNS]  list the run folders on the VM (size, date), or delete the ones given by name,
+#                              pattern in quotes or number, after asking (scripts/clean_runs.py; run that
+#                              itself for this computer's). Whatever is in use is refused
 #   cloud/gcp.sh start         start the VM again (after a pre-emption, stop or budget stop): the runs carry on.
 #                              No machines left in its zone: tries other machine types, then moves it (with its disk)
 #   cloud/gcp.sh move          move the VM and its disk to another zone of the region
@@ -446,6 +449,15 @@ pull_results() {
     echo "Copied into $repo_dir/GA_data_rec*/, GA_data_pooled/, FC_fit*/, Network_fit*/ and Network_data/sweep_*/"
 }
 
+# List or delete run folders on the VM, with this computer's scripts/clean_runs.py
+# (the VM's code may be older). ssh -t, so that it can ask before deleting.
+clean_vm() {
+    require_running_vm
+    refresh_ssh_config
+    rsync -a "$repo_dir/scripts/clean_runs.py" "$SSH_HOST:$VM_REPO/scripts/.clean_runs_from_here.py"
+    ssh -t "$SSH_HOST" "python3 $VM_REPO/scripts/.clean_runs_from_here.py $([ $# -eq 0 ] || printf '%q ' "$@")"
+}
+
 # ---- FC fit next to the GA ---------------------------------------------------
 # programs/fc_fit.jl as a second service (ga-fc-fit) on the same VM. It runs
 # at nice 10 on FC_FIT_THREADS threads (default 8), so the GA runs keep
@@ -739,6 +751,7 @@ case "${1:-}" in
     fc-halt) require_running_vm; on_vm "sudo systemctl disable --now ga-fc-fit.service" && echo "FC fit stopped; the GA runs carry on." ;;
     network-fit)  shift; start_network_fit "$@" ;;
     network-log)  require_running_vm; on_vm "tail -n 40 -f $VM_REPO/network_fit_console.txt" ;;
+    clean) shift; clean_vm "$@" ;;
     network-halt) require_running_vm; on_vm "sudo systemctl disable --now ga-network-fit.service" && echo "Network fit stopped; anything else carries on." ;;
     sweep)        shift; start_sweep "$@" ;;
     sweep-log)    require_running_vm; on_vm "tail -n 40 -f $VM_REPO/network_sweep_console.txt" ;;
