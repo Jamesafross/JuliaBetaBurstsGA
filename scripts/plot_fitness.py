@@ -24,7 +24,9 @@ the run used width terms ([fitness] width_weight > 0), each panel also shows the
 best phenotype's width term, width_weight x |IQR(model) - IQR(MEG)| / IQR(MEG),
 as a dashed line. The last small panel is the E-beta term ([fitness]
 e_beta_weight x how far the E rate falls short of the output's beta, averaged
-over trials), which needs no MEG data.
+over trials), which needs no MEG data. A network fit has two other panels
+instead: the FC term, fc_weight x (1 - r) ([fit] fc_weight), and r itself, the
+correlation of the network's beta AEC with the MEG's (higher is better).
 
 Options add:
   --elite-means  the best long-run mean fitness among phenotypes scored more
@@ -151,8 +153,19 @@ def read_phenotypes(gen_dir):
             "current": current,
             "mean": float(np.mean(scores)) if scores else None,
             "n_scores": len(scores),
+            "aec_vs_meg": read_aec_vs_meg(os.path.join(folder, f"network{match.group(1)}.json")),
         })
     return phenotypes
+
+
+def read_aec_vs_meg(path):
+    """r of a network fit candidate's beta AEC with the MEG's, from its network<i>.json
+    (NaN without that file, e.g. in a GA run, or when it was not computed)."""
+    if not os.path.isfile(path):
+        return math.nan
+    with open(path) as f:
+        r = json.load(f).get("aec_vs_meg")
+    return math.nan if r is None else float(r)
 
 
 def fitness_settings(run_dir):
@@ -270,6 +283,9 @@ def summarise_run(run_dir, meg, rank_by, top, first_gen, last_gen):
         e_beta_terms = [e_beta_term(p["folder"]) for p in scored]
         finite_e_beta = [t for t in e_beta_terms if math.isfinite(t)]
 
+        aec_vs_meg = [p["aec_vs_meg"] for p in scored]
+        finite_aec = [r for r in aec_vs_meg if math.isfinite(r)]
+
         rows.append({
             "gen": gen,
             "evals": evaluations,
@@ -283,6 +299,8 @@ def summarise_run(run_dir, meg, rank_by, top, first_gen, last_gen):
             "width_best": width_best,
             "e_beta_best": e_beta_terms[0],
             "e_beta_median": float(np.median(finite_e_beta)) if finite_e_beta else math.nan,
+            "aec_best": aec_vs_meg[0],
+            "aec_median": float(np.median(finite_aec)) if finite_aec else math.nan,
             "n_trials": read_values(os.path.join(scored[0]["folder"], "pop_current_burst_duration.txt")).size,
         })
     if not rows:
@@ -300,6 +318,9 @@ def summarise_run(run_dir, meg, rank_by, top, first_gen, last_gen):
         "width_best": {s: np.array([r["width_best"][s] for r in rows]) for s in STATS},
         "e_beta_best": np.array([r["e_beta_best"] for r in rows]),
         "e_beta_median": np.array([r["e_beta_median"] for r in rows]),
+        "aec_best": np.array([r["aec_best"] for r in rows]),
+        "aec_median": np.array([r["aec_median"] for r in rows]),
+        "fc_weight": float(run_folders.network_fit_settings(run_dir).get("fc_weight", 0)),
         "n_trials": max(r["n_trials"] for r in rows),
     }
 
@@ -347,6 +368,19 @@ def draw_e_beta(ax, x, run, colour, e_beta_weight):
     weight = e_beta_weight if e_beta_weight > 0 else 1.0
     ax.plot(x, weight * run["e_beta_median"], color=colour, lw=1, alpha=0.5)
     ax.plot(x, weight * run["e_beta_best"], color=colour, lw=2)
+
+
+def draw_fc_term(ax, x, run, colour):
+    """FC term of a network fit, fc_weight x (1 - r): the best phenotype's (bold) and the median (thin)."""
+    if run["fc_weight"] > 0:
+        ax.plot(x, run["fc_weight"] * (1 - run["aec_median"]), color=colour, lw=1, alpha=0.5)
+        ax.plot(x, run["fc_weight"] * (1 - run["aec_best"]), color=colour, lw=2)
+
+
+def draw_aec_vs_meg(ax, x, run, colour):
+    """r of the beta AEC with the MEG's: the best phenotype's (bold) and the median (thin)."""
+    ax.plot(x, run["aec_median"], color=colour, lw=1, alpha=0.5)
+    ax.plot(x, run["aec_best"], color=colour, lw=2)
 
 
 def style_term_axis(ax, title, x_label):
@@ -431,8 +465,12 @@ def main():
         raise SystemExit("nothing to plot")
 
     show_terms = not args.no_terms
-    fig = plt.figure(figsize=(14 if show_terms else 12, 9 if show_terms else 5.5))
-    grid = fig.add_gridspec(2 if show_terms else 1, len(STATS) + 1,
+    has_fc = any(np.isfinite(summary["aec_median"]).any() for _, _, summary, *_ in runs)
+    has_e_beta = any(np.isfinite(summary["e_beta_best"]).any() for _, _, summary, *_ in runs)
+    show_e_beta = has_e_beta or not has_fc     # a network fit has no E-beta term
+    n_columns = len(STATS) + show_e_beta + 2 * has_fc
+    fig = plt.figure(figsize=(2.8 * n_columns if show_terms else 12, 9 if show_terms else 5.5))
+    grid = fig.add_gridspec(2 if show_terms else 1, n_columns,
                             height_ratios=[2.6, 1] if show_terms else [1], hspace=0.35, wspace=0.3)
     ax = fig.add_subplot(grid[0, :])
     x_label = "Generation" if args.x == "gen" else "Phenotype evaluations"
@@ -472,17 +510,31 @@ def main():
             elif not args.linear:
                 plain_log_axis(term_ax, label_minor=False)
 
-        # linear axis: this term is 0 once E carries as much beta as the output
-        e_beta_ax = fig.add_subplot(grid[1, len(STATS)])
-        for _, colour, summary, _, _, e_beta_weight in runs:
-            x = summary["gen"] if args.x == "gen" else summary["evals"]
-            draw_e_beta(e_beta_ax, x, summary, colour, e_beta_weight)
-        e_beta_used = any(e_beta_weight > 0 for *_, e_beta_weight in runs)
-        style_term_axis(e_beta_ax, "E-beta term" if e_beta_used else "E-beta term\n(not in fitness)", x_label)
-        if all(np.isnan(summary["e_beta_best"]).all() for _, _, summary, *_ in runs):
-            mark_empty(e_beta_ax, "not saved by this run")
-        else:
-            e_beta_ax.set_ylim(bottom=0)
+        if show_e_beta:
+            # linear axis: this term is 0 once E carries as much beta as the output
+            e_beta_ax = fig.add_subplot(grid[1, len(STATS)])
+            for _, colour, summary, _, _, e_beta_weight in runs:
+                x = summary["gen"] if args.x == "gen" else summary["evals"]
+                draw_e_beta(e_beta_ax, x, summary, colour, e_beta_weight)
+            e_beta_used = any(e_beta_weight > 0 for *_, e_beta_weight in runs)
+            style_term_axis(e_beta_ax, "E-beta term" if e_beta_used else "E-beta term\n(not in fitness)", x_label)
+            if all(np.isnan(summary["e_beta_best"]).all() for _, _, summary, *_ in runs):
+                mark_empty(e_beta_ax, "not saved by this run")
+            else:
+                e_beta_ax.set_ylim(bottom=0)
+
+        if has_fc:
+            fc_ax = fig.add_subplot(grid[1, n_columns - 2])
+            r_ax = fig.add_subplot(grid[1, n_columns - 1])
+            for _, colour, summary, *_ in runs:
+                x = summary["gen"] if args.x == "gen" else summary["evals"]
+                draw_fc_term(fc_ax, x, summary, colour)
+                draw_aec_vs_meg(r_ax, x, summary, colour)
+            fc_weights = sorted({summary["fc_weight"] for _, _, summary, *_ in runs if summary["fc_weight"] > 0})
+            style_term_axis(fc_ax, "FC term" + (f"\n{fc_weights[0]:g} × (1 - r)" if len(fc_weights) == 1 else ""), x_label)
+            style_term_axis(r_ax, "FC: r with the MEG\n(higher is better)", x_label)
+            if not fc_weights:
+                mark_empty(fc_ax, "not in fitness\n(fc_weight = 0)")
 
         note = "small panels: the best phenotype's fitness term (bold) and the generation's median term (thin)"
         if any_width:

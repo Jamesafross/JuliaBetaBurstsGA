@@ -51,6 +51,24 @@ def run_setting(run_dir, wanted_section, key, default):
     return default
 
 
+def network_fit_settings(run_dir):
+    """The [fit] settings of a network fit, as {name: text}, from the network.toml it
+    saved ({} for a run without one, e.g. the GA)."""
+    path = os.path.join(run_dir, "network.toml")
+    settings, section = {}, ""
+    if not os.path.isfile(path):
+        return settings
+    with open(path) as f:
+        for line in f:
+            line = line.split("#")[0].strip()
+            if line.startswith("["):
+                section = line.strip("[]")
+            elif section == "fit" and "=" in line:
+                name, value = line.split("=", 1)
+                settings[name.strip()] = value.strip().strip('"')
+    return settings
+
+
 def run_recording(run_dir):
     """The MEG recording a run was fitted to ([fitness] recording; 0: all recordings)."""
     return int(run_setting(run_dir, "fitness", "recording", "0"))
