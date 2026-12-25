@@ -297,6 +297,22 @@ function load_phenotype_parameters(path::AbstractString)
     return params, path
 end
 
+"""
+    save_start_phenotype(out_dir, phenotype_file)
+
+Record in `out_dir` which phenotype a run used: `start_phenotype.txt` holds
+the full path of its file, `start_phenotype.json` is a copy of it (`network.toml`
+only has what was asked for, which can be a whole run folder). A fit that is
+carried on keeps the phenotype it began with, so in a folder with a
+`fit_state.json` nothing is written.
+"""
+function save_start_phenotype(out_dir::AbstractString, phenotype_file::AbstractString)
+    isfile(joinpath(out_dir, "fit_state.json")) && return nothing
+    write(joinpath(out_dir, "start_phenotype.txt"), abspath(phenotype_file) * "\n")
+    cp(phenotype_file, joinpath(out_dir, "start_phenotype.json"); force = true)
+    return nothing
+end
+
 """The `HeterogeneitySettings` described by a checked network config."""
 function heterogeneity_settings_from_config(config::AbstractDict)
     h = config["heterogeneity"]

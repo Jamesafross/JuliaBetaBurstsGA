@@ -38,6 +38,7 @@
 #   progress.csv               one row per generation
 #   fit_state.json             CMA-ES state, for carrying on
 #   network.toml               the settings used
+#   start_phenotype.txt        the phenotype file the run started from (start_phenotype.json is a copy of it)
 #   config_latest.toml         the burst and fitness settings used (config/ga)
 #
 # Violins of a generation, as for the GA:
@@ -78,6 +79,7 @@ end
 
 mkpath(fit_settings.out_dir)
 open(io -> TOML.print(io, config; sorted = true), joinpath(fit_settings.out_dir, "network.toml"), "w")
+save_start_phenotype(fit_settings.out_dir, phenotype_file)
 save_config_used(ga_config, fit_settings.out_dir)   # the burst and fitness settings
 
 println("Network fit: $(number_of_regions(connectome)) regions, starting from $phenotype_file")

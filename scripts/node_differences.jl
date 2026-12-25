@@ -24,6 +24,7 @@
 #   fc_matrices_own_scale.png  the same, each matrix on its own colour scale
 #   <measure>.png              a map of each measure
 #   network.toml               the settings used
+#   start_phenotype.txt        the phenotype file the run started from (start_phenotype.json is a copy of it)
 
 include(joinpath(@__DIR__, "..", "src", "setup", "init_network.jl"))
 
@@ -48,6 +49,7 @@ grid = [(spread, pattern) for spread in spreads for pattern in patterns]
 output_dir = joinpath(network_data_dir, "node_differences_" * Dates.format(now(), "yyyymmdd-HHMMSS"))
 mkpath(output_dir)
 open(io -> TOML.print(io, config; sorted = true), joinpath(output_dir, "network.toml"), "w")
+save_start_phenotype(output_dir, phenotype_file)
 println("Regions with different $parameter (fitted value $(round(getfield(base_params, parameter); sigdigits = 4))) at ",
         "global coupling $(config["coupling"]["global_coupling"]), $(config["coupling"]["conduction_velocity"]) m/s")
 println("  spread $(join(spreads, ", ")) of its GA range × $(length(patterns)) patterns, ",

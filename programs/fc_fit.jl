@@ -45,6 +45,7 @@
 #   structure.csv, meg_beta_aec.csv, fmri_fc.csv, region_labels.txt, fc_target.txt
 #                          for scripts/plot_fc.py
 #   network.toml           the settings used
+#   start_phenotype.txt    the phenotype file the run started from (start_phenotype.json is a copy of it)
 #
 # Plot the best candidate of a generation against its target:
 #   python scripts/plot_fc.py 5 --fit-dir FC_fit
@@ -77,6 +78,7 @@ setup = (
 
 mkpath(fit_settings.out_dir)
 open(io -> TOML.print(io, config; sorted = true), joinpath(fit_settings.out_dir, "network.toml"), "w")
+save_start_phenotype(fit_settings.out_dir, phenotype_file)
 
 println("FC fit: $(number_of_regions(connectome)) regions, starting from $phenotype_file")
 println("  objective: 1 - $(fit_settings.measure) similarity of the beta AEC to the $(fit_settings.target)",

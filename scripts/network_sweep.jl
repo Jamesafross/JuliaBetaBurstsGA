@@ -43,6 +43,7 @@
 #   summary.txt                the best points: vs the average MEG FC, vs each MEG recording, burst fits
 #   sweep_results.csv          one row per grid point, every measure
 #   network.toml               the settings used
+#   start_phenotype.txt        the phenotype file the run started from (start_phenotype.json is a copy of it)
 #   maps/                      the results over the grid, a few per figure:
 #     meg_match.png              r with the average MEG FC, with each recording and the mean of those
 #     fc.png                     mean FC, r with the structure, r between trials
@@ -94,6 +95,7 @@ grid = [(g, v, boost) for boost in boosts for g in couplings for v in velocities
 sweep_dir = joinpath(network_data_dir, "sweep_" * Dates.format(now(), "yyyymmdd-HHMMSS"))
 mkpath(sweep_dir)
 open(io -> TOML.print(io, config; sorted = true), joinpath(sweep_dir, "network.toml"), "w")
+save_start_phenotype(sweep_dir, phenotype_file)
 open(io -> TOML.print(io, burst_config; sorted = true), sweep["bursts"] ?
      sweep_path(sweep_dir, :bursts, "config_latest.toml") : joinpath(sweep_dir, "config_latest.toml"), "w")
 points_dir = generation_dir(joinpath(sweep_dir, SWEEP_FOLDERS.bursts), 1)
@@ -264,6 +266,7 @@ for boost in boosts
 end
 
 summary = sweep_meg_summary(rows, unique([shown_measure; fc_measures...]), meg_recordings; several_boosts = length(boosts) > 1)
+pushfirst!(summary, "Parameters from $phenotype_file, weight normalisation $(config["connectome"]["weight_normalisation"])")
 if any(r -> isfinite(get(r, "burst_fitness", NaN)), rows)
     scored = filter(r -> isfinite(get(r, "burst_fitness", NaN)), rows)
     sort!(scored; by = r -> r["burst_fitness"])
