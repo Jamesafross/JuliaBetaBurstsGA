@@ -97,6 +97,43 @@ orthogonalise(target::AbstractVector, reference::AbstractVector) =
     target .- reference .* (dot(reference, target) / dot(reference, reference))
 
 """
+    orthogonalised_envelope(target, reference, samples_per_window) -> Vector
+
+The windowed envelope of `target` after `orthogonalise` to `reference`, from
+the analytic signals (`hilbert`) of the two. The Hilbert transform is linear,
+so the analytic signal of target - slope * reference is the same combination
+of their analytic signals: this gives the same as
+`window_average(amplitude_envelope(orthogonalise(...)), samples_per_window)`
+without a new Hilbert transform for every pair of regions.
+"""
+function orthogonalised_envelope(target::AbstractVector{<:Complex}, reference::AbstractVector{<:Complex},
+                                 samples_per_window::Integer)
+    slope = dot_of_real_parts(reference, target) / dot_of_real_parts(reference, reference)
+    samples_per_window = max(samples_per_window, 1)
+    n_windows = length(target) ÷ samples_per_window
+    length(reference) == length(target) || throw(DimensionMismatch("signals of different lengths"))
+    envelope = Vector{Float64}(undef, n_windows)
+    for window in 1:n_windows
+        total = 0.0
+        # in bounds: whole windows within both signals
+        @inbounds @simd for t in (window - 1) * samples_per_window + 1:window * samples_per_window
+            total += sqrt(abs2(target[t] - slope * reference[t]))
+        end
+        envelope[window] = total / samples_per_window
+    end
+    return envelope
+end
+
+"""Dot product of the real parts of two analytic signals, i.e. of the signals themselves."""
+function dot_of_real_parts(a::AbstractVector{<:Complex}, b::AbstractVector{<:Complex})
+    total = 0.0
+    @simd for t in eachindex(a, b)
+        total += real(a[t]) * real(b[t])
+    end
+    return total
+end
+
+"""
     symmetric_orthogonalise(signals; max_iterations = 100, tolerance = 1e-8) -> Matrix
 
 Orthogonalise all regions at once (Colclough et al. 2015, NeuroImage 117):
@@ -150,13 +187,14 @@ function envelope_correlation(data::AbstractMatrix, fs::Real; band = (13, 30),
         envelopes = reduce(hcat, [envelope(signals[r, :]) for r in 1:n_regions])
         correlations .= cor(envelopes)
     elseif orthogonalisation == "pairwise"
-        own_envelopes = [envelope(beta[r, :]) for r in 1:n_regions]
+        analytic_signals = [hilbert(beta[r, :]) for r in 1:n_regions]
+        own_envelopes = [window_average(abs.(signal), samples_per_window) for signal in analytic_signals]
         # correlation of region `a`'s envelope with that of region `b`
         # orthogonalised to `a`, filled in for every ordered pair
         Threads.@threads for a in 1:n_regions
             for b in 1:n_regions
                 a == b && continue
-                b_without_a = envelope(orthogonalise(beta[b, :], beta[a, :]))
+                b_without_a = orthogonalised_envelope(analytic_signals[b], analytic_signals[a], samples_per_window)
                 correlations[a, b] = cor(own_envelopes[a], b_without_a)
             end
         end
