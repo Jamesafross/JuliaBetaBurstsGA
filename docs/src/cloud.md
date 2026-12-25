@@ -316,7 +316,8 @@ runs. Any `--section.key=value` options go to `network_fit.jl` as on your own
 machine (e.g. `--fit.population_size=31 --fit.num_trials=2`). Without
 `--model.phenotype` it starts from the best phenotype of the latest finished
 generation of `GA_data_pooled`; give a phenotype file or a `Gen` folder that
-is on the VM (`push` copies `GA_data_rec*/` and `GA_data_pooled/`).
+is on the VM, or on this computer: `--model.phenotype=GA_data_pooled` looks up the best
+phenotype here and copies it up, so the VM's copy of the run doesn't matter (`push` copies `GA_data_rec*/` and `GA_data_pooled/`).
 All regions get the same parameters (`--fit.spread_parameters=[]`, no fitted
 regional spread) unless you pass `--fit.spread_parameters=[...]` yourself.
 
