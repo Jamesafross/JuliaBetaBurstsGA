@@ -232,10 +232,12 @@ upper_triangle(matrix::AbstractMatrix) = [matrix[i, j] for j in axes(matrix, 2) 
 Pearson correlation between the upper triangles of two connectivity matrices
 (pairs that are not finite in either are left out). This is the usual
 measure of how well a model's FC pattern matches the data, or how well
-structure predicts function.
+structure predicts function. A matrix that is not symmetric (structural
+weights with `normalisation = "region_input"`) counts by the average of its two
+directions.
 """
 function connectivity_similarity(a::AbstractMatrix, b::AbstractMatrix)
-    x, y = upper_triangle(a), upper_triangle(b)
+    x, y = upper_triangle((a .+ a') ./ 2), upper_triangle((b .+ b') ./ 2)
     usable = isfinite.(x) .& isfinite.(y)
     count(usable) < 3 && return NaN
     return cor(x[usable], y[usable])

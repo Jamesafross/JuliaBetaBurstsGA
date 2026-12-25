@@ -11,7 +11,8 @@ dir = "data/connectome"           # made by scripts/download_connectome.jl (or d
 region_order = "nottingham"       # "nottingham" (all left, then all right), "aal" (L/R alternating),
                                   # or "as_saved" for other parcellations (e.g. data/connectome_mica_mics_schaefer100)
 weight_transform = "log"          # "log" (log(1 + streamlines)) or "none"
-weight_normalisation = "mean_input"   # "mean_input" (average total input = 1), "max" or "none"
+weight_normalisation = "mean_input"   # "mean_input" (average total input = 1), "region_input" (every region's
+                                      # total input = 1, so hubs are not driven harder), "max" or "none"
 homotopic_boost = 0.0             # strengthens left-right mirror connections, which tractography misses
                                   # (Finger et al. 2016, who used 0.1): adds this fraction of a region's
                                   # total input to its connection with its mirror region. 0 = off
