@@ -104,6 +104,7 @@ with `--section.key=value`). The HMM settings come from `[hmm]` in
 | `summary.txt` | the best points: against the average MEG FC, each recording, and the MEG bursts |
 | `sweep_results.csv` | one row per grid point, every measure |
 | `maps/meg_match.png` | the one to look at: r with the average MEG FC, with each recording, and the mean of those |
+| `maps/meg_match_parts.png` | that r with the average, split into the regions' overall strengths and the pattern left without them |
 | `maps/` | also `fc.png`, `rates.png` and, with bursts, `bursts.png` and `burst_fitness.png` |
 | `fc/` | the FC matrix at every grid point, on one colour scale (`fc_matrices.png`) and each on its own |
 | `bursts/` | `violins_best.png` and each point's burst statistics, laid out like a GA run for the plot scripts |

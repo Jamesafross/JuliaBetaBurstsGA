@@ -383,7 +383,7 @@ end
     @test length(result.burst_stats.duration) == 3
     @test all(f -> 0 < f < 1, filter(isfinite, result.burst_stats.fraction_bursting))
     comparison = compare_with_meg(result.fc, Dict(:aec => result.fc.aec), three_regions.weights)
-    @test comparison["model_vs_meg_aec"] ≈ 1
+    @test comparison["model_vs_meg_aec"] ≈ 1 && comparison["strength_vs_meg_aec"] ≈ 1
     by_threshold = analyse_recording(output, settings.sampling_rate;
                                      burst_options = merge(burst_options, (method = :threshold,)))
     @test by_threshold.fc.aec == result.fc.aec      # the burst method only changes the bursts
@@ -573,6 +573,7 @@ end
     text = join(describe_meg_match(saved, :aec, recordings; label = "beta AEC"), "\n")
     @test occursin("recording 1 (one.mat): best 1.0 at G 0.5, 5.0 m/s", text)
     @test occursin("the other recordings match it at $(round(between; digits = 3))", text)
+    @test occursin("beta AEC pattern matrices correlate", text)
     @test isempty(describe_meg_match([point(1, 0.5, Dict())], :aec, recordings; label = "beta AEC"))
 end
 
@@ -607,6 +608,8 @@ end
     # no figure for the measures without a value; one value everywhere (mean_aec) is fine
     @test basename.(draw(rows, [0.0])) == ["meg_match.png", "fc.png"]
     @test all(name -> filesize(joinpath(sweep_dir, "maps", name)) > 10_000, ["meg_match.png", "fc.png"])
+    parts = [merge(row, Dict("strength_vs_meg_aec" => row["global_coupling"], "pattern_vs_meg_aec" => 0.1)) for row in rows]
+    @test basename.(draw(parts, [0.0])) == ["meg_match.png", "meg_match_parts.png", "fc.png"]
     boosted = [merge(row, Dict("homotopic_boost" => 0.1)) for row in rows[1:3]]          # one point is missing
     @test basename.(draw(boosted, [0.0, 0.1])) == ["meg_match_h0.1.png", "fc_h0.1.png"]
 end
