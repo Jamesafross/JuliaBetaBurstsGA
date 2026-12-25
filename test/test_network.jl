@@ -77,9 +77,11 @@
     loaded = load_connectome(dir)
     @test loaded.labels == connectome.labels && loaded.weights == weights && loaded.tract_lengths_mm == lengths
 
-    inputs = network_inputs(scaled, conduction_delays_ms(connectome, 10.0), 0.1)
-    @test inputs.sources[1] == [2, 3] && inputs.delay_steps[1] == [10, 20]
-    @test inputs.longest_delay_steps == 30
+    connections = network_connections(scaled, conduction_delays_ms(connectome, 10.0), 0.1)
+    @test connections.weights == scaled && connections.delay_steps[1, 2:3] == [10, 20]
+    @test connections.longest_delay_steps == 30
+    unconnected = network_connections([0 1; 0 0.0], [0 5; 90 0.0], 0.1)
+    @test unconnected.delay_steps == [0 50; 0 0] && unconnected.longest_delay_steps == 50
 
     # any parcellation: kept in its saved order, with its fMRI FC if saved
     @test load_connectome(dir; region_order = "as_saved").labels == ["a", "b", "c"]
@@ -180,6 +182,55 @@ three_regions = Connectome(["a", "b", "c"], [0 1 1; 1 0 1; 1 1 0.0], fill(50.0, 
                                                 NetworkSettings(coupling_step_ms = 0.015); seed = 1)
 end
 
+"""
+The network simulation written out region by region with no optimisation, as
+a check on `simulate_network`: output signal, regions × samples (no buffer).
+"""
+function plain_network_simulation(region_params, connectome, weights, settings; seed)
+    rng = Xoshiro(seed)
+    n = length(region_params)
+    steps_per_update = round(Int, settings.coupling_step_ms / settings.dt)
+    steps_per_sample = round(Int, 1000 / settings.sampling_rate / settings.dt)
+    delay_steps = round.(Int, conduction_delays_ms(connectome, settings.conduction_velocity) ./ settings.coupling_step_ms)
+    states = [SVector{14}(zeros(12)..., randn(rng), randn(rng)) for _ in 1:n]
+    past_rates = [first.(states)]                                    # rE of every region at each coupling update
+    inputs = zeros(n)
+    output = zeros(n, round(Int, settings.duration_ms * settings.sampling_rate / 1000))
+    for step in 0:steps_per_sample * size(output, 2) - 1
+        if step % steps_per_update == 0
+            step > 0 && push!(past_rates, first.(states))
+            rate(j, delay) = past_rates[max(1, end - delay)][j]
+            inputs = [settings.global_coupling * sum(weights[i, j] * rate(j, delay_steps[i, j]) for j in 1:n) for i in 1:n]
+        end
+        for i in 1:n
+            p = region_params[i]
+            noise = SVector{14}(zeros(12)..., p.σE * sqrt(settings.dt) * randn(rng), p.σI * sqrt(settings.dt) * randn(rng))
+            states[i] += settings.dt * region_drift(states[i], p, inputs[i], 0.0, 0.0, settings) + noise
+        end
+        (step + 1) % steps_per_sample == 0 &&
+            (output[:, (step + 1) ÷ steps_per_sample] = mass_model_current.(states, region_params))
+    end
+    return output
+end
+
+@testset "network simulation matches the plain version" begin
+    # ten regions, so that the vectorised loops have full blocks and a remainder
+    n = 10
+    rng = Xoshiro(5)
+    lengths = 150 .* rand(rng, n, n)
+    lengths = (lengths .+ lengths') ./ 2 - Diagonal(lengths)
+    weights = rand(rng, n, n) .* (rand(rng, n, n) .> 0.4)            # not symmetric, some pairs unconnected
+    weights[diagind(weights)] .= 0
+    connectome = Connectome(string.(1:n), weights, lengths)
+    region_params = regional_parameters(params, n, HeterogeneitySettings(spread_parameters = [:η_0E, :κSEE], spread = [0.05, 0.05]))
+    for (velocity, to_inhibitory) in ((7.5, 0.0), (Inf, 0.4))
+        settings = NetworkSettings(global_coupling = 1.5, conduction_velocity = velocity, buffer_ms = 0.0,
+                                   coupling_to_inhibitory = to_inhibitory, duration_ms = 300.0)
+        @test simulate_network(region_params, connectome, settings; seed = 3) ≈
+              plain_network_simulation(region_params, connectome, weights, settings; seed = 3) rtol = 1e-10
+    end
+end
+
 @testset "homeostatic plasticity" begin
     # a loop of E and I with rE around 31 Hz (random parameter sets often have rE ≈ 0, where the rule can't act)
     balanced = MassModelParameters(σE = 0.034, σI = 0.06, τxE = 10.2, τxI = 20.4,
@@ -222,13 +273,13 @@ end
 
     # the inhibition rule itself: dκSEI/dt = ε rI (rE - ρ0), and κSEI never below 0
     network = start_network(balanced, uneven, settings; seed = 1)
-    network.states[1] = setindex(network.states[1], 0.05, 1)            # rE above the target
-    network.states[2] = setindex(network.states[2], 0.01, 1)            # rE below it
-    foreach(i -> network.states[i] = setindex(network.states[i], 0.02, 2), 1:3)   # rI
-    network.states[3] = setindex(network.states[3], -1e9, 1)            # far below: would take κSEI under 0
+    network.states[1, 1] = 0.05                    # rE above the target
+    network.states[2, 1] = 0.01                    # rE below it
+    network.states[:, 2] .= 0.02                   # rI
+    network.states[3, 1] = -1e9                    # far below: would take κSEI under 0
     apply_rule!(network, plasticity, 0.03)
     @test network.extra_κSEI ≈ [0.1 * 10 * 0.02 * 0.02, -0.1 * 10 * 0.02 * 0.02, -2.77]
-    network.states[3] = setindex(network.states[3], 0.03, 1)            # exactly at the target
+    network.states[3, 1] = 0.03                    # exactly at the target
     apply_rule!(network, excitability, 0.03)                            # dη_0E/dt = -ε (rE - ρ0)
     @test network.extra_η_0E ≈ [-0.1 * 0.03 * 0.02, 0.1 * 0.03 * 0.02, 0.0]
 
@@ -288,6 +339,11 @@ end
     @test abs(pairwise[1, 3]) < 0.3
     @test plain[1, 4] > 0.9 && pairwise[1, 4] < plain[1, 4] - 0.3     # leakage removed
     @test dot(orthogonalise(b, a), a) ≈ 0 atol = 1e-6
+    # the shortcut through the analytic signals is the same as orthogonalising and transforming each pair
+    for samples_per_window in (100, 1, 0)
+        @test orthogonalised_envelope(hilbert(b), hilbert(a), samples_per_window) ≈
+              window_average(amplitude_envelope(orthogonalise(b, a)), samples_per_window)
+    end
     phase = beta_coherence(data, fs)
     @test issymmetric(phase.coherence) && all(iszero, diag(phase.coherence)) && maximum(phase.coherence) <= 1 + 1e-12
     @test phase.coherence[1, 2] > 0.8 && phase.imaginary_coherence[1, 2] > 0.8         # constant 90° difference

@@ -124,9 +124,9 @@ summary gives, for each recording, the best model r and the r the other
 recordings reach. A model averaged over several runs has little noise of its own, which
 one recording does not, so this comparison still favours the model a little.
 
-A 240 s run of 78 regions takes about a minute to simulate and a few more to
-analyse (the HMM per region). A 60 s sweep point without bursts takes about
-20 s per thread.
+On one core, a 240 s run of 78 regions takes about half a minute to simulate and a
+few seconds for the functional connectivity; the HMM per region, if bursts are
+on, takes over a minute more.
 
 ## What to tune
 

@@ -99,8 +99,8 @@ What the burn-in learned. Rates are per ms.
 - `fitted`: what each region started from.
 - `target_rate`: ρ0.
 - `burn_in_rate_E`: each region's mean rE over the last quarter of the burn-in.
-- `end_states`: the regions' states at the end of the burn-in, where the
-  measured simulation starts.
+- `end_states`: the regions' states (regions × state variables) at the end of
+  the burn-in, where the measured simulation starts.
 """
 struct LearnedParameter
     name::Symbol
@@ -109,7 +109,7 @@ struct LearnedParameter
     fitted::Vector{Float64}
     target_rate::Float64
     burn_in_rate_E::Vector{Float64}
-    end_states::Vector{SVector{14,Float64}}
+    end_states::Matrix{Float64}
 end
 
 """Where a simulation starts: the end of the burn-in, or `nothing` (at rest) without plasticity."""
@@ -166,8 +166,8 @@ value (`extra_η_0E` or `extra_κSEI`).
 function apply_rule!(network::RunningNetwork, plasticity::HomeostaticPlasticity, target_rate::Real)
     (; extra_κSEI, extra_η_0E, states, region_params, settings) = network
     step_size = settings.coupling_step_ms * plasticity.learning_rate
-    for i in eachindex(states)
-        rE, rI = states[i][1], states[i][2]
+    for i in eachindex(region_params)
+        rE, rI = states[i, 1], states[i, 2]
         if plasticity.rule == "excitability"
             extra_η_0E[i] -= step_size * (rE - target_rate)
         else
@@ -210,7 +210,7 @@ function learn_parameter(params, connectome::Connectome, settings::NetworkSettin
             end
             apply_rule!(network, plasticity, target_rate)
             value_total .+= fitted .+ learned_so_far
-            rate_E_total .+= first.(network.states)
+            rate_E_total .+= @view network.states[:, 1]
         end
         all(isfinite, rate_E_total) || break            # blew up: the rest stays NaN
         history[:, second] = value_total ./ updates_per_second
