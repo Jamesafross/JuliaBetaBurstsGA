@@ -18,7 +18,8 @@
 #   cloud/gcp.sh fc-halt       stop the FC fit (the GA runs carry on)
 #   cloud/gcp.sh network-fit [ARGS]   (re)start programs/network_fit.jl on the VM (the 78-region network
 #                              fitted to the MEG burst distributions) with these ARGS; without
-#                              --model.phenotype it starts from the pooled GA's best phenotype; identical
+#                              --model.phenotype it starts from the best phenotype of the VM's pooled GA; with
+#                              --model.phenotype=GA_data_pooled, from this computer's (copied up); identical
 #                              nodes (--fit.spread_parameters=[]) unless ARGS set spread_parameters.
 #                              Copies data/connectome/ up first (or downloads it on the VM)
 #   cloud/gcp.sh network-log   follow the network fit's output
@@ -513,6 +514,38 @@ prepare_network_job() {
                 --project=. scripts/download_connectome.jl)"
 }
 
+# use_local_phenotype [ARGS...]: puts ARGS in the array job_args. If they have a
+# --model.phenotype that is on this computer (a file, a Gen<g> folder or a run
+# folder such as GA_data_pooled), the phenotype it means here is copied to
+# Start_phenotype/ on the VM and used, so the VM's own copy of that run may be at another
+# generation. Its run's config_latest.toml goes along: it has the output signal
+# settings the phenotype was fitted with. A path that is only on the VM is left as it is.
+use_local_phenotype() {
+    job_args=()
+    local arg path file folder staging
+    for arg in "$@"; do
+        path="${arg#--model.phenotype=}"
+        if [ "$path" = "$arg" ] || [ ! -e "$repo_dir/$path" ]; then
+            [ "$path" = "$arg" ] || echo "$path is not on this computer: using the VM's"
+            job_args+=("$arg")
+            continue
+        fi
+        echo "Looking up the phenotype in $path ..."
+        file="$("$repo_dir/run" "$repo_dir/scripts/best_phenotype.jl" "$arg" | tail -n 1)"
+        [ -f "$repo_dir/$file" ] || { echo "Could not find the phenotype of $path"; exit 1; }
+        staging="$(mktemp -d)"
+        mkdir -p "$staging/$(dirname "$file")"
+        cp "$repo_dir/$file" "$staging/$file"
+        folder="$(dirname "$file")"
+        while [ "$folder" != "." ] && [ ! -f "$repo_dir/$folder/config_latest.toml" ]; do folder="$(dirname "$folder")"; done
+        [ "$folder" = "." ] || cp "$repo_dir/$folder/config_latest.toml" "$staging/$folder/"
+        rsync -a "$staging/" "$SSH_HOST:$VM_REPO/Start_phenotype/"
+        rm -r "$staging"
+        echo "Starting from $file (copied to the VM)"
+        job_args+=("--model.phenotype=Start_phenotype/$file")
+    done
+}
+
 # start_job NAME SCRIPT [ARGS...]: (re)start SCRIPT as the service ga-NAME
 # (NAME with - for _), output in NAME_console.txt, and show how it starts.
 start_job() {
@@ -544,7 +577,8 @@ start_job() {
 start_network_fit() {
     prepare_network_job
     [[ " $* " == *"--fit.spread_parameters"* ]] || set -- '--fit.spread_parameters=[]' "$@"
-    start_job network_fit programs/network_fit.jl "$@"
+    use_local_phenotype "$@"
+    start_job network_fit programs/network_fit.jl "${job_args[@]}"
     echo "Follow it with: cloud/gcp.sh network-log    Results: cloud/gcp.sh pull (Network_fit*/)"
 }
 
@@ -554,7 +588,8 @@ start_sweep() {
     prepare_network_job
     [[ " $* " == *"--sweep.bursts"* ]] || set -- --sweep.bursts=true "$@"
     [[ " $* " == *"--sweep.duration_ms"* ]] || set -- --sweep.duration_ms=240000 "$@"
-    start_job network_sweep scripts/network_sweep.jl "$@"
+    use_local_phenotype "$@"
+    start_job network_sweep scripts/network_sweep.jl "${job_args[@]}"
     echo "Follow it with: cloud/gcp.sh sweep-log    Results: cloud/gcp.sh pull (Network_data/sweep_*/)"
 }
 
