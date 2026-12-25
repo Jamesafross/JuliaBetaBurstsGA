@@ -364,7 +364,11 @@ line of the log, and in `summary.txt` and `progress.csv` (`aec_vs_meg_best`
 for the best-fitness phenotype, `aec_vs_meg_mean` for the CMA-ES mean,
 `aec_vs_meg_highest`). By default the connectivity is a record
 only. With `[fit] fc_weight` above 0, `fc_weight × (1 - r)` is added to the
-fitness (r = `aec_vs_meg`), so bursts and connectivity are fitted together. Without `meg_data/meg_functional_connectivity.jld2` the matrices
+fitness (r = `aec_vs_meg`), so bursts and connectivity are fitted together.
+That r can be high just because the same regions have strong FC with
+everything. `[fit] fc_pattern_weight` adds `weight × (1 - pattern r)`, where the
+regions' overall strengths are first taken out of both matrices
+(`pattern_vs_meg` in the same files). Without `meg_data/meg_functional_connectivity.jld2` the matrices
 are still saved and the correlations are NaN. This needs the MEG rows to be in
 `connectome.region_order` (default `"nottingham"`); `scripts/check_meg_region_order.jl` checks it.
 

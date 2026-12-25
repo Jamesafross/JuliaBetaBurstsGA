@@ -91,13 +91,15 @@ Everything the network fit needs: the settings it shares with the FC fit
 (`[fit] start_global_coupling`), whether it and the velocity stay there
 (`[fit] fixed_coupling`), whether each candidate's functional
 connectivity is saved (`[fit] save_fc`) and how much its match with the MEG
-counts (`[fit] fc_weight`).
+counts (`[fit] fc_weight`, and `fc_pattern_weight` for the pattern without
+the regions' overall strengths).
 """
 function network_fit_settings_from_config(config::AbstractDict; project_root::AbstractString)
     fit = config["fit"]
     return merge(shared_fit_settings(fit, config; project_root),
                  (start_global_coupling = fit["start_global_coupling"], save_fc = fit["save_fc"],
-                  fc_weight = fit["fc_weight"], fixed_coupling = fit["fixed_coupling"]))
+                  fc_weight = fit["fc_weight"], fc_pattern_weight = fit["fc_pattern_weight"],
+                  fixed_coupling = fit["fixed_coupling"]))
 end
 
 """True if global coupling and velocity are held at their starting values (`[fit] fixed_coupling`; the FC fit always fits them)."""
@@ -304,51 +306,84 @@ function candidate_beta_aec(output::AbstractMatrix, n_regions::Integer, sampling
 end
 
 """
-    save_candidate_fc(candidate_dir, aec, aec_vs_meg, fc_settings)
+    save_candidate_fc(candidate_dir, aec, fc_match, fc_settings)
 
 Save a candidate's beta AEC as `beta_aec.csv` (the plain matrix, regions in
 config/network's region order) and `functional_connectivity.jld2` (the matrix,
-its correlation with the MEG AEC and the settings used).
+its `match_with_meg` and the settings used).
 """
-function save_candidate_fc(candidate_dir::AbstractString, aec::AbstractMatrix, aec_vs_meg::Real, fc_settings)
+function save_candidate_fc(candidate_dir::AbstractString, aec::AbstractMatrix, fc_match::NamedTuple, fc_settings)
     writedlm(joinpath(candidate_dir, "beta_aec.csv"), aec, ',')
-    JLD2.jldsave(joinpath(candidate_dir, "functional_connectivity.jld2"); aec, aec_vs_meg,
+    JLD2.jldsave(joinpath(candidate_dir, "functional_connectivity.jld2"); aec, fc_match...,
                  band = collect(fc_settings.band), orthogonalisation = fc_settings.orthogonalisation,
                  window_s = fc_settings.window_s)
     return candidate_dir
 end
 
-"""
-    candidate_fc(output, candidate_dir, n_regions, sampling_rate, fc_settings) -> Float64
+"""The match of a candidate whose connectivity could not be compared with the MEG's."""
+const NO_FC_MATCH = (aec_vs_meg = NaN, pattern_vs_meg = NaN)
 
-Compute and save a candidate's beta AEC; returns its correlation with the
-MEG AEC (upper triangles), or NaN without MEG AEC or when the simulation
-failed. Any error is logged, not thrown: the connectivity is a record and
+"""
+    match_with_meg(aec, meg_aec) -> (; aec_vs_meg, pattern_vs_meg)
+
+Correlation of a beta AEC matrix with the MEG's (upper triangles), and the
+same without the regions' overall strengths (`without_region_strengths`).
+NaN without MEG AEC.
+"""
+function match_with_meg(aec::AbstractMatrix, meg_aec)
+    meg_aec === nothing && return NO_FC_MATCH
+    return (aec_vs_meg = connectivity_similarity(aec, meg_aec),
+            pattern_vs_meg = connectivity_similarity(without_region_strengths(aec), without_region_strengths(meg_aec)))
+end
+
+"""
+    candidate_fc(output, candidate_dir, n_regions, sampling_rate, fc_settings) -> NamedTuple
+
+Compute and save a candidate's beta AEC; returns its `match_with_meg`
+(`NO_FC_MATCH` when the simulation failed). Any error is logged, not thrown: the connectivity is a record and
 must not stop the fit.
 """
 function candidate_fc(output, candidate_dir::AbstractString, n_regions::Integer, sampling_rate::Real, fc_settings)
-    output === nothing && return NaN
+    output === nothing && return NO_FC_MATCH
     try
         aec = candidate_beta_aec(output, n_regions, sampling_rate, fc_settings)
-        aec_vs_meg = fc_settings.meg_aec === nothing ? NaN : connectivity_similarity(aec, fc_settings.meg_aec)
-        save_candidate_fc(candidate_dir, aec, aec_vs_meg, fc_settings)
-        return aec_vs_meg
+        fc_match = match_with_meg(aec, fc_settings.meg_aec)
+        save_candidate_fc(candidate_dir, aec, fc_match, fc_settings)
+        return fc_match
     catch e
         log_info("$candidate_dir: functional connectivity FAILED: $(sprint(showerror, e))")
-        return NaN
+        return NO_FC_MATCH
     end
 end
 
 """
-    fc_term(fc_weight, aec_vs_meg) -> Float64
+    fc_term(weight, r) -> Float64
 
-What the connectivity adds to a candidate's fitness: `fc_weight × (1 - r)`,
-with `r` the correlation of its beta AEC with the MEG's (0 = perfect match).
-0 when `fc_weight` is 0; `PENALTY_FITNESS` if `r` could not be computed.
+What a match with the MEG's connectivity adds to a candidate's fitness:
+`weight × (1 - r)` (0 = perfect match). 0 when `weight` is 0;
+`PENALTY_FITNESS` if `r` could not be computed.
 """
-function fc_term(fc_weight::Real, aec_vs_meg::Real)
-    fc_weight == 0 && return 0.0
-    return isfinite(aec_vs_meg) ? fc_weight * (1 - aec_vs_meg) : PENALTY_FITNESS
+function fc_term(weight::Real, r::Real)
+    weight == 0 && return 0.0
+    return isfinite(r) ? weight * (1 - r) : PENALTY_FITNESS
+end
+
+"""
+    fc_fitness_terms(fc_match, settings) -> (; fc, pattern)
+
+The `fc_term` of a candidate's whole beta AEC (`fc_weight`) and of its pattern
+without region strengths (`fc_pattern_weight`).
+"""
+fc_fitness_terms(fc_match::NamedTuple, settings) =
+    (fc = fc_term(get(settings, :fc_weight, 0.0), fc_match.aec_vs_meg),
+     pattern = fc_term(get(settings, :fc_pattern_weight, 0.0), fc_match.pattern_vs_meg))
+
+"""A candidate's match with the MEG's connectivity for its line of the log (empty without one)."""
+function describe_fc_match(fc_match::NamedTuple, fc_terms::NamedTuple)
+    isfinite(fc_match.aec_vs_meg) || return ""
+    in_fitness(term) = term > 0 ? " (FC term $(fmt(term)))" : ""
+    return "  AEC vs MEG r $(fmt(fc_match.aec_vs_meg))$(in_fitness(fc_terms.fc)), " *
+           "pattern r $(fmt(fc_match.pattern_vs_meg))$(in_fitness(fc_terms.pattern))"
 end
 
 """
@@ -367,21 +402,21 @@ function save_fc_reference(out_dir::AbstractString, connectome::Connectome, fc_s
 end
 
 """
-    save_candidate(candidate_dir, index, candidate, x, fitness, gen; aec_vs_meg = NaN)
+    save_candidate(candidate_dir, index, candidate, x, fitness, gen; fc_match = NO_FC_MATCH)
 
 Save a candidate as `phenotype<index>.json` (the shared model parameters,
 in the GA's format, so scripts/plot_violins.py can read the run) and
-`network<index>.json` (every fitted value and gene, and the correlation of
-its beta AEC with the MEG's, `null` when not computed).
+`network<index>.json` (every fitted value and gene, and its
+`match_with_meg`, `null` when not computed).
 """
 function save_candidate(candidate_dir::AbstractString, index::Integer, candidate::NetworkCandidate,
-                        x::AbstractVector, fitness::Real, gen::Integer; aec_vs_meg::Real = NaN)
+                        x::AbstractVector, fitness::Real, gen::Integer; fc_match::NamedTuple = NO_FC_MATCH)
     phenotype = from_chromosome_phenotype(encode_params(candidate.base_params), gen)
     push!(phenotype.fitness_history, fitness)
     save_phenotype_json(phenotype, joinpath(candidate_dir, "phenotype$(index).json"))
     network = Dict{String,Any}("fitness" => fitness, "genes" => collect(x),
                                "values" => Dict(candidate.values),
-                               "aec_vs_meg" => isfinite(aec_vs_meg) ? aec_vs_meg : nothing)
+                               (String(name) => (isfinite(r) ? r : nothing) for (name, r) in pairs(fc_match))...)
     open(io -> JSON3.pretty(io, network), joinpath(candidate_dir, "network$(index).json"), "w")
     return candidate_dir
 end
@@ -411,7 +446,7 @@ function save_network_violins(gen, gen_dir, fitnesses, meg_data_dir; n_top::Inte
 end
 
 """
-    evaluate_network_generation(candidates_x, gen_dir, setup; seed, io) -> (fitnesses, aec_vs_meg)
+    evaluate_network_generation(candidates_x, gen_dir, setup; seed, io) -> (fitnesses, fc_matches)
 
 Evaluate the candidates (one gene vector each) of one generation. All
 network simulations run first, in parallel on the Julia threads (each one
@@ -419,8 +454,7 @@ is single-threaded); then each candidate's regions go through the HMM (which
 is threaded over regions), the fitness and, if `setup.fc` is given (see
 `fc_settings_from_config`), the beta AEC. Candidate `i` is saved in
 `gen_dir/Phenotype<i>/`. Returns the fitnesses (`PENALTY_FITNESS` for
-failures) and each candidate's AEC correlation with the MEG (NaN when not
-computed).
+failures) and each candidate's `match_with_meg`.
 """
 function evaluate_network_generation(candidates_x::Vector{Vector{Float64}}, gen_dir::AbstractString,
                                      setup; seed, gen::Integer, io::IO = stdout)
@@ -445,7 +479,7 @@ function evaluate_network_generation(candidates_x::Vector{Vector{Float64}}, gen_
     println(io, "  simulated in $(round(simulation_time / 60; digits = 1)) min"); flush(io)
 
     fitnesses = fill(PENALTY_FITNESS, n)
-    aec_vs_meg = fill(NaN, n)
+    fc_matches = fill(NO_FC_MATCH, n)
     fc_settings = get(setup, :fc, nothing)
     stats = fitness_options_term_names()
     for i in 1:n
@@ -459,14 +493,14 @@ function evaluate_network_generation(candidates_x::Vector{Vector{Float64}}, gen_
              err = "burst detection failed: $(first(sprint(showerror, e), 100))")
         end
         if fc_settings !== nothing
-            aec_vs_meg[i] = candidate_fc(outputs[i], candidate_dir, number_of_regions(setup.connectome),
+            fc_matches[i] = candidate_fc(outputs[i], candidate_dir, number_of_regions(setup.connectome),
                                          setup.network_settings.sampling_rate, fc_settings)
         end
         outputs[i] = nothing     # free the memory
-        fc_weight = get(setup.settings, :fc_weight, 0.0)
-        fitnesses[i] = min(result.fitness + fc_term(fc_weight, aec_vs_meg[i]), PENALTY_FITNESS)
+        fc_terms = fc_fitness_terms(fc_matches[i], setup.settings)
+        fitnesses[i] = min(result.fitness + sum(fc_terms), PENALTY_FITNESS)
         save_candidate(candidate_dir, i, candidates[i], candidates_x[i], fitnesses[i], gen;
-                       aec_vs_meg = aec_vs_meg[i])
+                       fc_match = fc_matches[i])
         if learned_parameter[i] !== nothing
             save_learned_parameter(joinpath(candidate_dir, "learned_parameter.csv"), learned_parameter[i],
                                     setup.connectome.labels)
@@ -476,14 +510,13 @@ function evaluate_network_generation(candidates_x::Vector{Vector{Float64}}, gen_
                 join(("$(name) $(fmt(getproperty(result.terms, name)))" for name in stats), ", ")
         problem = result.err !== nothing ? "  [$(result.err)]" :
                   result.n_without_bursts > 0 ? "  [$(result.n_without_bursts) regions without bursts]" : ""
-        fc_text = isfinite(aec_vs_meg[i]) ? "  AEC vs MEG r $(fmt(aec_vs_meg[i]))" : ""
-        fc_weight > 0 && isfinite(aec_vs_meg[i]) && (fc_text *= " (FC term $(fmt(fc_term(fc_weight, aec_vs_meg[i]))))")
+        fc_text = describe_fc_match(fc_matches[i], fc_terms)
         line = "  $(lpad(i, 3))  fitness $(rpad(fmt(fitnesses[i]), 8)) $terms$fc_text  " *
                "($(round(time() - start_time; digits = 0)) s)$problem\n       $(fmt_candidate(candidates[i]))"
         println(io, line); flush(io)
         log_info("Gen $gen candidate $i: $line")
     end
-    return (; fitnesses, aec_vs_meg)
+    return (; fitnesses, fc_matches)
 end
 
 """
@@ -603,19 +636,30 @@ function update_fit_distribution!(state::CMAESState, sampled::AbstractMatrix, fi
 end
 
 """
-    aec_summary(aec_vs_meg, best, highest, fc_settings, evaluate_mean) -> String
+    aec_summary(fc_matches, best, fc_settings, evaluate_mean) -> String
 
-The summary line on the candidates' beta AEC vs the MEG AEC, or why there is
+The summary lines on the candidates' beta AEC vs the MEG AEC, or why there is
 no comparison: `[fit] save_fc` is off, or there is no MEG AEC file (made by
 scripts/meg_functional_connectivity.jl from the raw MEG recordings).
 """
-function aec_summary(aec_vs_meg, best, highest, fc_settings, evaluate_mean)
+function aec_summary(fc_matches, best, fc_settings, evaluate_mean)
     fc_settings === nothing && return "beta AEC vs MEG: not computed ([fit] save_fc = false)"
     fc_settings.meg_aec === nothing &&
         return "beta AEC vs MEG: no MEG AEC to compare with (run scripts/meg_functional_connectivity.jl); " *
                "each candidate's AEC is still saved"
-    mean_text = evaluate_mean ? ", mean $(fmt(aec_vs_meg[1]))" : ""
-    return "beta AEC vs MEG (r): best phenotype $(fmt(aec_vs_meg[best]))$mean_text, highest $(fmt(highest))"
+    function summary_line(label, measure)
+        r = getproperty.(fc_matches, measure)
+        mean_text = evaluate_mean ? ", mean $(fmt(r[1]))" : ""
+        return "$label: best phenotype $(fmt(r[best]))$mean_text, highest $(fmt(highest_finite(r)))"
+    end
+    return summary_line("beta AEC vs MEG (r)", :aec_vs_meg) * "\n" *
+           summary_line("its pattern without region strengths (r)", :pattern_vs_meg)
+end
+
+"""The highest of `values` that is not NaN (NaN if none is)."""
+function highest_finite(values)
+    finite = filter(isfinite, values)
+    return isempty(finite) ? NaN : maximum(finite)
 end
 
 """
@@ -638,12 +682,14 @@ function run_network_fit!(setup; io::IO = stdout)
     # another FC weight is another fitness (left out when 0, so older runs still resume)
     fc_weight = get(settings, :fc_weight, 0.0)
     fc_weight > 0 && (settings_id["fc_weight"] = fc_weight)
+    fc_pattern_weight = get(settings, :fc_pattern_weight, 0.0)
+    fc_pattern_weight > 0 && (settings_id["fc_pattern_weight"] = fc_pattern_weight)
     # the genes don't show at which G and v they were fixed
     has_fixed_coupling(settings) && (settings_id["fixed_coupling"] =
         "G $(settings.start_global_coupling), v $(settings.start_conduction_velocity) m/s")
     add_plasticity_to_settings_id!(settings_id, settings.inhibitory_plasticity)
     state, first_gen = resume_or_start_fit(setup, settings_id; name = "network fit",
-        other_settings_message = "was saved with other fitted genes, fixed G or velocity, fc_weight or inhibitory plasticity; use a new --fit.out_dir")
+        other_settings_message = "was saved with other fitted genes, fixed G or velocity, fc_weight, fc_pattern_weight or inhibitory plasticity; use a new --fit.out_dir")
     setup = keep_start_params_of_fit(setup, first_gen; name = "network fit")
     fc_settings = get(setup, :fc, nothing)
     fc_settings === nothing || save_fc_reference(settings.out_dir, setup.connectome, fc_settings)
@@ -655,7 +701,7 @@ function run_network_fit!(setup; io::IO = stdout)
         start_time = time()
 
         sampled, candidates_x = draw_fit_candidates(state, params, settings, gen, "network fit candidates")
-        fitnesses, aec_vs_meg = evaluate_network_generation(candidates_x, gen_dir, setup;
+        fitnesses, fc_matches = evaluate_network_generation(candidates_x, gen_dir, setup;
                                                             seed = generation_seed(settings.seed, gen), gen, io)
         n_scored = update_fit_distribution!(state, sampled, fitnesses, params;
                                             evaluate_mean = settings.evaluate_mean)
@@ -663,14 +709,13 @@ function run_network_fit!(setup; io::IO = stdout)
         best = argmin(fitnesses)
         mean_fitness = settings.evaluate_mean ? fitnesses[1] : NaN
         mean_candidate = decode_candidate(reflect_into_unit.(state.mean), genes, setup.start_params, settings)
-        highest_aec_vs_meg = isempty(filter(isfinite, aec_vs_meg)) ? NaN : maximum(filter(isfinite, aec_vs_meg))
         elapsed = time() - start_time
         summary = """
             Network fit, generation $gen ($(round(elapsed / 60; digits = 1)) min)
             best this generation: Phenotype$best, fitness $(fmt(fitnesses[best]))
             $(settings.evaluate_mean ? "distribution mean (Phenotype1): fitness $(fmt(mean_fitness))\n" : "")\
             $n_scored of $(params.λ) sampled candidates scored
-            $(aec_summary(aec_vs_meg, best, highest_aec_vs_meg, fc_settings, settings.evaluate_mean))
+            $(aec_summary(fc_matches, best, fc_settings, settings.evaluate_mean))
             new mean: $(fmt_candidate(mean_candidate))
             CMA-ES: $(fmt_cmaes_state(state))
             """
@@ -687,11 +732,15 @@ function run_network_fit!(setup; io::IO = stdout)
             median_this_gen = isempty(scored) ? NaN : median(scored),
             best_phenotype = best,
             n_failed = length(fitnesses) - length(scored),
-            aec_vs_meg_best = aec_vs_meg[best],
-            aec_vs_meg_mean = settings.evaluate_mean ? aec_vs_meg[1] : NaN,
-            aec_vs_meg_highest = highest_aec_vs_meg,
+            aec_vs_meg_best = fc_matches[best].aec_vs_meg,
+            aec_vs_meg_mean = settings.evaluate_mean ? fc_matches[1].aec_vs_meg : NaN,
+            aec_vs_meg_highest = highest_finite(getproperty.(fc_matches, :aec_vs_meg)),
             sigma = state.sigma,
             minutes = round(elapsed / 60; digits = 2),
+            # new columns go last, so that the rows of a run started before them stay right
+            pattern_vs_meg_best = fc_matches[best].pattern_vs_meg,
+            pattern_vs_meg_mean = settings.evaluate_mean ? fc_matches[1].pattern_vs_meg : NaN,
+            pattern_vs_meg_highest = highest_finite(getproperty.(fc_matches, :pattern_vs_meg)),
         ))
         save_cmaes_state_files("fit_state.json", settings.out_dir, gen_dir, state; generation = gen, settings_id)
     end

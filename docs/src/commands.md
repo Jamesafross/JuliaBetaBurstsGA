@@ -381,6 +381,7 @@ python scripts/plot_fc.py 5 1 --edges 0.05                                      
 julia scripts/meg_fc_pattern.jl                                                      # how alike the MEG recordings' FC is: overall, region strengths, and the pattern without them
 python scripts/plot_fc_tradeoff.py Network_fit_drives                                  # burst fitness against FC match of every candidate (fits with fc_weight > 0)
 python scripts/plot_fc_tradeoff.py Network_fit_drives --pick 10                        # only the phenotype file that is best at fc_weight 10, to start another fit from
+python scripts/plot_fc_tradeoff.py Network_fit_drives --pick 10 --pick-pattern 10      # the same, counting the pattern r too (fc_pattern_weight 10)
 ```
 
 ## Tests and docs

@@ -65,6 +65,7 @@ import numpy as np
 import matplotlib.pyplot as plt
 
 import run_folders
+from fc_pattern import remove_region_strengths
 
 
 def read_matrix(path):
@@ -118,21 +119,6 @@ def upper_triangle(matrix):
     """Values above the diagonal, as a vector."""
     rows, columns = np.triu_indices(matrix.shape[0], k=1)
     return matrix[rows, columns]
-
-
-def remove_region_strengths(matrix):
-    """What is left of a connectivity matrix after its regions' overall strengths.
-
-    Fits strength_i + strength_j to the connection of every pair i, j by least
-    squares and subtracts it (`region_strengths` in functional_connectivity.jl
-    is the same). Returns (remainder, strengths)."""
-    connections = (matrix + matrix.T) / 2
-    np.fill_diagonal(connections, 0.0)
-    n = connections.shape[0]
-    row_sums = connections.sum(axis=1)
-    total_strength = row_sums.sum() / (2 * (n - 1))
-    strengths = (row_sums - total_strength) / (n - 2)
-    return connections - strengths[:, None] - strengths[None, :], strengths
 
 
 def colour_limits(matrix):
