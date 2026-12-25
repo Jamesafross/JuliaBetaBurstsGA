@@ -120,6 +120,12 @@ function describe_meg_match(rows, measure::Symbol, recordings; label::AbstractSt
     at(row) = "at " * describe_sweep_point(row; several_boosts)
     lines = ["$label, model vs MEG (r):",
              "  average of the recordings: best $(shown(best[column])) $(at(best))"]
+    for (part, part_label) in (("strength", "regions' overall strengths only"), ("pattern", "pattern without those strengths"))
+        best_part = best_row(rows, "$(part)_vs_meg_$measure")
+        best_part === nothing ||
+            push!(lines, "    $part_label: best $(shown(best_part["$(part)_vs_meg_$measure"])) $(at(best_part)); " *
+                         "$(shown(best["$(part)_vs_meg_$measure"])) at the point above")
+    end
     fcs = [fc[measure] for fc in recordings.fcs if haskey(fc, measure)]
     if length(fcs) == length(recordings.names) > 1
         for (k, name) in enumerate(recordings.names)
@@ -134,6 +140,7 @@ function describe_meg_match(rows, measure::Symbol, recordings; label::AbstractSt
             push!(lines, "  mean over the recordings: best $(shown(best["$(column)_recordings_mean"])) $(at(best))")
     end
     push!(lines, "  " * describe_meg_ceiling(fcs; label))
+    length(fcs) > 1 && push!(lines, "  " * describe_meg_ceiling(without_region_strengths.(fcs); label = "$label pattern"))
     return lines
 end
 
@@ -149,6 +156,8 @@ Maps over the grid of the results in `rows`, a few per figure, in `maps/`:
 
 - `meg_match.png`: r of the model's connectivity `measure` with the averaged
   MEG, with each recording and the mean of those, on one colour scale, the best point starred;
+- `meg_match_parts.png`: the match with the averaged MEG, split into the regions' overall
+  strengths and the pattern without them, each on its own colour scale, its best point starred;
 - `fc.png`: its mean, r with the structure, and between trials;
 - `burst_fitness.png`: the fitness against the MEG bursts and each of its terms;
 - `bursts.png`: the burst measures and silent regions;
@@ -163,12 +172,16 @@ function draw_sweep_maps(sweep_dir::AbstractString, rows; couplings, velocities,
     columns = unique(name for row in rows for name in keys(row))
     match = "model_vs_meg_$measure"
     titles = Dict(match => "average of the recordings", "$(match)_recordings_mean" => "mean over the recordings",
+                  "strength_vs_meg_$measure" => "regions' overall strengths only",
+                  "pattern_vs_meg_$measure" => "pattern without the strengths",
                   ("$(match)_rec$k" => "recording $k\n$name" for (k, name) in enumerate(recording_names))...)
     learned = [chopsuffix(name, "_drift") for name in columns if endswith(name, "_drift")]
     label = FC_MEASURE_NAMES[string(measure)]
     figures = [
         ("meg_match", "r of the model's $label with the MEG's",
          [match; ["$(match)_rec$k" for k in eachindex(recording_names)]; "$(match)_recordings_mean"]),
+        ("meg_match_parts", "r with the average MEG $label, and its two parts",
+         ["strength_vs_meg_$measure" in columns ? match : "", "strength_vs_meg_$measure", "pattern_vs_meg_$measure"]),
         ("fc", "Model $label", ["mean_$measure", "model_vs_structure_$measure", "$(measure)_between_trials"]),
         ("burst_fitness", "Fitness against the MEG burst statistics (lower is better)",
          ["burst_fitness"; sort(filter(startswith("fitness_"), columns))]),
@@ -189,9 +202,9 @@ function draw_sweep_maps(sweep_dir::AbstractString, rows; couplings, velocities,
                       for column in wanted if column in columns]
             filter!(panel -> any(isfinite, last(panel)), panels)
             isempty(panels) && continue
-            is_match = name == "meg_match"
             push!(paths, plot_sweep_maps(sweep_path(sweep_dir, :maps, "$name$(several ? "_h$boost" : "").png"),
-                                         couplings, velocities, panels; shared_scale = is_match, mark_highest = is_match,
+                                         couplings, velocities, panels; shared_scale = name == "meg_match",
+                                         mark_highest = startswith(name, "meg_match"),
                                          title = title * (several ? ", homotopic boost $boost" : "")))
         end
     end

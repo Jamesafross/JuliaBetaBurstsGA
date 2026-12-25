@@ -15,6 +15,13 @@ draws, for one phenotype:
   4. the strongest model connections drawn on a circle of regions
      (left hemisphere on the left, right on the right).
 
+Some regions have strong FC with everything and others weak FC with
+everything, which shows as stripes in the matrices and can carry most of the
+correlation in 3. The second row therefore shows 1-3 again with each region's
+overall strength taken out, leaving which pairs are connected more or less
+than their two regions' strengths predict. The thin white cross in the
+matrices is only the border between the hemispheres.
+
 Examples (from the repository root):
 
     # best phenotype (lowest fitness) of generation 5
@@ -113,6 +120,21 @@ def upper_triangle(matrix):
     return matrix[rows, columns]
 
 
+def remove_region_strengths(matrix):
+    """What is left of a connectivity matrix after its regions' overall strengths.
+
+    Fits strength_i + strength_j to the connection of every pair i, j by least
+    squares and subtracts it (`region_strengths` in functional_connectivity.jl
+    is the same). Returns (remainder, strengths)."""
+    connections = (matrix + matrix.T) / 2
+    np.fill_diagonal(connections, 0.0)
+    n = connections.shape[0]
+    row_sums = connections.sum(axis=1)
+    total_strength = row_sums.sum() / (2 * (n - 1))
+    strengths = (row_sums - total_strength) / (n - 2)
+    return connections - strengths[:, None] - strengths[None, :], strengths
+
+
 def colour_limits(matrix):
     """2nd and 98th percentiles of the off-diagonal values (as the Julia plots)."""
     values = upper_triangle(matrix)
@@ -134,7 +156,7 @@ def hemisphere_split(labels):
 
 
 def draw_matrix(axis, figure, matrix, title, labels):
-    """Heatmap of a connectivity matrix, diagonal blank, hemispheres marked."""
+    """Heatmap of a connectivity matrix, diagonal blank, a white cross between the hemispheres."""
     shown = matrix.astype(float).copy()
     np.fill_diagonal(shown, np.nan)
     low, high = colour_limits(matrix)
@@ -145,11 +167,11 @@ def draw_matrix(axis, figure, matrix, title, labels):
         for position in (axis.axhline, axis.axvline):
             position(split - 0.5, color="white", linewidth=0.8)
     axis.set_title(title)
-    axis.set_xlabel("region")
+    axis.set_xlabel("region" if split is None else f"region (left before the white line at {split}, right after)")
     axis.set_ylabel("region")
 
 
-def draw_edge_scatter(axis, model_aec, reference, reference_name="MEG AEC"):
+def draw_edge_scatter(axis, model_aec, reference, reference_name="MEG AEC", title="connections"):
     """Each connection's model AEC against the reference matrix (the MEG AEC
     or the structural weights), with their correlation."""
     model, meg = upper_triangle(model_aec), upper_triangle(reference)
@@ -158,7 +180,7 @@ def draw_edge_scatter(axis, model_aec, reference, reference_name="MEG AEC"):
     axis.scatter(meg[usable], model[usable], s=4, alpha=0.4, color="C0", edgecolors="none")
     axis.set_xlabel(reference_name)
     axis.set_ylabel("model AEC")
-    axis.set_title(f"connections: r = {r:.3f}")
+    axis.set_title(f"{title}: r = {r:.3f}")
     return r
 
 
@@ -257,13 +279,25 @@ def main():
         fitness = json.load(f)["fitness"]
 
     n_panels = 4 if reference is not None else 2
-    figure, axes = plt.subplots(1, n_panels, figsize=(5 * n_panels, 5.2))
+    n_rows = 2 if reference is not None else 1
+    figure, all_axes = plt.subplots(n_rows, n_panels, figsize=(5 * n_panels, 5.2 * n_rows), squeeze=False)
+    axes = all_axes[0]
     draw_matrix(axes[0], figure, model_aec, "model beta AEC", labels)
     if reference is not None:
         title = {"structure": "structural connectome", "fmri": "fMRI FC"}.get(args.against, "MEG beta AEC")
         draw_matrix(axes[1], figure, reference, title, labels)
         r = draw_edge_scatter(axes[2], model_aec, reference, reference_name)
         print(f"model AEC vs {reference_name}: r = {r:.3f}")
+        model_pattern, model_strengths = remove_region_strengths(model_aec)
+        reference_pattern, reference_strengths = remove_region_strengths(reference)
+        draw_matrix(all_axes[1, 0], figure, model_pattern, "model, region strengths removed", labels)
+        draw_matrix(all_axes[1, 1], figure, reference_pattern, f"{title}, region strengths removed", labels)
+        pattern_r = draw_edge_scatter(all_axes[1, 2], model_pattern, reference_pattern, reference_name,
+                                      "strengths removed")
+        all_axes[1, 3].axis("off")
+        strength_r = np.corrcoef(model_strengths, reference_strengths)[0, 1]
+        print(f"  the regions' overall strengths:      r = {strength_r:.3f}")
+        print(f"  the pattern without those strengths: r = {pattern_r:.3f}")
     draw_circle(axes[-1], model_aec, labels, args.edges)
     figure.suptitle(f"Gen {args.gen}, Phenotype {number}: fitness {fitness:.3g}")
     figure.tight_layout()

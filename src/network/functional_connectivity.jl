@@ -282,6 +282,35 @@ function connectivity_similarity(a::AbstractMatrix, b::AbstractMatrix)
 end
 
 """
+    region_strengths(matrix) -> Vector
+
+Each region's overall connection strength: the values for which
+`strength[i] + strength[j]` is closest (least squares) to the connection
+between every pair of regions i ≠ j. Assumes no missing connections.
+"""
+function region_strengths(matrix::AbstractMatrix)
+    n = size(matrix, 1)
+    connections = (matrix .+ matrix') ./ 2
+    row_sums = vec(sum(connections; dims = 2)) .- diag(connections)
+    total_strength = sum(row_sums) / (2 * (n - 1))
+    return (row_sums .- total_strength) ./ (n - 2)
+end
+
+"""
+    without_region_strengths(matrix) -> Matrix
+
+The connections minus what the two regions' overall strengths predict: which
+pairs are connected more or less than expected. Some regions have strong FC
+with everything and others weak FC with everything, and that alone can give
+two matrices a high `connectivity_similarity`; comparing these remainders
+shows how much of the finer pattern agrees.
+"""
+function without_region_strengths(matrix::AbstractMatrix)
+    strengths = region_strengths(matrix)
+    return (matrix .+ matrix') ./ 2 .- strengths .- strengths'
+end
+
+"""
     functional_connectivity(data, fs; band, orthogonalisation, window_s,
                             burst_mask = nothing) -> NamedTuple
 

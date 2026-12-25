@@ -46,6 +46,7 @@
 #   start_phenotype.txt        the phenotype file the run started from (start_phenotype.json is a copy of it)
 #   maps/                      the results over the grid, a few per figure:
 #     meg_match.png              r with the average MEG FC, with each recording and the mean of those
+#     meg_match_parts.png        the average's r split into region strengths and the pattern without them
 #     fc.png                     mean FC, r with the structure, r between trials
 #     burst_fitness.png          the fitness against the MEG bursts and each of its terms
 #     bursts.png                 burst rate, duration, amplitude, coincidence, silent regions

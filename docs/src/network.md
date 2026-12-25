@@ -104,6 +104,7 @@ with `--section.key=value`). The HMM settings come from `[hmm]` in
 | `summary.txt` | the best points: against the average MEG FC, each recording, and the MEG bursts |
 | `sweep_results.csv` | one row per grid point, every measure |
 | `maps/meg_match.png` | the one to look at: r with the average MEG FC, with each recording, and the mean of those |
+| `maps/meg_match_parts.png` | that r with the average, split into the regions' overall strengths and the pattern left without them |
 | `maps/` | also `fc.png`, `rates.png` and, with bursts, `bursts.png` and `burst_fitness.png` |
 | `fc/` | the FC matrix at every grid point, on one colour scale (`fc_matrices.png`) and each on its own |
 | `bursts/` | `violins_best.png` and each point's burst statistics, laid out like a GA run for the plot scripts |
@@ -370,7 +371,12 @@ are still saved and the correlations are NaN. This needs the MEG rows to be in
 To look at one phenotype's network, `python scripts/plot_fc.py GEN [PHENOTYPE]`
 (default: the generation's best) draws the model and MEG AEC matrices, each
 connection's model AEC against its MEG AEC, and the strongest model
-connections on a circle of regions (`--edges`, default 2%). It saves
+connections on a circle of regions (`--edges`, default 2%). A second row
+shows the matrices with each region's overall strength taken out: some regions
+have strong FC with everything, and that alone can give a high r, so the
+second r says how much of the finer pattern matches. `./run
+scripts/meg_fc_pattern.jl` prints the same comparison between the MEG
+recordings, to know how high that second r could go. The script saves
 `beta_fc.png` in the phenotype's folder. It reads `region_labels.txt` and
 `meg_beta_aec.csv`, which `network_fit.jl` writes in its output folder when
 it starts. It finds `Network_fit/` or `Pipeline_network_fit/` (the

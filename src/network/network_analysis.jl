@@ -67,6 +67,11 @@ end
 How well the model's connectivity matches the MEG connectivity (correlation
 of the upper triangles, for every measure both have), plus how well the
 structural connectome alone predicts each (a baseline the model should beat).
+
+`model_vs_meg_<measure>` is also split in two: `strength_vs_meg_<measure>`
+compares only the regions' overall strengths (`region_strengths`), and
+`pattern_vs_meg_<measure>` what is left without them
+(`without_region_strengths`), which pairs are connected more than expected.
 """
 function compare_with_meg(model_fc::NamedTuple, meg_fc, structural_weights::AbstractMatrix)
     comparison = Dict{String,Float64}()
@@ -74,6 +79,9 @@ function compare_with_meg(model_fc::NamedTuple, meg_fc, structural_weights::Abst
         comparison["model_vs_structure_$(name)"] = connectivity_similarity(model_fc[name], structural_weights)
         if meg_fc !== nothing && haskey(meg_fc, name)
             comparison["model_vs_meg_$(name)"] = connectivity_similarity(model_fc[name], meg_fc[name])
+            comparison["strength_vs_meg_$(name)"] = cor(region_strengths(model_fc[name]), region_strengths(meg_fc[name]))
+            comparison["pattern_vs_meg_$(name)"] =
+                connectivity_similarity(without_region_strengths(model_fc[name]), without_region_strengths(meg_fc[name]))
             comparison["meg_vs_structure_$(name)"] = connectivity_similarity(meg_fc[name], structural_weights)
         end
     end
