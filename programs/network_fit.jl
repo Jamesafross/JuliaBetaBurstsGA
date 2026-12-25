@@ -14,7 +14,9 @@
 #
 # With --fit.fc_weight=W (> 0) the fitness is the burst fitness plus
 # W × (1 - r), r = correlation of the candidate's beta AEC with the MEG's, so
-# bursts and functional connectivity are fitted together.
+# bursts and functional connectivity are fitted together. That r is mostly about
+# which regions have strong FC with everything; --fit.fc_pattern_weight=P adds
+# P × (1 - pattern r), the match that is left without those region strengths.
 #
 # With --fit.fixed_coupling=true the global coupling and velocity stay at
 # --fit.start_global_coupling and --coupling.conduction_velocity, e.g. the best
@@ -72,8 +74,8 @@ setup = (
                                                meg_fc_path = project_path(config["analysis"]["meg_fc"])) : nothing,
 )
 
-if fit_settings.fc_weight > 0 && setup.fc.meg_aec === nothing
-    error("[fit] fc_weight > 0 needs the MEG beta AEC for the same regions as the connectome " *
+if max(fit_settings.fc_weight, fit_settings.fc_pattern_weight) > 0 && setup.fc.meg_aec === nothing
+    error("[fit] fc_weight or fc_pattern_weight > 0 needs the MEG beta AEC for the same regions as the connectome " *
           "(run scripts/meg_functional_connectivity.jl, see [analysis] meg_fc)")
 end
 
@@ -88,7 +90,8 @@ fit_settings.fixed_coupling &&
     println("  global coupling fixed at $(fit_settings.start_global_coupling), velocity at $(fit_settings.start_conduction_velocity) m/s")
 println("  $(fit_settings.num_trials) × $(setup.network_settings.duration_ms / 1000) s network run(s) per candidate, ",
         "region order $(config["connectome"]["region_order"]), fitness $(fmt_fitness_options())",
-        fit_settings.fc_weight > 0 ? " + $(fit_settings.fc_weight) × (1 - r of the beta AEC with the MEG's)" : "")
+        fit_settings.fc_weight > 0 ? " + $(fit_settings.fc_weight) × (1 - r of the beta AEC with the MEG's)" : "",
+        fit_settings.fc_pattern_weight > 0 ? " + $(fit_settings.fc_pattern_weight) × (1 - r of its pattern without region strengths)" : "")
 if setup.fc !== nothing
     println("  saving each candidate's beta AEC; ", setup.fc.meg_aec === nothing ?
             "no MEG AEC to compare with (run scripts/meg_functional_connectivity.jl)" :

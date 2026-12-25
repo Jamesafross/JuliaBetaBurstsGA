@@ -732,6 +732,16 @@ end
     @test network_fc.aec_vs_meg ≈ network.aec_vs_meg
     @test network_fc.fitness ≈ network.fitness + 2 * (1 - network.aec_vs_meg)
     @test_throws ArgumentError run_network_fit!(merge(with_fc, (settings = merge(with_fc.settings, (fc_weight = 1.0,)),)); io = log)
+    # the pattern term: neither the regions' strengths nor the whole matrix can satisfy it
+    five_regions = [0.1, 0.3, 0.2, 0.6, 0.4] .+ [0.1, 0.3, 0.2, 0.6, 0.4]'
+    meg_like = five_regions .+ 0.1 .* [0 1 -1 0 0; 1 0 0 -1 0; -1 0 0 1 0; 0 -1 1 0 0; 0 0 0 0 0]
+    model_like = five_regions .- 0.02 .* [0 1 -1 0 0; 1 0 0 -1 0; -1 0 0 1 0; 0 -1 1 0 0; 0 0 0 0 0]
+    fc_match = match_with_meg(model_like, meg_like)
+    @test fc_match.aec_vs_meg > 0.8 && fc_match.pattern_vs_meg ≈ -1
+    @test fc_fitness_terms(fc_match, (fc_weight = 0.0, fc_pattern_weight = 3.0)) == (fc = 0.0, pattern = fc_term(3.0, fc_match.pattern_vs_meg))
+    @test sum(fc_fitness_terms(NO_FC_MATCH, (fc_pattern_weight = 3.0,))) == PENALTY_FITNESS
+    @test_throws ArgumentError run_network_fit!(merge(with_fc, (settings = merge(with_fc.settings, (fc_pattern_weight = 1.0,)),)); io = log)
+    @test_throws ConfigError load_network_config(NETWORK_CONFIG_DIR; args = ["--fit.fc_pattern_weight=1", "--fit.save_fc=false"])
     @test fc_term(0.0, NaN) == 0 && fc_term(1.0, NaN) == PENALTY_FITNESS
     @test_throws ConfigError load_network_config(NETWORK_CONFIG_DIR; args = ["--fit.fc_weight=1", "--fit.save_fc=false"])
     # which phenotype a run started from is recorded, and kept when a fit is carried on
