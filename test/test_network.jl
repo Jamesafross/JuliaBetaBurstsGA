@@ -54,6 +54,13 @@
     @test scale_weights([0 1 0; 1 0 0; 0 0 0]; normalisation = "region_input") == [0 1 0; 1 0 0; 0 0 0]
     # a matrix with two directions is compared by their average
     @test connectivity_similarity(equal_input, (equal_input .+ equal_input') ./ 2) ≈ 1
+    # region strengths come out of a matrix that is only made of them, and nothing else does
+    strengths = [0.1, 0.3, 0.2, 0.6, 0.4]
+    from_strengths = strengths .+ strengths'
+    @test region_strengths(from_strengths) ≈ strengths
+    @test maximum(abs, upper_triangle(without_region_strengths(from_strengths))) < 1e-12
+    pattern = [0 1 -1 0 0; 1 0 0 -1 0; -1 0 0 1 0; 0 -1 1 0 0; 0 0 0 0 0]      # every region's sum is 0
+    @test upper_triangle(without_region_strengths(from_strengths .+ pattern)) ≈ upper_triangle(pattern)
     @test conduction_delays_ms(connectome, 10.0)[1, 3] ≈ 2.0       # 20 mm at 10 m/s
     @test all(iszero, conduction_delays_ms(connectome, Inf))
 

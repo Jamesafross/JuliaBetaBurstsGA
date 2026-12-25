@@ -378,6 +378,7 @@ python scripts/plot_fitness.py Pipeline_network_fit                             
 python scripts/plot_fc.py 5                                                          # beta FC of the best phenotype of generation 5
 python scripts/plot_fc.py 5 --fit-dir Pipeline_network_fit                         # the same for pipeline.jl's network fit
 python scripts/plot_fc.py 5 1 --edges 0.05                                            # phenotype 1 (CMA-ES mean), 5% of connections drawn
+julia scripts/meg_fc_pattern.jl                                                      # how alike the MEG recordings' FC is: overall, region strengths, and the pattern without them
 python scripts/plot_fc_tradeoff.py Network_fit_drives                                  # burst fitness against FC match of every candidate (fits with fc_weight > 0)
 python scripts/plot_fc_tradeoff.py Network_fit_drives --pick 10                        # only the phenotype file that is best at fc_weight 10, to start another fit from
 ```

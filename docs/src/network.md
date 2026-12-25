@@ -370,7 +370,12 @@ are still saved and the correlations are NaN. This needs the MEG rows to be in
 To look at one phenotype's network, `python scripts/plot_fc.py GEN [PHENOTYPE]`
 (default: the generation's best) draws the model and MEG AEC matrices, each
 connection's model AEC against its MEG AEC, and the strongest model
-connections on a circle of regions (`--edges`, default 2%). It saves
+connections on a circle of regions (`--edges`, default 2%). A second row
+shows the matrices with each region's overall strength taken out: some regions
+have strong FC with everything, and that alone can give a high r, so the
+second r says how much of the finer pattern matches. `./run
+scripts/meg_fc_pattern.jl` prints the same comparison between the MEG
+recordings, to know how high that second r could go. The script saves
 `beta_fc.png` in the phenotype's folder. It reads `region_labels.txt` and
 `meg_beta_aec.csv`, which `network_fit.jl` writes in its output folder when
 it starts. It finds `Network_fit/` or `Pipeline_network_fit/` (the
