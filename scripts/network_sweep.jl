@@ -104,10 +104,12 @@ println("  global coupling $(join(couplings, ", "))  ·  conduction velocity $(j
         "  ·  homotopic boost $(join(boosts, ", "))")
 meg_shown = meg_matrix(meg_fc, shown_measure)
 
-"""Correlation of the burst rate with the regions' total input weight, the row sums of `weights` (regions with a rate only)."""
+"""Correlation of the burst rate with the regions' total input weight, the row sums of `weights` (regions with a rate only).
+NaN when every region has the same total input ([connectome] weight_normalisation = "region_input")."""
 function rate_vs_input_weight(rates, weights)
     input_weight = vec(sum(weights; dims = 2))
     has_rate = isfinite.(rates)
+    maximum(input_weight) - minimum(input_weight) < 1e-9 && return NaN
     count(has_rate) > 2 || return NaN
     return cor(rates[has_rate], input_weight[has_rate])
 end
