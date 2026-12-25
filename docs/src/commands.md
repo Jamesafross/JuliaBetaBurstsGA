@@ -318,6 +318,18 @@ Runs saved before this have `GA_data/Gen1` etc. directly: they are still read
 (restart, plots, `--model.phenotype=GA_data/Gen70`), new generations go in
 `generations/`. To tidy an old run: `mkdir GA_data/generations && mv GA_data/Gen* GA_data/generations/`.
 
+## Cleaning up old runs
+
+```bash
+python3 scripts/clean_runs.py                       # list every run folder with its size and date (deletes nothing)
+python3 scripts/clean_runs.py Network_fit_drives    # delete one, after asking
+python3 scripts/clean_runs.py 'sweep_20261222*' 3   # patterns, or numbers from the list
+cloud/gcp.sh clean                                  # the same for the folders on the cloud VM
+```
+
+A folder that a run is using is refused. `cloud/gcp.sh pull` copies a folder
+back from the VM if it is still there, so delete it there too.
+
 ## Network
 
 ```bash

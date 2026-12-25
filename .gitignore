@@ -94,3 +94,6 @@ compare_burst_methods_log.txt.old
 
 # the starting phenotype cloud/gcp.sh copies to the VM
 Start_phenotype/
+
+# the copy of scripts/clean_runs.py that cloud/gcp.sh clean puts on the VM
+scripts/.clean_runs_from_here.py
