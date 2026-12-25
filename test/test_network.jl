@@ -724,6 +724,16 @@ end
     @test_throws ArgumentError run_network_fit!(merge(with_fc, (settings = merge(with_fc.settings, (fc_weight = 1.0,)),)); io = log)
     @test fc_term(0.0, NaN) == 0 && fc_term(1.0, NaN) == PENALTY_FITNESS
     @test_throws ConfigError load_network_config(NETWORK_CONFIG_DIR; args = ["--fit.fc_weight=1", "--fit.save_fc=false"])
+    # which phenotype a run started from is recorded, and kept when a fit is carried on
+    record_dir = mktempdir()
+    first_file, other_file = joinpath(record_dir, "a.json"), joinpath(record_dir, "b.json")
+    write(first_file, "{}"); write(other_file, "[]")
+    save_start_phenotype(record_dir, first_file)
+    @test readchomp(joinpath(record_dir, "start_phenotype.txt")) == first_file
+    @test read(joinpath(record_dir, "start_phenotype.json"), String) == "{}"
+    write(joinpath(record_dir, "fit_state.json"), "{}")
+    save_start_phenotype(record_dir, other_file)
+    @test readchomp(joinpath(record_dir, "start_phenotype.txt")) == first_file
     # a fit at a fixed G and v is not carried on at another
     fixed_dir = mktempdir()
     tiny_fixed = merge(tiny, (out_dir = fixed_dir, fixed_coupling = true, start_conduction_velocity = 7.0))
