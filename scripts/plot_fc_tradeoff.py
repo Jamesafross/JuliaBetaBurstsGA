@@ -12,6 +12,11 @@ generation 1 it is the starting point, before any refit.
 
 Prints the candidates with the best r and each generation's mean, and saves
 RUN/fc_tradeoff.png.
+
+With --pick W it prints only the phenotype file of the candidate that would be
+best at fc_weight W, to start another fit from:
+
+    python3 scripts/plot_fc_tradeoff.py Network_fit --pick 10
 """
 
 import argparse
@@ -22,8 +27,10 @@ import sys
 
 import matplotlib
 matplotlib.use("Agg")
+import matplotlib.colors
 import matplotlib.pyplot as plt
 import matplotlib.ticker
+import numpy as np
 
 import run_folders
 
@@ -44,7 +51,8 @@ def read_candidates(run_dir, fc_weight):
             r, fitness = saved.get("aec_vs_meg"), saved["fitness"]
             if r is None or fitness >= PENALTY:
                 continue
-            candidates.append({"gen": gen, "number": int(match.group(1)), "r": r, "fitness": fitness,
+            candidates.append({"gen": gen, "number": int(match.group(1)),
+                               "folder": os.path.join(gen_dir, name), "r": r, "fitness": fitness,
                                "burst": fitness - fc_weight * (1 - r), "values": saved["values"]})
     return candidates
 
@@ -59,6 +67,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("run", nargs="?", default="Network_fit", help="the fit's folder (default: Network_fit)")
     parser.add_argument("--top", type=int, default=10, help="how many of the best r to print (default 10)")
+    parser.add_argument("--pick", type=float, metavar="W",
+                        help="print only the phenotype file of the best candidate at fc_weight W (no plot)")
     args = parser.parse_args()
     if not os.path.isfile(os.path.join(args.run, "network.toml")):
         sys.exit(f"no network.toml in {args.run}: is it a network fit's folder?")
@@ -69,6 +79,11 @@ def main():
     candidates = read_candidates(args.run, fc_weight)
     if not candidates:
         sys.exit(f"no candidate in {args.run} has a correlation with the MEG AEC")
+    if args.pick is not None:
+        best = min(candidates, key=lambda c: c["burst"] + args.pick * (1 - c["r"]))
+        print(describe(best), file=sys.stderr)
+        print(os.path.join(best["folder"], f"phenotype{best['number']}.json"))
+        return
     means = sorted((c for c in candidates if has_mean and c["number"] == 1), key=lambda c: c["gen"])
 
     print(f"{len(candidates)} candidates, fc_weight {fc_weight:g}. Best r with the MEG AEC:")
@@ -80,12 +95,17 @@ def main():
             print(describe(candidate))
 
     figure, ax = plt.subplots(figsize=(7.5, 5.5), layout="constrained")
+    # one distinct colour per generation (viridis without its palest yellow)
+    first, last = min(c["gen"] for c in candidates), max(c["gen"] for c in candidates)
+    n_generations = last - first + 1
+    colours = matplotlib.colors.ListedColormap(matplotlib.colormaps["viridis"](np.linspace(0, 0.95, n_generations)))
+    steps = matplotlib.colors.BoundaryNorm(np.arange(first, last + 2) - 0.5, n_generations)
     points = ax.scatter([c["r"] for c in candidates], [c["burst"] for c in candidates],
-                        c=[c["gen"] for c in candidates], cmap="inferno", vmax=max(c["gen"] for c in candidates) * 1.15,
-                        s=28, alpha=0.85, linewidths=0)
+                        c=[c["gen"] for c in candidates], cmap=colours, norm=steps,
+                        s=34, edgecolors="white", linewidths=0.4)
     if means:
         ax.scatter([c["r"] for c in means], [c["burst"] for c in means], s=90, facecolors="none",
-                   edgecolors="#4C72B0", linewidths=1.6, label="CMA-ES mean of a generation")
+                   edgecolors="black", linewidths=1.6, label="CMA-ES mean of a generation")
         ax.plot(means[0]["r"], means[0]["burst"], "*", ms=15, color="#C44E52", label="start (Gen1 mean)")
         ax.legend(frameon=False)
     if max(c["burst"] for c in candidates) > 4 * min(c["burst"] for c in candidates):
@@ -96,7 +116,9 @@ def main():
     ax.set_xlabel("r of the beta AEC with the MEG's (right is better)")
     ax.set_ylabel("Burst fitness without the FC term (lower is better)")
     ax.set_title(f"{os.path.basename(os.path.normpath(args.run))}: bursts against FC, every candidate")
-    figure.colorbar(points, label="Generation")
+    tick_step = -(-n_generations // 20)     # every generation, or fewer in a long fit
+    bar = figure.colorbar(points, label="Generation", ticks=np.arange(first, last + 1, tick_step))
+    bar.minorticks_off()
     out = os.path.join(args.run, "fc_tradeoff.png")
     figure.savefig(out, dpi=200)
     print(f"Saved {out}")
