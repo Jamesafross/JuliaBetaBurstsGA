@@ -201,6 +201,11 @@ boost, and the same global coupling can be compared between boosts.
 - `"mean_input"`: divide by the mean over regions of the total input (row
   sum), so that the average region receives a total weight of 1 and the
   global coupling strength is the average total long-range input gain;
+- `"region_input"`: divide each row by its own sum, so every region receives a
+  total weight of exactly 1, and hubs are not driven harder than the rest. Only
+  who a region listens to differs between regions. The matrix is then no longer
+  symmetric. The average input is that of `"mean_input"`, so the same global
+  coupling can be compared between the two;
 - `"max"`: divide by the largest weight;
 - `"none"`: no scaling.
 
@@ -216,6 +221,9 @@ function scale_weights(weights::AbstractMatrix; transform::AbstractString = "log
     homotopic_boost == 0 || boost_homotopic!(scaled, homotopic_pairs, homotopic_boost)
     if normalisation == "mean_input"
         scaled ./= mean(sum(scaled; dims = 2))
+    elseif normalisation == "region_input"
+        total_input = sum(scaled; dims = 2)
+        scaled ./= ifelse.(total_input .> 0, total_input, 1)     # an unconnected region stays at 0
     elseif normalisation == "max"
         scaled ./= maximum(scaled)
     elseif normalisation != "none"

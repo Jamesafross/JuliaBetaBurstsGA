@@ -149,7 +149,11 @@ analyse (the HMM per region). A 60 s sweep point without bursts takes about
 - `coupling.to_inhibitory`: a share of the long-range input onto the
   inhibitory population (feed-forward inhibition), 0 by default.
 - `connectome.weight_transform` / `weight_normalisation`: how the streamline
-  counts become weights (log and average total input 1 by default).
+  counts become weights (log and average total input 1 by default). With
+  `weight_normalisation = "region_input"` every region's total input is 1, so
+  well-connected regions are not driven harder than the others. The average
+  input is the same, so the same G can be compared:
+  `./run scripts/network_sweep.jl --connectome.weight_normalisation=region_input`.
 - `connectome.homotopic_boost` (h, off by default): strengthens the connection
   of each region with its mirror region in the other hemisphere, which
   tractography underestimates, as Finger et al. (2016) do. It adds `h ×` the

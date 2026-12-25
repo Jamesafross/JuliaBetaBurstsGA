@@ -28,7 +28,8 @@ const NETWORK_CONFIG_SCHEMA = Dict{String,Vector{ConfigKey}}(
         ConfigKey("weight_transform", String, "log"; check = in(("log", "none")),
                   rule = "\"log\" or \"none\""),
         ConfigKey("weight_normalisation", String, "mean_input";
-                  check = in(("mean_input", "max", "none")), rule = "\"mean_input\", \"max\" or \"none\""),
+                  check = in(("mean_input", "region_input", "max", "none")),
+                  rule = "\"mean_input\", \"region_input\", \"max\" or \"none\""),
         ConfigKey("homotopic_boost", Float64, 0.0; check = x -> 0 <= x < Inf, rule = "≥ 0 (0 = off)"),
     ],
     "coupling" => [

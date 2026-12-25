@@ -47,6 +47,13 @@
     scaled = scale_weights(weights; transform = "none")
     @test mean(sum(scaled; dims = 2)) ≈ 1 && all(iszero, diag(scaled))
     @test maximum(scale_weights(weights; normalisation = "max")) ≈ 1
+    # every region gets the same total input, shared between its sources as before
+    equal_input = scale_weights(weights; transform = "none", normalisation = "region_input")
+    @test all(sum(equal_input; dims = 2) .≈ 1) && all(iszero, diag(equal_input))
+    @test equal_input[2, 1] / equal_input[2, 3] ≈ weights[2, 1] / weights[2, 3]
+    @test scale_weights([0 1 0; 1 0 0; 0 0 0]; normalisation = "region_input") == [0 1 0; 1 0 0; 0 0 0]
+    # a matrix with two directions is compared by their average
+    @test connectivity_similarity(equal_input, (equal_input .+ equal_input') ./ 2) ≈ 1
     @test conduction_delays_ms(connectome, 10.0)[1, 3] ≈ 2.0       # 20 mm at 10 m/s
     @test all(iszero, conduction_delays_ms(connectome, Inf))
 
