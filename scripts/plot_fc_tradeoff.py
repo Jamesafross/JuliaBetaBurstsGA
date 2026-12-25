@@ -7,7 +7,7 @@ fitness plus fc_weight x (1 - r), with r the correlation of the candidate's
 beta AEC with the MEG's. This splits the two again: across is r (right is
 better), up is the burst fitness alone (lower is better), coloured by
 generation. The bottom-right edge of the cloud is the trade-off between the
-two. The CMA-ES mean of each generation (Phenotype1) is ringed; in
+two. The CMA-ES mean of each generation (Phenotype1) is drawn solid and ringed; in
 generation 1 it is the starting point, before any refit.
 
 Prints the candidates with the best r and each generation's mean, and saves
@@ -100,13 +100,15 @@ def main():
     n_generations = last - first + 1
     colours = matplotlib.colors.ListedColormap(matplotlib.colormaps["viridis"](np.linspace(0, 0.95, n_generations)))
     steps = matplotlib.colors.BoundaryNorm(np.arange(first, last + 2) - 0.5, n_generations)
-    points = ax.scatter([c["r"] for c in candidates], [c["burst"] for c in candidates],
-                        c=[c["gen"] for c in candidates], cmap=colours, norm=steps,
-                        s=34, edgecolors="white", linewidths=0.4)
+    # the sampled candidates stay faint, so the means stand out (without means, all are drawn solid)
+    ax.scatter([c["r"] for c in candidates], [c["burst"] for c in candidates],
+               c=[c["gen"] for c in candidates], cmap=colours, norm=steps,
+               s=34, alpha=0.3 if means else 1, linewidths=0)
     if means:
-        ax.scatter([c["r"] for c in means], [c["burst"] for c in means], s=90, facecolors="none",
-                   edgecolors="black", linewidths=1.6, label="CMA-ES mean of a generation")
-        ax.plot(means[0]["r"], means[0]["burst"], "*", ms=15, color="#C44E52", label="start (Gen1 mean)")
+        ax.scatter([c["r"] for c in means], [c["burst"] for c in means],
+                   c=[c["gen"] for c in means], cmap=colours, norm=steps, s=95, edgecolors="black",
+                   linewidths=1.6, zorder=3, label="CMA-ES mean of a generation")
+        ax.plot(means[0]["r"], means[0]["burst"], "*", ms=15, color="#C44E52", zorder=4, label="start (Gen1 mean)")
         ax.legend(frameon=False)
     if max(c["burst"] for c in candidates) > 4 * min(c["burst"] for c in candidates):
         ax.set_yscale("log")
@@ -117,7 +119,8 @@ def main():
     ax.set_ylabel("Burst fitness without the FC term (lower is better)")
     ax.set_title(f"{os.path.basename(os.path.normpath(args.run))}: bursts against FC, every candidate")
     tick_step = -(-n_generations // 20)     # every generation, or fewer in a long fit
-    bar = figure.colorbar(points, label="Generation", ticks=np.arange(first, last + 1, tick_step))
+    bar = figure.colorbar(matplotlib.cm.ScalarMappable(steps, colours), ax=ax, label="Generation",
+                          ticks=np.arange(first, last + 1, tick_step))
     bar.minorticks_off()
     out = os.path.join(args.run, "fc_tradeoff.png")
     figure.savefig(out, dpi=200)
