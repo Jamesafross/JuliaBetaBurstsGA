@@ -13,6 +13,15 @@
 # the regions in the same order. The amplitudes come from different envelopes
 # (the HMM pipeline averages wavelets over the band), so compare their order,
 # not their size. Every value is saved in burst_method_comparison.csv.
+#
+# MEG recordings also get a test of each method on its own, including the
+# threshold method with the "median" rule (at 2 × the median, the setting that did best in docs/src/threshold.md):
+#   - halves:     rank correlation over regions between the first and the second
+#                 half of a recording. High = it measures something stable about a region.
+#   - recordings: the same between recordings (the same regions in other people).
+#   - noise:      the statistic on noise with the same spectrum (the recording with its phases
+#                 shuffled), and the share of regions where the recording is above its noise.
+#                 A method that only picks up chance peaks gives the same value and a share near 50%.
 
 const LOG_NAME = "compare_burst_methods_log.txt"
 include(joinpath(@__DIR__, "..", "src", "setup", "init.jl"))
@@ -70,3 +79,91 @@ open(csv_path, "w") do io
     end
 end
 println("Saved $csv_path")
+
+# ---- MEG only: is each method repeatable, and does it find more than noise would give? ----
+
+"""
+    phase_shuffled(signals, rng) -> Matrix
+
+Noise with the same spectrum as each row of `signals`: every frequency keeps
+its amplitude and gets a random phase, so no bursts are left except by chance.
+"""
+function phase_shuffled(signals::AbstractMatrix, rng::AbstractRNG)
+    n = size(signals, 2)
+    shuffled = similar(signals, Float64)
+    for row in axes(signals, 1)
+        spectrum = DSP.rfft(signals[row, :])
+        phases = cis.(2π .* rand(rng, length(spectrum)))
+        phases[1] = 1                      # the mean stays real, and so does the highest frequency
+        iseven(n) && (phases[end] = 1)
+        shuffled[row, :] = DSP.irfft(spectrum .* phases, n)
+    end
+    return shuffled
+end
+
+"""Rank correlation of two sets of values over the regions where both are finite (NaN with fewer than 3)."""
+function region_correlation(a, b)
+    usable = isfinite.(a) .& isfinite.(b)
+    return count(usable) < 3 ? NaN : corspearman(a[usable], b[usable])
+end
+
+"""Mean of the finite values, NaN without any."""
+finite_mean(values) = (finite = filter(isfinite, values); isempty(finite) ? NaN : mean(finite))
+
+"""
+    share_of_bursts_shared(a, b) -> (share, chance)
+
+Of the time method `a` calls a burst, the share that `b` calls a burst too,
+and the share expected if the two were unrelated.
+"""
+function share_of_bursts_shared(a::AbstractMatrix, b::AbstractMatrix)
+    n = min(size(a, 2), size(b, 2))
+    a, b = a[:, 1:n], b[:, 1:n]
+    return sum(a .& b) / sum(a), mean(b)
+end
+
+if !endswith(path, ".json")
+    with_median_rule = merge(burst_options.threshold, (rule = :median, median_multiple = 2.0))
+    tested = ["HMM" => merge(burst_options, (; method = :hmm)),
+              "threshold" => merge(burst_options, (; method = :threshold)),
+              "2 x median" => merge(burst_options, (; method = :threshold, threshold = with_median_rule))]
+    middle(signal) = size(signal, 2) ÷ 2
+    rng = Xoshiro(1)
+    noise = [phase_shuffled(signal, rng) for signal in signals]
+    same_regions = length(signals) > 1 && allequal(size.(signals, 1))
+
+    println("\nTesting each method on its own (halves of each recording, and noise with the same spectrum) ...")
+    flush(stdout)
+    println("\n", rpad("method", 12), rpad("statistic", 12), rpad("recording", 11), rpad("noise", 9),
+            rpad("above noise", 13), rpad("halves r", 10), "recordings r")
+    whole_results = Dict{String,Any}()
+    for (label, options) in tested
+        find(signals) = [burst_stats(signal, fs, options) for signal in signals]
+        whole = label == "HMM" ? results[:hmm] : label == "threshold" ? results[:threshold] : find(signals)
+        whole_results[label] = whole
+        first_half = find([signal[:, 1:middle(signal)] for signal in signals])
+        second_half = find([signal[:, (middle(signal) + 1):end] for signal in signals])
+        in_noise = find(noise)
+        for (statistic, title) in (:duration => "duration", :num_bursts => "rate", :power => "amplitude")
+            of(stats) = getproperty.(stats, statistic)
+            real_values, noise_values = reduce(vcat, of(whole)), reduce(vcat, of(in_noise))
+            usable = isfinite.(real_values) .& isfinite.(noise_values)
+            typical(values) = any(usable) ? fmt(median(values[usable])) : "none"
+            above = any(usable) ? "$(round(Int, 100 * mean(real_values[usable] .> noise_values[usable])))%" : "-"
+            halves = finite_mean(region_correlation.(of(first_half), of(second_half)))
+            between = same_regions ? finite_mean([region_correlation(of(whole)[i], of(whole)[j])
+                                                  for i in eachindex(whole) for j in (i + 1):length(whole)]) : NaN
+            println(rpad(label, 12), rpad(title, 12), rpad(typical(real_values), 11), rpad(typical(noise_values), 9),
+                    rpad(above, 13), rpad(fmt(halves), 10), fmt(between))
+        end
+        flush(stdout)
+    end
+
+    println("\nSame moments? Share of the HMM's burst time that the other method also calls a burst:")
+    for label in ("threshold", "2 x median")
+        shares = [share_of_bursts_shared(hmm.burst_mask, other.burst_mask)
+                  for (hmm, other) in zip(whole_results["HMM"], whole_results[label])]
+        println("  ", rpad(label, 12), "$(round(Int, 100 * mean(first.(shares))))% ",
+                "($(round(Int, 100 * mean(last.(shares))))% expected by chance)")
+    end
+end
