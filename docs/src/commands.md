@@ -379,6 +379,7 @@ python scripts/plot_fc.py 5                                                     
 python scripts/plot_fc.py 5 --fit-dir Pipeline_network_fit                         # the same for pipeline.jl's network fit
 python scripts/plot_fc.py 5 1 --edges 0.05                                            # phenotype 1 (CMA-ES mean), 5% of connections drawn
 julia scripts/meg_fc_pattern.jl                                                      # how alike the MEG recordings' FC is: overall, region strengths, and the pattern without them
+./run scripts/amplitude_check.jl Network_fit_pattern 12 1                             # why the burst amplitude is low: spectra alone and in the network, with and without the MEG's filter, and which parameters raise it
 python scripts/plot_fc_tradeoff.py Network_fit_drives                                  # burst fitness against FC match of every candidate (fits with fc_weight > 0)
 python scripts/plot_fc_tradeoff.py Network_fit_drives --pick 10                        # only the phenotype file that is best at fc_weight 10, to start another fit from
 python scripts/plot_fc_tradeoff.py Network_fit_drives --pick 10 --pick-pattern 10      # the same, counting the pattern r too (fc_pattern_weight 10)

@@ -57,7 +57,8 @@ A run that is carried on keeps the settings its scores depend on, as saved in it
 `output_band` (the 1-48 Hz filter of the output, off for runs started before 23
 December 2026). An override on the command line still wins. CMA-ES, ABC, sweep and
 network fits that carry on keep their `output_band` too, and a network run uses
-the one its starting phenotype was fitted with.
+the one its starting phenotype was fitted with (for the network,
+`--solver.output_band=[1,48]` turns the filter on for a phenotype from before it).
 
 Wherever a run folder is given instead of a generation (`latest`,
 `--model.phenotype=GA_data_pooled`, `per_recording.jl`), the generation used is

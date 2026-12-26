@@ -3,7 +3,8 @@
 # the network scripts.
 #
 # Command-line overrides (--section.key=value) apply to config/network, except
-# those of the burst settings (--bursts.*, --hmm.*, --threshold.*).
+# those of the burst settings (--bursts.*, --hmm.*, --threshold.*) and
+# --solver.output_band=[low,high], the filter of the output signal.
 
 include(joinpath(@__DIR__, "activate_project.jl"))
 
@@ -22,7 +23,8 @@ include(joinpath(project_root, "src", "load_code.jl"))
 
 # the GA's config/ga supplies the burst settings, so bursts are detected
 # exactly as in the GA
-const burst_args = filter(arg -> any(section -> startswith(arg, "--$section."), BURST_SECTIONS), ARGS)
+const output_band_args = filter(startswith("--solver.output_band="), ARGS)
+const burst_args = [filter(arg -> any(section -> startswith(arg, "--$section."), BURST_SECTIONS), ARGS); output_band_args]
 const burst_config = load_config(; args = burst_args)
 const burst_options = burst_options_from_config(burst_config)
 
@@ -38,10 +40,15 @@ project_path(path::AbstractString) = path_in_project(project_root, path)
 # The output signal is made of the synaptic currents, and filtered to the band,
 # that the starting phenotype was fitted with. They can differ from config/ga's:
 # a run that is carried on keeps the ones it started with, and so does a network
-# fit. They are put in `burst_config`, which network_fit.jl saves with its fit.
+# fit. --solver.output_band=[1,48] filters it anyway, for a phenotype from
+# before the filter existed. They are put in `burst_config`, which network_fit.jl saves with its fit.
 let solver = burst_config["solver"],
     phenotype_path = find_generation_path(project_path(network_config["model"]["phenotype"]))
     fitted_with = output_settings_of_phenotype(phenotype_path, solver)
+    if !isempty(output_band_args)
+        println("Output filter: $(solver["output_band"]) Hz as given (the phenotype was fitted with $(fitted_with.output_band))")
+        fitted_with = merge(fitted_with, (; output_band = solver["output_band"]))
+    end
     if (fitted_with.output_currents, fitted_with.output_band) != (solver["output_currents"], solver["output_band"])
         describe(currents, band) = "\"$currents\" currents, " * (isempty(band) ? "no filter" : "$(band[1])-$(band[2]) Hz")
         println("Output signal: $(describe(fitted_with...)), as the phenotype in $phenotype_path was fitted with ",
@@ -49,7 +56,7 @@ let solver = burst_config["solver"],
     end
     solver["output_currents"], solver["output_band"] = fitted_with
     basename(PROGRAM_FILE) == "network_fit.jl" &&
-        keep_output_band_of_run!(burst_config, project_path(network_config["fit"]["out_dir"]))
+        keep_output_band_of_run!(burst_config, project_path(network_config["fit"]["out_dir"]); args = ARGS)
     set_output_currents!(solver["output_currents"])
     set_output_band!(solver["output_band"])
 end
