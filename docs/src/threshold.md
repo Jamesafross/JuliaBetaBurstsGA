@@ -166,6 +166,25 @@ duration as real. The planted bursts are an assumption (15-28 Hz, median 250 ms,
 about one per second), so the numbers are a guide to the methods, not error rates of the
 real MEG.
 
+### A higher threshold
+
+Percentiles on 48 planted signals of strength 2, against noise with the same spectrum
+(phases shuffled). "Separation" is the median difference from the noise, in units
+of the chance spread between two noises.
+
+| percentile | false | hits (chance) | duration, signal / noise (ms) | separation: duration, rate, amplitude | bursts in 240 s |
+|---|---|---|---|---|---|
+| 75 (default) | 31% | 72% (32%) | 210 / 191 | 3.6, -2.2, 2.1 | 260 |
+| 80 | 27% | 64% (26%) | 194 / 178 | 3.4, -1.3, 2.4 | 219 |
+| 85 | 22% | 54% (20%) | 177 / 166 | 2.6, -0.3, 2.8 | 171 |
+| 90 | 16% | 40% (13%) | 164 / 154 | 2.4, 0.2, 2.7 | 117 |
+| 95 | 10% | 22% (7%) | 146 / 140 | 0.8, 0.9, 2.2 | 59 |
+
+A higher threshold makes each burst more likely to be real, but the mean duration and rate
+get closer to noise: it cuts long bursts down towards the 100 ms minimum and leaves fewer to
+average. The GA fits those statistics, not single bursts, so the default stays at 75.
+`./run scripts/threshold_levels.jl` makes the same comparison on MEG recordings.
+
 ## The code
 
 The detector is a package of its own in the `ThresholdBursts` folder, with
