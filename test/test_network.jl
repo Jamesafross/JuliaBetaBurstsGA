@@ -746,6 +746,15 @@ end
     @test sum(fc_fitness_terms(NO_FC_MATCH, (fc_pattern_weight = 3.0,))) == PENALTY_FITNESS
     @test_throws ArgumentError run_network_fit!(merge(with_fc, (settings = merge(with_fc.settings, (fc_pattern_weight = 1.0,)),)); io = log)
     @test_throws ConfigError load_network_config(NETWORK_CONFIG_DIR; args = ["--fit.fc_pattern_weight=1", "--fit.save_fc=false"])
+    # a rhythm in beta costs nothing, a faster one does
+    times = (1:20_000) ./ 500
+    rhythm(frequency) = permutedims(sin.(2π * frequency .* times))
+    @test beta_share(rhythm(20), 500) > 0.99 && beta_share(rhythm(38), 500) < 0.01 && isnan(beta_share(nothing, 500))
+    @test beta_share(vcat(rhythm(20), rhythm(38)), 500) ≈ 0.5 atol = 0.01
+    beta_settings = (beta_weight = 10.0, beta_target = 0.67)
+    @test beta_term(0.9, beta_settings) == 0 && beta_term(0.32, beta_settings) ≈ 3.5
+    @test beta_term(NaN, (;)) == 0 && beta_term(NaN, beta_settings) == PENALTY_FITNESS
+    @test_throws ArgumentError run_network_fit!(merge(with_fc, (settings = merge(with_fc.settings, beta_settings),)); io = log)
     @test fc_term(0.0, NaN) == 0 && fc_term(1.0, NaN) == PENALTY_FITNESS
     @test_throws ConfigError load_network_config(NETWORK_CONFIG_DIR; args = ["--fit.fc_weight=1", "--fit.save_fc=false"])
     # which phenotype a run started from is recorded, and kept when a fit is carried on

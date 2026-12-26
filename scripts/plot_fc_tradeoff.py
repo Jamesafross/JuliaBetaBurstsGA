@@ -59,8 +59,9 @@ def read_candidates(run_dir, fc_weight, fc_pattern_weight):
                 continue
             pattern = pattern_vs_meg(run_dir, os.path.join(gen_dir, name), saved)
             fc_terms = fc_weight * (1 - r) + (fc_pattern_weight * (1 - pattern_in_fitness(saved)) if fc_pattern_weight > 0 else 0)
+            fc_terms += saved.get("beta_term") or 0      # [fit] beta_weight
             candidates.append({"gen": gen, "number": int(match.group(1)),
-                               "folder": os.path.join(gen_dir, name), "r": r, "pattern": pattern,
+                               "folder": os.path.join(gen_dir, name), "r": r, "pattern": pattern, "beta_share": saved.get("beta_share"),
                                "fitness": fitness, "burst": fitness - fc_terms, "values": saved["values"]})
     return candidates
 
@@ -69,6 +70,7 @@ def describe(candidate):
     values = " ".join(f"{name}={value:.3g}" for name, value in candidate["values"].items())
     return (f"  Gen{candidate['gen']:<3} Phenotype{candidate['number']:<3} r {candidate['r']:6.3f}  "
             f"pattern r {candidate['pattern']:6.3f}  "
+            + (f"beta share {candidate['beta_share']:.2f}  " if candidate["beta_share"] is not None else "") +
             f"burst {candidate['burst']:6.2f}  total {candidate['fitness']:6.2f}  {values}")
 
 

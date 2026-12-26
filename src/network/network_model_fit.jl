@@ -92,13 +92,15 @@ Everything the network fit needs: the settings it shares with the FC fit
 (`[fit] fixed_coupling`), whether each candidate's functional
 connectivity is saved (`[fit] save_fc`) and how much its match with the MEG
 counts (`[fit] fc_weight`, and `fc_pattern_weight` for the pattern without
-the regions' overall strengths).
+the regions' overall strengths), and what a rhythm outside beta costs
+(`beta_weight`, `beta_target`).
 """
 function network_fit_settings_from_config(config::AbstractDict; project_root::AbstractString)
     fit = config["fit"]
     return merge(shared_fit_settings(fit, config; project_root),
                  (start_global_coupling = fit["start_global_coupling"], save_fc = fit["save_fc"],
                   fc_weight = fit["fc_weight"], fc_pattern_weight = fit["fc_pattern_weight"],
+                  beta_weight = fit["beta_weight"], beta_target = fit["beta_target"],
                   fixed_coupling = fit["fixed_coupling"]))
 end
 
@@ -390,6 +392,39 @@ function describe_fc_match(fc_match::NamedTuple, fc_terms::NamedTuple)
 end
 
 """
+    beta_share(output, fs) -> Float64
+
+Power at 13-30 Hz as a share of the power at 13-48 Hz, averaged over the rows
+of `output`: near 1 when the main rhythm is beta, low when it is faster. The
+beta burst statistics and the beta FC can look right beside a faster rhythm,
+which they do not see. In the MEG it is about 0.67. NaN without output.
+"""
+function beta_share(output, fs::Real)
+    output === nothing && return NaN
+    window = round(Int, 2 * fs)
+    shares = zeros(size(output, 1))
+    Threads.@threads for row in axes(output, 1)
+        signal = output[row, :]
+        spectrum = welch_pgram(signal .- mean(signal), window, window ÷ 2; fs, window = hanning)
+        power_between(low, high) = sum(spectrum.power[low .<= spectrum.freq .< high])
+        shares[row] = power_between(13, 30) / power_between(13, 48)
+    end
+    return mean(shares)
+end
+
+"""
+    beta_term(share, settings) -> Float64
+
+What a rhythm outside beta adds to the fitness: `beta_weight × (beta_target -
+share)` when the `beta_share` is below the target, otherwise 0.
+"""
+function beta_term(share::Real, settings)
+    weight = get(settings, :beta_weight, 0.0)
+    weight == 0 && return 0.0
+    return isfinite(share) ? weight * max(settings.beta_target - share, 0.0) : PENALTY_FITNESS
+end
+
+"""
     save_fc_reference(out_dir, connectome, fc_settings)
 
 Write what the plots of the candidates' connectivity need next to them
@@ -405,20 +440,22 @@ function save_fc_reference(out_dir::AbstractString, connectome::Connectome, fc_s
 end
 
 """
-    save_candidate(candidate_dir, index, candidate, x, fitness, gen; fc_match = NO_FC_MATCH)
+    save_candidate(candidate_dir, index, candidate, x, fitness, gen; fc_match = NO_FC_MATCH, beta = (share = NaN, term = 0.0))
 
 Save a candidate as `phenotype<index>.json` (the shared model parameters,
 in the GA's format, so scripts/plot_violins.py can read the run) and
 `network<index>.json` (every fitted value and gene, and its
-`match_with_meg`, `null` when not computed).
+`match_with_meg` and `beta_share`, `null` when not computed, and `beta_term`).
 """
 function save_candidate(candidate_dir::AbstractString, index::Integer, candidate::NetworkCandidate,
-                        x::AbstractVector, fitness::Real, gen::Integer; fc_match::NamedTuple = NO_FC_MATCH)
+                        x::AbstractVector, fitness::Real, gen::Integer; fc_match::NamedTuple = NO_FC_MATCH,
+                        beta::NamedTuple = (share = NaN, term = 0.0))
     phenotype = from_chromosome_phenotype(encode_params(candidate.base_params), gen)
     push!(phenotype.fitness_history, fitness)
     save_phenotype_json(phenotype, joinpath(candidate_dir, "phenotype$(index).json"))
     network = Dict{String,Any}("fitness" => fitness, "genes" => collect(x),
                                "values" => Dict(candidate.values), "pattern_definition" => PATTERN_DEFINITION,
+                               "beta_share" => isfinite(beta.share) ? beta.share : nothing, "beta_term" => beta.term,
                                (String(name) => (isfinite(r) ? r : nothing) for (name, r) in pairs(fc_match))...)
     open(io -> JSON3.pretty(io, network), joinpath(candidate_dir, "network$(index).json"), "w")
     return candidate_dir
@@ -449,7 +486,7 @@ function save_network_violins(gen, gen_dir, fitnesses, meg_data_dir; n_top::Inte
 end
 
 """
-    evaluate_network_generation(candidates_x, gen_dir, setup; seed, io) -> (fitnesses, fc_matches)
+    evaluate_network_generation(candidates_x, gen_dir, setup; seed, io) -> (fitnesses, fc_matches, beta_shares)
 
 Evaluate the candidates (one gene vector each) of one generation. All
 network simulations run first, in parallel on the Julia threads (each one
@@ -457,7 +494,7 @@ is single-threaded); then each candidate's regions go through the HMM (which
 is threaded over regions), the fitness and, if `setup.fc` is given (see
 `fc_settings_from_config`), the beta AEC. Candidate `i` is saved in
 `gen_dir/Phenotype<i>/`. Returns the fitnesses (`PENALTY_FITNESS` for
-failures) and each candidate's `match_with_meg`.
+failures) and each candidate's `match_with_meg` and `beta_share`.
 """
 function evaluate_network_generation(candidates_x::Vector{Vector{Float64}}, gen_dir::AbstractString,
                                      setup; seed, gen::Integer, io::IO = stdout)
@@ -483,6 +520,7 @@ function evaluate_network_generation(candidates_x::Vector{Vector{Float64}}, gen_
 
     fitnesses = fill(PENALTY_FITNESS, n)
     fc_matches = fill(NO_FC_MATCH, n)
+    beta_shares = fill(NaN, n)
     fc_settings = get(setup, :fc, nothing)
     stats = fitness_options_term_names()
     for i in 1:n
@@ -499,11 +537,13 @@ function evaluate_network_generation(candidates_x::Vector{Vector{Float64}}, gen_
             fc_matches[i] = candidate_fc(outputs[i], candidate_dir, number_of_regions(setup.connectome),
                                          setup.network_settings.sampling_rate, fc_settings)
         end
+        beta_shares[i] = beta_share(outputs[i], setup.network_settings.sampling_rate)
         outputs[i] = nothing     # free the memory
         fc_terms = fc_fitness_terms(fc_matches[i], setup.settings)
-        fitnesses[i] = min(result.fitness + sum(fc_terms), PENALTY_FITNESS)
+        beta = (share = beta_shares[i], term = beta_term(beta_shares[i], setup.settings))
+        fitnesses[i] = min(result.fitness + sum(fc_terms) + beta.term, PENALTY_FITNESS)
         save_candidate(candidate_dir, i, candidates[i], candidates_x[i], fitnesses[i], gen;
-                       fc_match = fc_matches[i])
+                       fc_match = fc_matches[i], beta)
         if learned_parameter[i] !== nothing
             save_learned_parameter(joinpath(candidate_dir, "learned_parameter.csv"), learned_parameter[i],
                                     setup.connectome.labels)
@@ -513,13 +553,14 @@ function evaluate_network_generation(candidates_x::Vector{Vector{Float64}}, gen_
                 join(("$(name) $(fmt(getproperty(result.terms, name)))" for name in stats), ", ")
         problem = result.err !== nothing ? "  [$(result.err)]" :
                   result.n_without_bursts > 0 ? "  [$(result.n_without_bursts) regions without bursts]" : ""
-        fc_text = describe_fc_match(fc_matches[i], fc_terms)
+        fc_text = describe_fc_match(fc_matches[i], fc_terms) *
+                  (isfinite(beta.share) ? "  beta share $(fmt(beta.share))" * (beta.term > 0 ? " (term $(fmt(beta.term)))" : "") : "")
         line = "  $(lpad(i, 3))  fitness $(rpad(fmt(fitnesses[i]), 8)) $terms$fc_text  " *
                "($(round(time() - start_time; digits = 0)) s)$problem\n       $(fmt_candidate(candidates[i]))"
         println(io, line); flush(io)
         log_info("Gen $gen candidate $i: $line")
     end
-    return (; fitnesses, fc_matches)
+    return (; fitnesses, fc_matches, beta_shares)
 end
 
 """
@@ -688,12 +729,14 @@ function run_network_fit!(setup; io::IO = stdout)
     fc_pattern_weight = get(settings, :fc_pattern_weight, 0.0)
     # (with how the region strengths are removed: until 26 Dec 2026 they were added, not multiplied)
     fc_pattern_weight > 0 && (settings_id["fc_pattern_weight"] = "$fc_pattern_weight, $PATTERN_DEFINITION")
+    get(settings, :beta_weight, 0.0) > 0 &&
+        (settings_id["beta"] = "$(settings.beta_weight) × ($(settings.beta_target) - share)")
     # the genes don't show at which G and v they were fixed
     has_fixed_coupling(settings) && (settings_id["fixed_coupling"] =
         "G $(settings.start_global_coupling), v $(settings.start_conduction_velocity) m/s")
     add_plasticity_to_settings_id!(settings_id, settings.inhibitory_plasticity)
     state, first_gen = resume_or_start_fit(setup, settings_id; name = "network fit",
-        other_settings_message = "was saved with other fitted genes, fixed G or velocity, fc_weight, fc_pattern_weight or inhibitory plasticity; use a new --fit.out_dir")
+        other_settings_message = "was saved with other fitted genes, fixed G or velocity, fc_weight, fc_pattern_weight, beta_weight, beta_target or inhibitory plasticity; use a new --fit.out_dir")
     setup = keep_start_params_of_fit(setup, first_gen; name = "network fit")
     fc_settings = get(setup, :fc, nothing)
     fc_settings === nothing || save_fc_reference(settings.out_dir, setup.connectome, fc_settings)
@@ -705,7 +748,7 @@ function run_network_fit!(setup; io::IO = stdout)
         start_time = time()
 
         sampled, candidates_x = draw_fit_candidates(state, params, settings, gen, "network fit candidates")
-        fitnesses, fc_matches = evaluate_network_generation(candidates_x, gen_dir, setup;
+        fitnesses, fc_matches, beta_shares = evaluate_network_generation(candidates_x, gen_dir, setup;
                                                             seed = generation_seed(settings.seed, gen), gen, io)
         n_scored = update_fit_distribution!(state, sampled, fitnesses, params;
                                             evaluate_mean = settings.evaluate_mean)
@@ -720,6 +763,8 @@ function run_network_fit!(setup; io::IO = stdout)
             $(settings.evaluate_mean ? "distribution mean (Phenotype1): fitness $(fmt(mean_fitness))\n" : "")\
             $n_scored of $(params.λ) sampled candidates scored
             $(aec_summary(fc_matches, best, fc_settings, settings.evaluate_mean))
+            beta share of the 13-48 Hz power: best phenotype $(fmt(beta_shares[best]))\
+            $(settings.evaluate_mean ? ", mean $(fmt(beta_shares[1]))" : "")
             new mean: $(fmt_candidate(mean_candidate))
             CMA-ES: $(fmt_cmaes_state(state))
             """
@@ -745,6 +790,8 @@ function run_network_fit!(setup; io::IO = stdout)
             pattern_vs_meg_best = fc_matches[best].pattern_vs_meg,
             pattern_vs_meg_mean = settings.evaluate_mean ? fc_matches[1].pattern_vs_meg : NaN,
             pattern_vs_meg_highest = highest_finite(getproperty.(fc_matches, :pattern_vs_meg)),
+            beta_share_best = beta_shares[best],
+            beta_share_mean = settings.evaluate_mean ? beta_shares[1] : NaN,
         ))
         save_cmaes_state_files("fit_state.json", settings.out_dir, gen_dir, state; generation = gen, settings_id)
     end

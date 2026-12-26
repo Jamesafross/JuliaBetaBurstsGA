@@ -29,4 +29,7 @@ fc_weight = 0.0            # > 0 adds this weight × (1 - r) to the fitness, r =
                            # beta AEC with the MEG AEC ([analysis] meg_fc), to fit bursts and FC together. 0: off
 fc_pattern_weight = 0.0    # > 0 adds this weight × (1 - pattern r): the same correlation after each region's overall
                            # strength is taken out of both matrices, so which pairs are connected counts too. 0: off
+beta_weight = 0.0          # > 0 adds this weight × (beta_target - beta share) when the beta share is below beta_target,
+                           # which keeps the network's main rhythm in beta. 0: off
+beta_target = 0.67         # beta share = power at 13-30 Hz / power at 13-48 Hz, mean over regions (0.67 = the MEG's)
 seed = 1
