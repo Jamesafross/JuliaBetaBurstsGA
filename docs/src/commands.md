@@ -261,6 +261,7 @@ julia -t auto scripts/make_meg_reference.jl data
 julia -t auto scripts/make_meg_reference.jl data --bursts.method=threshold   # reference for the threshold burst method
 julia -t auto programs/main.jl --bursts.method=threshold --output.out_dir=GA_data_threshold
 julia -t auto scripts/compare_burst_methods.jl data                          # HMM and threshold side by side
+julia -t auto scripts/threshold_levels.jl data                               # the threshold at the 75th to 95th percentile, against noise
 
 # convert the .mat files in meg_data/raw_data to faster .jld2
 julia scripts/convert_meg_to_jld2.jl

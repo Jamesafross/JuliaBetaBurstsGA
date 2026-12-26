@@ -83,34 +83,6 @@ println("Saved $csv_path")
 # ---- MEG only: is each method repeatable, and does it find more than noise would give? ----
 
 """
-    phase_shuffled(signals, rng) -> Matrix
-
-Noise with the same spectrum as each row of `signals`: every frequency keeps
-its amplitude and gets a random phase, so no bursts are left except by chance.
-"""
-function phase_shuffled(signals::AbstractMatrix, rng::AbstractRNG)
-    n = size(signals, 2)
-    shuffled = similar(signals, Float64)
-    for row in axes(signals, 1)
-        spectrum = DSP.rfft(signals[row, :])
-        phases = cis.(2π .* rand(rng, length(spectrum)))
-        phases[1] = 1                      # the mean stays real, and so does the highest frequency
-        iseven(n) && (phases[end] = 1)
-        shuffled[row, :] = DSP.irfft(spectrum .* phases, n)
-    end
-    return shuffled
-end
-
-"""Rank correlation of two sets of values over the regions where both are finite (NaN with fewer than 3)."""
-function region_correlation(a, b)
-    usable = isfinite.(a) .& isfinite.(b)
-    return count(usable) < 3 ? NaN : corspearman(a[usable], b[usable])
-end
-
-"""Mean of the finite values, NaN without any."""
-finite_mean(values) = (finite = filter(isfinite, values); isempty(finite) ? NaN : mean(finite))
-
-"""
     share_of_bursts_shared(a, b) -> (share, chance)
 
 Of the time method `a` calls a burst, the share that `b` calls a burst too,

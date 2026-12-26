@@ -1247,6 +1247,19 @@ end
 
 include(joinpath(@__DIR__, "..", "ThresholdBursts", "test", "runtests.jl"))
 
+@testset "noise with the spectrum of a recording" begin
+    signals = permutedims(reduce(hcat, [bursty_signal(1000, 100; rng = MersenneTwister(k)) for k in 1:2]))
+    for n in (1000, 999)
+        noise = phase_shuffled(signals[:, 1:n], Xoshiro(1))
+        for row in 1:2
+            @test abs.(DSP.rfft(noise[row, :])) ≈ abs.(DSP.rfft(signals[row, 1:n]))
+            @test abs(cor(noise[row, :], signals[row, 1:n])) < 0.3
+        end
+    end
+    @test region_correlation([1.0, 2.0, NaN, 4.0], [10.0, 20.0, 5.0, 90.0]) ≈ 1
+    @test isnan(region_correlation([1.0, NaN, 3.0], [1.0, 2.0, 3.0]))
+end
+
 @testset "threshold burst method" begin
     args = ["--bursts.method=threshold", "--threshold.percentile=80", "--threshold.min_duration_ms=120"]
     cfg = load_config(GA_CONFIG_DIR; use_local = false, args)
