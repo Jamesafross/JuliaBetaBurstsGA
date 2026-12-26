@@ -71,8 +71,8 @@ function sweep_settings_from_config(cfg::AbstractDict; project_root::AbstractStr
 
     out_dir = path_in_project(project_root, sweep["out_dir"])
     center = isempty(sweep["center"]) ? nothing : chromosome_from_json(sweep["center"], project_root)
-    vary = isempty(sweep["vary"]) ? trues(length(GA_PARAM_ORDER)) :
-           [string(name) in sweep["vary"] for name in GA_PARAM_ORDER]
+    vary = isempty(sweep["vary"]) ? trues(length(fitted_params())) :
+           [string(name) in sweep["vary"] for name in fitted_params()]
     any(vary) || throw(ArgumentError("sweep.vary names none of the parameters"))
     !all(vary) && center === nothing &&
         throw(ArgumentError("sweep.vary holds some parameters fixed: give sweep.center to fix them at"))
@@ -107,13 +107,13 @@ function load_or_make_design(settings)
             "use a new --sweep.out_dir or delete that folder"))
         return readdlm(IOBuffer(join(lines[3:end], "\n")), ',', Float64)
     end
-    design = sweep_design(settings.n_samples, length(GA_PARAM_ORDER); design = settings.design,
+    design = sweep_design(settings.n_samples, length(fitted_params()); design = settings.design,
                           seed = settings.seed, center = settings.center,
                           width = settings.width, vary = settings.vary)
     mkpath(settings.out_dir)
     open(path, "w") do io
         println(io, "# ", settings_line)
-        println(io, join(GA_PARAM_ORDER, ","))
+        println(io, join(fitted_params(), ","))
         writedlm(io, design, ',')
     end
     return design

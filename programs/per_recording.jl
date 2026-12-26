@@ -16,6 +16,9 @@
 # log (ga_log.txt) and terminal output (console.txt). A run that already has a
 # finished generation carries on from its latest one; otherwise it starts from
 # a random population. --section.key=value options go to every run.
+# For a fresh run next to the old ones, give another folder name with
+# --output.out_dir: with --output.out_dir=GA_data_threshold the folders are
+# GA_data_threshold_pooled/, GA_data_threshold_rec1/, ...
 # THREADS_PER_RUN defaults to the machine's threads ÷ the number of runs.
 #
 # This one Julia process owns the runs: Ctrl-C, or `kill` of its PID (printed
@@ -67,9 +70,25 @@ end
     run_name(k) -> String
 
 Name of the run of recording `k`: "rec<k>", or "pooled" for `POOLED`. Its
-output folder is GA_data_<name>.
+output folder is GA_data_<name> (see `base_folder_name`).
 """
 run_name(k::Integer) = k == POOLED ? "pooled" : "rec$k"
+
+"""
+    base_folder_name(args) -> String
+
+What the run folders' names start with: the `--output.out_dir=...` in
+`args`, or "GA_data" without one. It has to start with GA_data, so that
+cloud/gcp.sh, clean_runs.py and .gitignore recognise the folders.
+"""
+function base_folder_name(args)
+    given = filter(startswith("--output.out_dir="), args)
+    isempty(given) && return "GA_data"
+    name = String(split(last(given), "="; limit = 2)[2])
+    occursin(r"^GA_data[\w-]*$", name) ||
+        error("--output.out_dir=$name: give a folder name that starts with GA_data, e.g. GA_data_threshold")
+    return name
+end
 
 """
     runs_to_start(words, n_recordings) -> Vector{Int}
@@ -112,7 +131,8 @@ has_threads = !isempty(args) && tryparse(Int, args[1]) !== nothing
 runs = runs_to_start(has_threads ? args[2:end] : args, length(recordings))
 n_runs = length(runs)
 threads = has_threads ? parse(Int, args[1]) : max(1, Sys.CPU_THREADS ÷ n_runs)
-overrides = filter(startswith("--"), ARGS)
+base_folder = base_folder_name(ARGS)
+overrides = filter(arg -> startswith(arg, "--") && !startswith(arg, "--output.out_dir="), ARGS)
 
 cd(project_root)
 write("per_recording_pid.txt", string(getpid()))
@@ -120,7 +140,8 @@ say("Starting $n_runs run$(n_runs == 1 ? "" : "s") ($(join(run_name.(runs), ", "
         "Stop all with Ctrl-C or: kill $(getpid())")
 
 run_names = run_name.(runs)
-out_dirs = [joinpath(project_root, "GA_data_$name") for name in run_names]
+folder_names = ["$(base_folder)_$name" for name in run_names]
+out_dirs = joinpath.(project_root, folder_names)
 processes = map(1:n_runs) do i
     k = runs[i]
     mkpath(out_dirs[i])
@@ -131,7 +152,7 @@ processes = map(1:n_runs) do i
     process = run(pipeline(addenv(command, "GA_STOP_WITH_PARENT" => "1"); stdout = console, stderr = console);
                   wait = false)
     what = k == POOLED ? "all $(length(recordings)) recordings pooled" : "recording $k ($(recordings[k]))"
-    say("  $what: $how -> GA_data_$(run_names[i])/  (watch: tail -f GA_data_$(run_names[i])/console.txt)")
+    say("  $what: $how -> $(folder_names[i])/  (watch: tail -f $(folder_names[i])/console.txt)")
     process
 end
 
@@ -155,6 +176,6 @@ end
 for i in 1:n_runs
     process = processes[i]
     wait(process)
-    outcome = success(process) ? "finished" : "stopped (see GA_data_$(run_names[i])/console.txt)"
+    outcome = success(process) ? "finished" : "stopped (see $(folder_names[i])/console.txt)"
     say("  $(run_names[i]): $outcome at $(latest_text(out_dirs[i]))")
 end

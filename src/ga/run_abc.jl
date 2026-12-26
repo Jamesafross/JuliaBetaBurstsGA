@@ -181,7 +181,7 @@ function save_abc_population(path::AbstractString, population::ABCPopulation; ge
                 "particles" => collect(eachcol(population.particles)), "weights" => population.weights,
                 "distances" => population.distances, "terms" => population.terms,
                 "term_names" => string.(collect(term_names)), "prior" => prior,
-                "genes" => string.(collect(GA_PARAM_ORDER)), "log_scale" => fmt_log_scaled())
+                "genes" => string.(fitted_params()), "log_scale" => fmt_log_scaled())
     temporary_path = path * ".tmp"
     open(io -> JSON3.pretty(io, data), temporary_path, "w")
     mv(temporary_path, path; force = true)
@@ -198,9 +198,9 @@ function load_abc_population(path::AbstractString, prior::AbstractString)
     saved = JSON3.read(read(path, String))
     saved.prior == prior || throw(ArgumentError(
         "$path was saved with [abc] prior = \"$(saved.prior)\", not \"$prior\"; use a new --abc.out_dir"))
-    genes = join(string.(GA_PARAM_ORDER), " ")
+    genes = join(string.(fitted_params()), " ")
     (join(saved.genes, " ") == genes && saved.log_scale == fmt_log_scaled()) || throw(ArgumentError(
-        "$path was saved with other genes or another [genotype] log_scale; use a new --abc.out_dir"))
+        "$path was saved with other genes or other [genotype] settings; use a new --abc.out_dir"))
     particles = reduce(hcat, [Float64.(particle) for particle in saved.particles])
     population = ABCPopulation(particles, Float64.(saved.weights), Float64.(saved.distances),
                                [Float64.(t) for t in saved.terms],
@@ -298,6 +298,7 @@ function abc_summary(population::ABCPopulation, gen::Integer, n_proposed::Intege
     push!(lines, "Parameters, weighted median (5% - 95%) over the particles:")
     values = reduce(hcat, [particle_values(particle, prior) for particle in eachcol(population.particles)])
     for (k, name) in enumerate(GA_PARAM_ORDER)
+        haskey(FIXED_PARAMS, name) && continue
         low, middle, high = quantile(values[k, :], weights, [0.05, 0.5, 0.95])
         low_bound, high_bound = PARAM_BOUNDS[name]
         width = (high - low) / (high_bound - low_bound)

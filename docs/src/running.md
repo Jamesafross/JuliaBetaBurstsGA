@@ -271,3 +271,8 @@ log-coded parameters log-uniformly made 60% of random phenotypes blow up or
 have no bursts, against 27%.
 `restart.jl` rebuilds the genes from the saved parameter values, so a
 generation saved with another coding restarts with the same parameters.
+
+`[genotype] gap_junctions = "inhibitory"` keeps only the gap junctions
+between inhibitory cells: κVEE and κVEI are held at 0 and have no gene, so
+nothing is spent on searching them, and κVII is fitted as usual. The default,
+`"all"`, fits all three. `restart.jl` and `pipeline.jl` keep the run's choice.

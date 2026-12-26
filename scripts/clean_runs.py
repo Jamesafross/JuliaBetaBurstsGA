@@ -33,7 +33,7 @@ RUN_FOLDERS = ["GA_data", "GA_data_*", "CMAES_*", "ABC_*", "Sweep_data*", "Resco
 # the VM's services (cloud/gcp.sh): the file with each one's arguments, the folders it uses when
 # they name none, and the command that stops it
 SERVICES = {
-    "ga-runs": (None, ["GA_data_rec*", "GA_data_pooled"], "halt"),
+    "ga-runs": (None, ["GA_data*_rec*", "GA_data*_pooled"], "halt"),
     "ga-fc-fit": ("fc_fit_args", ["FC_fit"], "fc-halt"),
     "ga-network-fit": ("network_fit_args", ["Network_fit"], "network-halt"),
 }

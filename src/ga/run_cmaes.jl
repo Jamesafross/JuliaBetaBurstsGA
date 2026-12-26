@@ -24,7 +24,7 @@ solver, early-stopping and output settings shared with the GA.
 """
 function cmaes_settings_from_config(cfg::AbstractDict; project_root::AbstractString)
     section = cfg["cmaes"]
-    n_genes = length(GA_PARAM_ORDER)
+    n_genes = length(fitted_params())
     num_trials = section["num_trials"] > 0 ? section["num_trials"] : cfg["ga"]["num_trials"]
     solver_cfg = deepcopy(cfg)
     solver_cfg["ga"]["num_trials"] = num_trials
@@ -116,7 +116,7 @@ const CMAES_MAX_SIGMA = 0.5
 What the genes mean (parameter order and log10 coding). Saved with the
 CMA-ES state, so a run is not resumed after the coding has changed.
 """
-cmaes_settings_id() = Dict{String,Any}("genes" => join(string.(GA_PARAM_ORDER), " "),
+cmaes_settings_id() = Dict{String,Any}("genes" => join(string.(fitted_params()), " "),
                                        "log_scale" => fmt_log_scaled())
 
 """
@@ -143,7 +143,7 @@ function start_cmaes_state(settings; restart_gen = nothing)
     state, generation, settings_id = load_cmaes_state(path)
     settings_id == cmaes_settings_id() || throw(ArgumentError(
         "$path was saved with another gene coding ($(settings_id)); " *
-        "use a new --cmaes.out_dir or the same [genotype] log_scale"))
+        "use a new --cmaes.out_dir or the same [genotype] settings"))
     log_info("Resuming CMA-ES from $path (generation $generation)")
     return state, generation + 1
 end
@@ -205,7 +205,7 @@ answer.
 """
 function run_cmaes!(settings; restart_gen = nothing, io::IO = stdout)
     check_meg_reference(settings.meg_data_dir; stats = fitness_options_stats())
-    n_genes = length(GA_PARAM_ORDER)
+    n_genes = length(fitted_params())
     params = cmaes_parameters(n_genes, settings.population_size)
     state, first_gen = start_cmaes_state(settings; restart_gen)
     println(io, cmaes_run_header(settings, params, first_gen)); flush(io)

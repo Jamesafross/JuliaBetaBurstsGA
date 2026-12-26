@@ -3,12 +3,14 @@
 #
 #   cloud/gcp.sh create        make the VM (spot unless GCP_SPOT=false; it starts at once); tries other zones and machine types if there is no room
 #   cloud/gcp.sh setup         install Julia, clone the repo, install the packages (~20 min, once)
-#   cloud/gcp.sh push          copy meg_data/, GA_data_rec*/, GA_data_pooled/ and config.local.toml up to the VM
+#   cloud/gcp.sh push          copy meg_data/, GA_data*_rec*/, GA_data*_pooled/ and config.local.toml up to the VM
 #   cloud/gcp.sh run [ARGS]    (re)start programs/per_recording.jl on the VM with these ARGS, e.g.
-#                              `run pooled --ga.num_trials=96` (runs already going stop and carry on later)
+#                              `run pooled --ga.num_trials=96` (runs already going stop and carry on later);
+#                              --output.out_dir=GA_data_NAME makes a fresh run in GA_data_NAME_pooled/ (or _rec<K>/)
 #   cloud/gcp.sh status        is the VM running, was it pre-empted, which generation each run is at
-#   cloud/gcp.sh log [K]       follow per_recording.txt, or GA_data_rec<K>/console.txt (K = pooled: GA_data_pooled)
-#   cloud/gcp.sh pull          copy GA_data_rec*/, GA_data_pooled/, FC_fit*/, Network_fit*/ and the sweeps
+#   cloud/gcp.sh log [K]       follow per_recording.txt, or GA_data_rec<K>/console.txt (K = pooled: GA_data_pooled;
+#                              or a folder name, e.g. GA_data_threshold_pooled)
+#   cloud/gcp.sh pull          copy GA_data*_rec*/, GA_data*_pooled/, FC_fit*/, Network_fit*/ and the sweeps
 #                              (Network_data/sweep_*/) back here (only what changed),
 #                              and any MEG reference file (meg_data/real_data_*.txt) that is missing here
 #   cloud/gcp.sh fc-fit [ARGS] (re)start programs/fc_fit.jl on the VM next to the GA, at low priority, with
@@ -343,7 +345,7 @@ push_data() {
     refresh_ssh_config
     rsync -avz "$repo_dir/meg_data" "$SSH_HOST:$VM_REPO/"
     # Earlier runs, so the VM carries on from their latest generation.
-    for run in "$repo_dir"/GA_data_rec*/ "$repo_dir"/GA_data_pooled/; do
+    for run in "$repo_dir"/GA_data*_rec*/ "$repo_dir"/GA_data*_pooled/; do
         [ -d "$run" ] && rsync -avz "${run%/}" "$SSH_HOST:$VM_REPO/"
     done
     [ -f "$repo_dir/config.local.toml" ] && rsync -avz "$repo_dir/config.local.toml" "$SSH_HOST:$VM_REPO/"
@@ -406,7 +408,7 @@ show_status() {
                    { echo '  not going; the end of per_recording.txt:'; \
                      tail -n 8 $VM_REPO/per_recording.txt | tr -d '\\000' | sed 's/^/    /'; }; \
                echo '  latest generation of each folder (also runs not going now):'; \
-               for d in $VM_REPO/GA_data_rec*/ $VM_REPO/GA_data_pooled/; do \
+               for d in $VM_REPO/GA_data*_rec*/ $VM_REPO/GA_data*_pooled/; do \
                    [ -d \"\$d/generations\" ] || continue; \
                    echo \"    \$(basename \$d): \$(ls \$d/generations | sort -V | tail -n 1)\"; \
                done; uptime"
@@ -418,9 +420,10 @@ show_status() {
 follow_log() {
     require_running_vm
     if [ $# -gt 0 ]; then
-        local run="rec$1"
-        [ "$1" = "pooled" ] && run="pooled"
-        on_vm "tail -n 40 -f $VM_REPO/GA_data_$run/console.txt"
+        local folder="GA_data_rec$1"
+        [ "$1" = "pooled" ] && folder="GA_data_pooled"
+        [[ "$1" == GA_data* ]] && folder="$1"
+        on_vm "tail -n 40 -f $VM_REPO/$folder/console.txt"
     else
         on_vm "tail -n 40 -f $VM_REPO/per_recording.txt"
     fi
@@ -435,7 +438,7 @@ pull_results() {
     for marker in "$repo_dir"/Network_data/sweep_*/.tidied; do
         [ -f "$marker" ] && tidied+=("--exclude=/Network_data/$(basename "$(dirname "$marker")")/")
     done
-    rsync -avz ${tidied[@]+"${tidied[@]}"} --include="GA_data_rec*/***" --include="GA_data_pooled/***" --include="FC_fit*/***" \
+    rsync -avz ${tidied[@]+"${tidied[@]}"} --include="GA_data*_rec*/***" --include="GA_data*_pooled/***" --include="FC_fit*/***" \
         --include="Network_fit*/***" \
         --include="Network_data/" --include="Network_data/sweep_*/" --include="Network_data/sweep_*/***" \
         --exclude="*" "$SSH_HOST:$VM_REPO/" "$repo_dir/"
@@ -446,7 +449,7 @@ pull_results() {
         --include="threshold_settings.toml" --exclude="*" \
         "$SSH_HOST:$VM_REPO/meg_data/" "$repo_dir/meg_data/"
     rsync -avz "$SSH_HOST:$VM_REPO/per_recording.txt" "$repo_dir/per_recording_cloud.txt" || true
-    echo "Copied into $repo_dir/GA_data_rec*/, GA_data_pooled/, FC_fit*/, Network_fit*/ and Network_data/sweep_*/"
+    echo "Copied into $repo_dir/GA_data*_rec*/, GA_data*_pooled/, FC_fit*/, Network_fit*/ and Network_data/sweep_*/"
 }
 
 # List or delete run folders on the VM, with this computer's scripts/clean_runs.py

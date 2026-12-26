@@ -43,7 +43,7 @@ from population Y onto X, e.g. κSEI is the synaptic coupling from I to E).
     τI::Float64
 end
 
-"""The order of the parameters in a chromosome and in `param_vec`."""
+"""The order of the parameters in `param_vec`, and in a chromosome (which leaves out any held fixed; see `fitted_params`)."""
 const GA_PARAM_ORDER = (
     :σE, :σI, :τxE, :τxI,
     :κSEE, :κSIE, :κSEI, :κSII,
@@ -107,7 +107,7 @@ One candidate in the GA.
 
 - `params`: the model parameters
 - `param_vec`: the same values as a vector, in `GA_PARAM_ORDER`
-- `chromosome`: the parameters coded as genes in [0, 1]
+- `chromosome`: the fitted parameters coded as genes in [0, 1]
 - `fitness_history`: its fitness in every generation it was evaluated
 - `generations`: generation counter saved with the phenotype (not updated
   by the GA at present; kept so old JSON files still load)
