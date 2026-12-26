@@ -105,6 +105,8 @@ const NETWORK_CONFIG_SCHEMA = Dict{String,Vector{ConfigKey}}(
         ConfigKey("save_fc", Bool, true),
         ConfigKey("fc_weight", Float64, 0.0; check = >=(0), rule = "≥ 0"),
         ConfigKey("fc_pattern_weight", Float64, 0.0; check = >=(0), rule = "≥ 0"),
+        ConfigKey("beta_weight", Float64, 0.0; check = >=(0), rule = "≥ 0"),
+        ConfigKey("beta_target", Float64, 0.67; check = x -> 0 < x <= 1, rule = "in (0, 1]"),
         ConfigKey("seed", Int, 1),
     ],
     "fc_fit" => [

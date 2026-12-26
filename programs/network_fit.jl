@@ -18,6 +18,10 @@
 # which regions have strong FC with everything; --fit.fc_pattern_weight=P adds
 # P × (1 - pattern r), the match that is left without those region strengths.
 #
+# With --fit.beta_weight=B (> 0) a network whose rhythm leaves beta for faster
+# frequencies is penalised (see [fit] beta_target). Nothing else asks for this:
+# the burst detection and the FC only look at what there is between 13 and 30 Hz.
+#
 # With --fit.fixed_coupling=true the global coupling and velocity stay at
 # --fit.start_global_coupling and --coupling.conduction_velocity, e.g. the best
 # point of a sweep, and only the other parameters are fitted.
@@ -91,7 +95,8 @@ fit_settings.fixed_coupling &&
 println("  $(fit_settings.num_trials) × $(setup.network_settings.duration_ms / 1000) s network run(s) per candidate, ",
         "region order $(config["connectome"]["region_order"]), fitness $(fmt_fitness_options())",
         fit_settings.fc_weight > 0 ? " + $(fit_settings.fc_weight) × (1 - r of the beta AEC with the MEG's)" : "",
-        fit_settings.fc_pattern_weight > 0 ? " + $(fit_settings.fc_pattern_weight) × (1 - r of its pattern without region strengths)" : "")
+        fit_settings.fc_pattern_weight > 0 ? " + $(fit_settings.fc_pattern_weight) × (1 - r of its pattern without region strengths)" : "",
+        fit_settings.beta_weight > 0 ? " + $(fit_settings.beta_weight) × ($(fit_settings.beta_target) - beta share of the 13-48 Hz power, if lower)" : "")
 if setup.fc !== nothing
     println("  saving each candidate's beta AEC; ", setup.fc.meg_aec === nothing ?
             "no MEG AEC to compare with (run scripts/meg_functional_connectivity.jl)" :

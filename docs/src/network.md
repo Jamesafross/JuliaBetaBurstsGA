@@ -371,7 +371,11 @@ regions' overall strengths are first taken out of both matrices
 (`pattern_vs_meg` in the same files): what is left of each connection after
 subtracting the product of its two regions' strengths. (Until 26 December 2026 it
 was their sum, which left a false block between the weakest regions; the plot
-scripts work out the new pattern r for older fits.) Without `meg_data/meg_functional_connectivity.jld2` the matrices
+scripts work out the new pattern r for older fits.) `[fit] beta_weight` adds
+`weight × (beta_target - beta share)` when the beta share, 13-30 Hz power over
+13-48 Hz power, is below `beta_target` (0.67, the MEG's). Without it a fit can
+drift to a faster main rhythm: the bursts and the FC are measured within beta, so only
+the burst amplitude shows it (`beta_share` in `network<i>.json`). Without `meg_data/meg_functional_connectivity.jld2` the matrices
 are still saved and the correlations are NaN. This needs the MEG rows to be in
 `connectome.region_order` (default `"nottingham"`); `scripts/check_meg_region_order.jl` checks it.
 
