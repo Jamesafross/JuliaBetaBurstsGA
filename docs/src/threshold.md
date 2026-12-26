@@ -89,6 +89,27 @@ into states. So do not expect the two methods to agree on a phenotype before
 it fits the MEG well. On the 44 trials the HMM took 26 s and the threshold 0.05 s
 (2 threads); the simulation then takes most of a run's time.
 
+### Hits and false alarms
+
+`./run scripts/burst_hit_test.jl [N_REGIONS]` plants bursts at known times in
+MEG-like noise and compares them one by one with what each method finds. From
+24 signals of 240 s per strength (peak of the planted bursts over the SD of the background
+in the beta band):
+
+| strength | HMM hits (chance) | HMM false | threshold hits (chance) | threshold false |
+|---|---|---|---|---|
+| 0 (noise) | - | 81 per min | - | 22 per min |
+| 1.5 | 56% (42%) | 56% | 29% (13%) | 34% |
+| 2 | 56% (39%) | 51% | 43% (15%) | 18% |
+| 3 | 52% (32%) | 41% | 68% (22%) | 5% |
+| 4 | 52% (28%) | 31% | 85% (27%) | 1% |
+
+"False" is the share of the found bursts that match no planted one. The real MEG's
+burst statistics look most like strength 1.5-2.5. The threshold finds bursts
+too short: about 65 ms late and 60 ms early at strength 2. The
+planted bursts are an assumption (15-28 Hz, median 250 ms, about one per second), so
+the numbers are a guide to the methods, not error rates of the real MEG.
+
 ## The code
 
 The detector is a package of its own in the `ThresholdBursts` folder, with
