@@ -33,6 +33,12 @@ To see how the two methods differ on your own recordings, or on a phenotype:
     ./run scripts/compare_burst_methods.jl DATA_DIR
     ./run scripts/compare_burst_methods.jl GA_data/generations/Gen40/Phenotype3/phenotype3.json --ga.num_trials=20
 
+On MEG recordings the script also tests each method on its own: whether a
+region's statistics repeat between the two halves of a recording and between
+recordings, and whether they differ from those of noise with the same spectrum
+(phases shuffled). The threshold method always marks about the same share of a signal, so
+the noise test is the one that shows whether it is finding real bursts.
+
 ## Settings (`[threshold]`)
 
 | key | default | meaning |

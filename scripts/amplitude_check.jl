@@ -1,6 +1,6 @@
 # Why is the network's burst amplitude lower than the MEG's?
 #
-#   ./run scripts/amplitude_check.jl FIT_DIR [GEN [PHENOTYPE]]
+#   ./run scripts/amplitude_check.jl FIT_DIR [GEN [PHENOTYPE]] [quick]
 #
 # e.g. ./run scripts/amplitude_check.jl Network_fit_pattern 12 1
 # (default: the last generation and its Phenotype1, the CMA-ES mean).
@@ -17,13 +17,16 @@
 #    have ([solver] output_band). Next to these it prints where the variance
 #    of the signal lies (below 1 Hz, delta, theta, alpha, beta, gamma), for the
 #    MEG too if its recordings are in meg_data/raw_data or data.
+#    With the recordings, it then scores the same filtered signals against the MEG with
+#    both burst methods, the HMM and the threshold ([threshold] settings), to see
+#    whether the method changes how well the model matches.
 # 2. Moves every model parameter, G and the velocity up and down a little,
 #    one at a time, and measures the filtered network again: which of them
 #    raise the amplitude, and what they do to the other burst statistics and
-#    the FC.
+#    the FC. The word quick skips this slow part.
 #
 # Writes FIT_DIR/amplitude_check/: summary.txt (what is printed),
-# spectra.png and parameter_effects.csv.
+# spectra.png and, without quick, parameter_effects.csv.
 
 include(joinpath(@__DIR__, "..", "src", "setup", "init_network.jl"))
 using CairoMakie
@@ -35,7 +38,8 @@ const COUPLING_STEP = 0.1          # G and the velocity move by this fraction of
 const FREQUENCY_BANDS = ["<1" => (0, 1), "1-4" => (1, 4), "4-8" => (4, 8), "8-13" => (8, 13),
                          "13-30" => (13, 30), "30-48" => (30, 48)]
 
-args = script_args()
+quick = "quick" in script_args()
+args = filter(!=("quick"), script_args())
 isempty(args) && error("give the folder of a network fit, e.g. ./run scripts/amplitude_check.jl Network_fit_pattern")
 fit_dir = project_path(args[1])
 gen = length(args) > 1 ? parse(Int, args[2]) : maximum(generation_numbers(fit_dir))
@@ -117,13 +121,14 @@ meg_bursts = (; (name => median(filter(isfinite, meg_values(getproperty(BURST_ST
                  for name in (:power, :duration, :num_bursts))...)
 raw_dirs = filter(dir -> isdir(dir) && !isempty(meg_files(dir)), joinpath.(project_root, [joinpath("meg_data", "raw_data"), "data"]))
 spectra = Pair{String,Any}[]
+filtered_outputs = Pair{String,Any}[]     # label => the network's filtered output, for the comparison of the burst methods
 if isempty(raw_dirs)
     report(table_row("MEG (no recordings for a spectrum)", meg_bursts, Float64[]))
 else
     meg_settings = burst_config["meg"]
     variable = isempty(meg_settings["variable"]) ? nothing : meg_settings["variable"]
-    recordings = [mean_spectrum(load_meg_matrix(file; varname = variable), meg_settings["sampling_rate"])
-                  for file in meg_files(first(raw_dirs))]
+    meg_signals = [load_meg_matrix(file; varname = variable) for file in meg_files(first(raw_dirs))]
+    recordings = [mean_spectrum(signal, meg_settings["sampling_rate"]) for signal in meg_signals]
     push!(spectra, "MEG" => (first(first(recordings)), mean(last.(recordings))))
     report(table_row("MEG", meg_bursts, variance_shares(last(last(spectra)))))
 end
@@ -138,7 +143,9 @@ for (node, node_params) in nodes, (place, coupling) in ("alone" => 0.0, "in the 
     label = "$node $place"
     output = run_network(node_params, NetworkSettings(settings; global_coupling = coupling))
     output === nothing && (report("$label: the simulation blew up"); continue)
-    for (filter_label, signal) in ("no filter" => output, "1-48 Hz" => filtered_like_meg(output))
+    filtered = filtered_like_meg(output)
+    push!(filtered_outputs, label => filtered)
+    for (filter_label, signal) in ("no filter" => output, "1-48 Hz" => filtered)
         push!(spectra, "$label, $filter_label" => mean_spectrum(signal, settings.sampling_rate))
         report(table_row(first(last(spectra)), burst_medians(burst_stats(signal, settings.sampling_rate, burst_options)),
                          variance_shares(last(last(spectra)))))
@@ -157,6 +164,40 @@ for (label, (frequencies, power)) in spectra
 end
 axislegend(axis; position = :lb)
 save(joinpath(out_dir, "spectra.png"), figure)
+
+# --- does the burst method change the match with the MEG? ------------------------
+"""Burst statistics of several recordings pooled: (power, duration, num_bursts), the finite values of each."""
+function pooled_bursts(signals, fs, method::Symbol)
+    stats = [burst_stats(signal, fs, merge(burst_options, (; method))) for signal in signals]
+    return (; (name => filter(isfinite, reduce(vcat, getproperty.(stats, name))) for name in (:power, :duration, :num_bursts))...)
+end
+
+if !isempty(raw_dirs)
+    report()
+    report("HMM or threshold? Medians over regions (model / MEG), and the distance from the MEG's distribution as the GA scores it")
+    report("(Wasserstein distance / SD of the MEG, lower is better; without the width terms), 1-48 Hz filter:")
+    for method in (:hmm, :threshold)
+        meg = pooled_bursts(meg_signals, meg_settings["sampling_rate"], method)
+        report()
+        report(rpad(method === :hmm ? "HMM" : "threshold", 34) * lpad("amplitude", 9) * lpad("ms", 9) * lpad("per s", 9) *
+               "   amplitude/MEG   distance: amplitude, ms, per s")
+        values_row(label, bursts) = rpad(label, 34) * two_digits(median(bursts.power)) *
+                                    lpad(round(Int, median(bursts.duration)), 9) * two_digits(median(bursts.num_bursts))
+        report(values_row("MEG", meg))
+        for (label, signal) in filtered_outputs
+            model = pooled_bursts([signal], settings.sampling_rate, method)
+            any(isempty, model) && (report("$label: no bursts"); continue)
+            distances = [wasserstein1d(meg[name], model[name]) / std(meg[name]) for name in (:power, :duration, :num_bursts)]
+            report(values_row(label, model) * lpad("$(round(Int, 100 * median(model.power) / median(meg.power)))%", 13) *
+                   "      " * join(two_digits.(distances)))
+        end
+    end
+end
+if quick
+    write(joinpath(out_dir, "summary.txt"), join(summary_lines, "\n") * "\n")
+    println("\nSaved summary.txt and spectra.png in $(relpath(out_dir, project_root))")
+    exit()
+end
 
 # --- 2. what raises it -----------------------------------------------------------
 """`params` with one parameter moved by `step` of its GA range (stopping at the ends)."""
