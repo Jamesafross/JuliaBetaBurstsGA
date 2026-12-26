@@ -1,7 +1,10 @@
 # ThresholdBursts
 
-Finds bursts in a signal by amplitude threshold: band-pass, Hilbert
-envelope, threshold, minimum duration. It knows nothing about the rest of
+Finds bursts in a signal by amplitude threshold: beta amplitude from Morlet
+wavelets, threshold at the 75th percentile, minimum duration 100 ms, after
+Tinkhauser et al. (2017, [Brain 140:2968](https://academic.oup.com/brain/article/140/11/2968/4430808))
+as applied to resting MEG by Pauls et al. (2022,
+[NeuroImage 257:119308](https://doi.org/10.1016/j.neuroimage.2022.119308)). It knows nothing about the rest of
 this repository and needs only DSP.jl and Statistics.
 
 ```julia
@@ -16,6 +19,8 @@ result.burst_mask                          # recordings × time, true during a b
 
 detect_bursts(data, 600; percentile = 90, min_duration_ms = 50)
 detect_bursts(data, 600; rule = :median, median_multiple = 2)
+detect_bursts(data, 600; peak_halfwidth = 3)       # only around each signal's own beta peak
+detect_bursts(data, 600; envelope = :hilbert)      # band-pass filter and Hilbert envelope
 one = detect_bursts(data[1, :], 600)       # one signal: also gives one.bursts, the sample ranges
 ```
 

@@ -35,7 +35,9 @@ defaults.
 function threshold_options_from_config(cfg::AbstractDict)
     section = get(cfg, "threshold", Dict{String,Any}())
     options = Dict{Symbol,Any}(Symbol(key) => value for (key, value) in section)
-    haskey(options, :rule) && (options[:rule] = Symbol(options[:rule]))
+    for key in (:envelope, :rule)
+        haskey(options, key) && (options[key] = Symbol(options[key]))
+    end
     haskey(options, :band) && (options[:band] = Tuple(options[:band]))
     return (; options...)
 end

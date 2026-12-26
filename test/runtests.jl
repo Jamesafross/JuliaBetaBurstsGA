@@ -1252,11 +1252,13 @@ include(joinpath(@__DIR__, "..", "ThresholdBursts", "test", "runtests.jl"))
     cfg = load_config(GA_CONFIG_DIR; use_local = false, args)
     options = burst_options_from_config(cfg)
     @test options.method === :threshold && options.threshold.rule === :percentile
+    @test options.threshold.envelope === :wavelet
     @test options.threshold.percentile == 80 && options.threshold.band == (13.0, 30.0)
     @test burst_sampling_rate(options) == 100
     @test burst_options_from_config(load_config(GA_CONFIG_DIR; use_local = false)).method === :hmm
     for bad in ("--bursts.method=wavelet", "--threshold.percentile=100", "--threshold.rule=mean",
-                "--threshold.band=[13, 60]")
+                "--threshold.band=[13, 60]",
+                "--threshold.envelope=square", "--threshold.peak_halfwidth=20")
         @test_throws ConfigError load_config(GA_CONFIG_DIR; use_local = false, args = [bad])
     end
     # handed to another program as options, the settings come out the same
@@ -1299,6 +1301,9 @@ include(joinpath(@__DIR__, "..", "ThresholdBursts", "test", "runtests.jl"))
     @test keep_bursts_of_run!(fresh(), run_dir)["threshold"] == cfg["threshold"]
     @test keep_bursts_of_run!(fresh(), run_dir)["bursts"]["method"] == "threshold"
     @test keep_bursts_of_run!(fresh(), run_dir; args = ["--bursts.method=hmm"])["bursts"]["method"] == "hmm"
+    # a threshold run saved before there were wavelets used the Hilbert envelope
+    write(joinpath(run_dir, "config_latest.toml"), "[bursts]\nmethod = \"threshold\"\n[threshold]\npercentile = 80.0\n")
+    @test keep_bursts_of_run!(fresh(), run_dir)["threshold"]["envelope"] == "hilbert"
     write(joinpath(run_dir, "config_latest.toml"), "[fitness]\nwidth_weight = 1.0\n")
     @test keep_bursts_of_run!(deepcopy(cfg), run_dir)["bursts"]["method"] == "hmm"
 end

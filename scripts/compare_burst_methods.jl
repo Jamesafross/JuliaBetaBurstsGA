@@ -15,7 +15,7 @@
 # not their size. Every value is saved in burst_method_comparison.csv.
 #
 # MEG recordings also get a test of each method on its own, including the
-# threshold method with the "median" rule (at 2 × the median, the setting that did best in docs/src/threshold.md):
+# threshold method on a band around each region's own beta peak ("peak band", as in Pauls et al. 2022):
 #   - halves:     rank correlation over regions between the first and the second
 #                 half of a recording. High = it measures something stable about a region.
 #   - recordings: the same between recordings (the same regions in other people).
@@ -123,10 +123,10 @@ function share_of_bursts_shared(a::AbstractMatrix, b::AbstractMatrix)
 end
 
 if !endswith(path, ".json")
-    with_median_rule = merge(burst_options.threshold, (rule = :median, median_multiple = 2.0))
+    around_peak = merge(burst_options.threshold, (; peak_halfwidth = 3.0))
     tested = ["HMM" => merge(burst_options, (; method = :hmm)),
               "threshold" => merge(burst_options, (; method = :threshold)),
-              "2 x median" => merge(burst_options, (; method = :threshold, threshold = with_median_rule))]
+              "peak band" => merge(burst_options, (; method = :threshold, threshold = around_peak))]
     middle(signal) = size(signal, 2) ÷ 2
     rng = Xoshiro(1)
     noise = [phase_shuffled(signal, rng) for signal in signals]
@@ -160,7 +160,7 @@ if !endswith(path, ".json")
     end
 
     println("\nSame moments? Share of the HMM's burst time that the other method also calls a burst:")
-    for label in ("threshold", "2 x median")
+    for label in ("threshold", "peak band")
         shares = [share_of_bursts_shared(hmm.burst_mask, other.burst_mask)
                   for (hmm, other) in zip(whole_results["HMM"], whole_results[label])]
         println("  ", rpad(label, 12), "$(round(Int, 100 * mean(first.(shares))))% ",

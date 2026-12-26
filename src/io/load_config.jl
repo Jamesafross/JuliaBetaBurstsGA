@@ -151,6 +151,9 @@ const CONFIG_SCHEMA = Dict{String,Vector{ConfigKey}}(
         ConfigKey("new_fs", Float64, 100.0; check = >(0), rule = "> 0"),
         ConfigKey("band", Vector{Float64}, [13.0, 30.0];
                   check = b -> length(b) == 2 && 0 < b[1] < b[2], rule = "[low, high] with 0 < low < high"),
+        ConfigKey("envelope", String, "wavelet"; check = in(("wavelet", "hilbert")),
+                  rule = "\"wavelet\" or \"hilbert\""),
+        ConfigKey("peak_halfwidth", Float64, 0.0; check = >=(0), rule = "≥ 0"),
         ConfigKey("rule", String, "percentile"; check = in(("percentile", "median")),
                   rule = "\"percentile\" or \"median\""),
         ConfigKey("percentile", Float64, 75.0; check = x -> 0 < x < 100, rule = "between 0 and 100"),
@@ -381,8 +384,8 @@ function cross_checks(cfg)
     threshold = cfg["threshold"]
     solver["sampling_rate"] >= threshold["new_fs"] || push!(problems,
         "solver.sampling_rate ($(solver["sampling_rate"]) Hz) is below threshold.new_fs ($(threshold["new_fs"]) Hz)")
-    threshold["band"][2] < threshold["new_fs"] / 2 || push!(problems,
-        "threshold.band upper edge must be below new_fs / 2 = $(threshold["new_fs"] / 2) Hz")
+    threshold["band"][2] + threshold["peak_halfwidth"] < threshold["new_fs"] / 2 || push!(problems,
+        "threshold.band upper edge (plus peak_halfwidth) must be below new_fs / 2 = $(threshold["new_fs"] / 2) Hz")
     solver["trial_duration_ms"] / 1000 >= 2 * hmm["trial_length"] || push!(problems,
         "solver.trial_duration_ms is shorter than two HMM dummy trials " *
         "(hmm.trial_length = $(hmm["trial_length"]) s)")
@@ -709,7 +712,8 @@ end
 When a run is carried on (restart.jl, pipeline.jl), keep the burst method
 and the `[threshold]` settings it started with, so its fitness values stay
 comparable: those in `run_dir/config_latest.toml`, or the HMM for a run
-saved before there was a choice. A `--bursts.method=...` or
+saved before there was a choice (and the Hilbert envelope for a threshold
+run saved before there were wavelets). A `--bursts.method=...` or
 `--threshold.<key>=...` in `args` still wins. Nothing changes if `run_dir`
 holds no saved config (a new run).
 """
@@ -720,7 +724,9 @@ function keep_bursts_of_run!(cfg::AbstractDict, run_dir::AbstractString; args = 
     given(section, key) = any(arg -> startswith(arg, "--$section.$key="), args)
     given("bursts", "method") ||
         (cfg["bursts"]["method"] = get(get(saved, "bursts", Dict{String,Any}()), "method", "hmm"))
-    for (key, value) in get(saved, "threshold", Dict{String,Any}())
+    saved_threshold = get(saved, "threshold", Dict{String,Any}())
+    isempty(saved_threshold) || get!(saved_threshold, "envelope", "hilbert")
+    for (key, value) in saved_threshold
         given("threshold", key) || (cfg["threshold"][key] = value)
     end
     return cfg

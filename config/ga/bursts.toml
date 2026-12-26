@@ -10,8 +10,12 @@ method = "hmm"
 [threshold]
 # Settings of the threshold method (the ThresholdBursts folder, docs/src/threshold.md).
 # After changing them, rerun scripts/make_meg_reference.jl.
+# The defaults follow Pauls et al. (2022, NeuroImage 257:119308), who used the method of
+# Tinkhauser et al. (2017, Brain 140:2968) on resting MEG.
 new_fs = 100          # downsample to this rate (Hz)
 band = [13, 30]       # beta band (Hz)
+envelope = "wavelet"  # beta amplitude from Morlet "wavelet"s, or "hilbert" (band-pass filter + Hilbert)
+peak_halfwidth = 0    # 0: the whole band; 3: only 3 Hz either side of each signal's own beta peak
 rule = "percentile"   # "percentile" of each envelope, or a multiple of its "median"
 percentile = 75       # used by rule = "percentile"
 median_multiple = 1.5 # used by rule = "median" (1.41 = the 75th percentile of noise)
