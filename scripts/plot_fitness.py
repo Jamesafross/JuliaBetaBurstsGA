@@ -63,7 +63,7 @@ import matplotlib.ticker
 import numpy as np
 
 import run_folders
-from fc_pattern import pattern_vs_meg
+from fc_pattern import pattern_in_fitness, pattern_vs_meg
 
 try:
     import tomllib  # Python 3.11+
@@ -167,13 +167,14 @@ def read_fc_match(run_dir, folder, number):
     GA run, or when it was not computed)."""
     path = os.path.join(folder, f"network{number}.json")
     if not os.path.isfile(path):
-        return {"aec_vs_meg": math.nan, "pattern_vs_meg": math.nan}
+        return dict.fromkeys(("aec_vs_meg", "pattern_vs_meg", "pattern_in_fitness"), math.nan)
     with open(path) as f:
         saved = json.load(f)
     r = saved.get("aec_vs_meg")
     if r is None:
-        return {"aec_vs_meg": math.nan, "pattern_vs_meg": math.nan}
-    return {"aec_vs_meg": float(r), "pattern_vs_meg": pattern_vs_meg(run_dir, folder, saved)}
+        return dict.fromkeys(("aec_vs_meg", "pattern_vs_meg", "pattern_in_fitness"), math.nan)
+    return {"aec_vs_meg": float(r), "pattern_vs_meg": pattern_vs_meg(run_dir, folder, saved),
+            "pattern_in_fitness": pattern_in_fitness(saved)}
 
 
 def finite_median(values):
@@ -314,6 +315,8 @@ def summarise_run(run_dir, meg, rank_by, top, first_gen, last_gen):
             "aec_median": finite_median(p["aec_vs_meg"] for p in scored),
             "pattern_best": scored[0]["pattern_vs_meg"],
             "pattern_median": finite_median(p["pattern_vs_meg"] for p in scored),
+            "scored_pattern_best": scored[0]["pattern_in_fitness"],
+            "scored_pattern_median": finite_median(p["pattern_in_fitness"] for p in scored),
             "n_trials": read_values(os.path.join(scored[0]["folder"], "pop_current_burst_duration.txt")).size,
         })
     if not rows:
@@ -335,6 +338,8 @@ def summarise_run(run_dir, meg, rank_by, top, first_gen, last_gen):
         "aec_median": np.array([r["aec_median"] for r in rows]),
         "pattern_best": np.array([r["pattern_best"] for r in rows]),
         "pattern_median": np.array([r["pattern_median"] for r in rows]),
+        "scored_pattern_best": np.array([r["scored_pattern_best"] for r in rows]),
+        "scored_pattern_median": np.array([r["scored_pattern_median"] for r in rows]),
         "fc_weight": float(run_folders.network_fit_settings(run_dir).get("fc_weight", 0)),
         "fc_pattern_weight": float(run_folders.network_fit_settings(run_dir).get("fc_pattern_weight", 0)),
         "n_trials": max(r["n_trials"] for r in rows),
@@ -393,8 +398,8 @@ def draw_fc_term(ax, x, run, colour):
         ax.plot(x, run["fc_weight"] * (1 - run["aec_median"]), color=colour, lw=1, alpha=0.5)
         ax.plot(x, run["fc_weight"] * (1 - run["aec_best"]), color=colour, lw=2)
     if run["fc_pattern_weight"] > 0:
-        ax.plot(x, run["fc_pattern_weight"] * (1 - run["pattern_median"]), "-.", color=colour, lw=1, alpha=0.5)
-        ax.plot(x, run["fc_pattern_weight"] * (1 - run["pattern_best"]), "-.", color=colour, lw=2)
+        ax.plot(x, run["fc_pattern_weight"] * (1 - run["scored_pattern_median"]), "-.", color=colour, lw=1, alpha=0.5)
+        ax.plot(x, run["fc_pattern_weight"] * (1 - run["scored_pattern_best"]), "-.", color=colour, lw=2)
 
 
 def draw_aec_vs_meg(ax, x, run, colour):

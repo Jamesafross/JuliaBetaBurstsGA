@@ -282,32 +282,49 @@ function connectivity_similarity(a::AbstractMatrix, b::AbstractMatrix)
 end
 
 """
-    region_strengths(matrix) -> Vector
+    region_strengths(matrix; max_steps = 1000) -> Vector
 
 Each region's overall connection strength: the values for which
-`strength[i] + strength[j]` is closest (least squares) to the connection
-between every pair of regions i ≠ j. Assumes no missing connections.
+`strength[i] * strength[j]` is closest (least squares) to the connection
+between every pair of regions i ≠ j. Found by solving for each region given the
+others, half a step at a time, until the strengths stop changing.
+Assumes no missing connections.
 """
-function region_strengths(matrix::AbstractMatrix)
+function region_strengths(matrix::AbstractMatrix; max_steps::Integer = 1000)
     n = size(matrix, 1)
     connections = (matrix .+ matrix') ./ 2
-    row_sums = vec(sum(connections; dims = 2)) .- diag(connections)
-    total_strength = sum(row_sums) / (2 * (n - 1))
-    return (row_sums .- total_strength) ./ (n - 2)
+    connections[diagind(connections)] .= 0
+    mean_connection = sum(connections) / (n * (n - 1))
+    isfinite(mean_connection) || return fill(NaN, n)
+    strengths = fill(sqrt(max(abs(mean_connection), 1e-6)), n)
+    for _ in 1:max_steps
+        others_squared = max.(sum(abs2, strengths) .- strengths .^ 2, 1e-12)
+        updated = strengths ./ 2 .+ (connections * strengths) ./ (2 .* others_squared)
+        change = maximum(abs, updated .- strengths)
+        strengths = updated
+        change < 1e-12 && break
+    end
+    return sum(strengths) < 0 ? -strengths : strengths
 end
 
 """
     without_region_strengths(matrix) -> Matrix
 
-The connections minus what the two regions' overall strengths predict: which
-pairs are connected more or less than expected. Some regions have strong FC
-with everything and others weak FC with everything, and that alone can give
-two matrices a high `connectivity_similarity`; comparing these remainders
-shows how much of the finer pattern agrees.
+The connections minus what the two regions' overall strengths predict
+(`strength[i] * strength[j]`): which pairs are connected more or less than
+expected. Some regions have strong FC with everything and others weak FC with
+everything, and that alone can give two matrices a high
+`connectivity_similarity`; comparing these remainders shows how much of the
+finer pattern agrees.
+
+The strengths are multiplied, not added: with a sum, two weak regions are
+expected to have less FC than they can (below 0), so the weak regions look like
+a block of their own. Until 26 Dec 2026 they were added, and a fit
+could raise its pattern r that way.
 """
 function without_region_strengths(matrix::AbstractMatrix)
     strengths = region_strengths(matrix)
-    return (matrix .+ matrix') ./ 2 .- strengths .- strengths'
+    return (matrix .+ matrix') ./ 2 .- strengths .* strengths'
 end
 
 """

@@ -368,7 +368,10 @@ fitness (r = `aec_vs_meg`), so bursts and connectivity are fitted together.
 That r can be high just because the same regions have strong FC with
 everything. `[fit] fc_pattern_weight` adds `weight × (1 - pattern r)`, where the
 regions' overall strengths are first taken out of both matrices
-(`pattern_vs_meg` in the same files). Without `meg_data/meg_functional_connectivity.jld2` the matrices
+(`pattern_vs_meg` in the same files): what is left of each connection after
+subtracting the product of its two regions' strengths. (Until 26 December 2026 it
+was their sum, which left a false block between the weakest regions; the plot
+scripts work out the new pattern r for older fits.) Without `meg_data/meg_functional_connectivity.jld2` the matrices
 are still saved and the correlations are NaN. This needs the MEG rows to be in
 `connectome.region_order` (default `"nottingham"`); `scripts/check_meg_region_order.jl` checks it.
 

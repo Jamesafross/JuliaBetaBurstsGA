@@ -38,7 +38,7 @@ import matplotlib.ticker
 import numpy as np
 
 import run_folders
-from fc_pattern import pattern_vs_meg
+from fc_pattern import pattern_in_fitness, pattern_vs_meg
 
 PENALTY = 1e8  # the penalty for a failed candidate is 1e9
 
@@ -58,7 +58,7 @@ def read_candidates(run_dir, fc_weight, fc_pattern_weight):
             if r is None or fitness >= PENALTY:
                 continue
             pattern = pattern_vs_meg(run_dir, os.path.join(gen_dir, name), saved)
-            fc_terms = fc_weight * (1 - r) + (fc_pattern_weight * (1 - pattern) if fc_pattern_weight > 0 else 0)
+            fc_terms = fc_weight * (1 - r) + (fc_pattern_weight * (1 - pattern_in_fitness(saved)) if fc_pattern_weight > 0 else 0)
             candidates.append({"gen": gen, "number": int(match.group(1)),
                                "folder": os.path.join(gen_dir, name), "r": r, "pattern": pattern,
                                "fitness": fitness, "burst": fitness - fc_terms, "values": saved["values"]})

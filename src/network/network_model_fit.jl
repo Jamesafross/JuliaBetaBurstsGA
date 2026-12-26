@@ -320,6 +320,9 @@ function save_candidate_fc(candidate_dir::AbstractString, aec::AbstractMatrix, f
     return candidate_dir
 end
 
+"""How `without_region_strengths` removes the strengths, saved with each candidate's pattern r (scripts/fc_pattern.py reads it)."""
+const PATTERN_DEFINITION = "strengths multiplied"
+
 """The match of a candidate whose connectivity could not be compared with the MEG's."""
 const NO_FC_MATCH = (aec_vs_meg = NaN, pattern_vs_meg = NaN)
 
@@ -415,7 +418,7 @@ function save_candidate(candidate_dir::AbstractString, index::Integer, candidate
     push!(phenotype.fitness_history, fitness)
     save_phenotype_json(phenotype, joinpath(candidate_dir, "phenotype$(index).json"))
     network = Dict{String,Any}("fitness" => fitness, "genes" => collect(x),
-                               "values" => Dict(candidate.values),
+                               "values" => Dict(candidate.values), "pattern_definition" => PATTERN_DEFINITION,
                                (String(name) => (isfinite(r) ? r : nothing) for (name, r) in pairs(fc_match))...)
     open(io -> JSON3.pretty(io, network), joinpath(candidate_dir, "network$(index).json"), "w")
     return candidate_dir
@@ -683,7 +686,8 @@ function run_network_fit!(setup; io::IO = stdout)
     fc_weight = get(settings, :fc_weight, 0.0)
     fc_weight > 0 && (settings_id["fc_weight"] = fc_weight)
     fc_pattern_weight = get(settings, :fc_pattern_weight, 0.0)
-    fc_pattern_weight > 0 && (settings_id["fc_pattern_weight"] = fc_pattern_weight)
+    # (with how the region strengths are removed: until 26 Dec 2026 they were added, not multiplied)
+    fc_pattern_weight > 0 && (settings_id["fc_pattern_weight"] = "$fc_pattern_weight, $PATTERN_DEFINITION")
     # the genes don't show at which G and v they were fixed
     has_fixed_coupling(settings) && (settings_id["fixed_coupling"] =
         "G $(settings.start_global_coupling), v $(settings.start_conduction_velocity) m/s")

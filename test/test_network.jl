@@ -54,13 +54,18 @@
     @test scale_weights([0 1 0; 1 0 0; 0 0 0]; normalisation = "region_input") == [0 1 0; 1 0 0; 0 0 0]
     # a matrix with two directions is compared by their average
     @test connectivity_similarity(equal_input, (equal_input .+ equal_input') ./ 2) ≈ 1
-    # region strengths come out of a matrix that is only made of them, and nothing else does
+    # region strengths come out of a matrix that is only made of them, and nothing is left over
     strengths = [0.1, 0.3, 0.2, 0.6, 0.4]
-    from_strengths = strengths .+ strengths'
+    from_strengths = strengths .* strengths'
     @test region_strengths(from_strengths) ≈ strengths
-    @test maximum(abs, upper_triangle(without_region_strengths(from_strengths))) < 1e-12
-    pattern = [0 1 -1 0 0; 1 0 0 -1 0; -1 0 0 1 0; 0 -1 1 0 0; 0 0 0 0 0]      # every region's sum is 0
-    @test upper_triangle(without_region_strengths(from_strengths .+ pattern)) ≈ upper_triangle(pattern)
+    @test maximum(abs, upper_triangle(without_region_strengths(from_strengths))) < 1e-9
+    # one stronger connection between two weak regions is what stands out
+    twenty_strengths = range(0.2, 0.7; length = 20)
+    one_stronger = twenty_strengths .* twenty_strengths'
+    one_stronger[1, 2] = one_stronger[2, 1] += 0.1
+    remainder = without_region_strengths(one_stronger)
+    @test remainder[1, 2] == maximum(upper_triangle(remainder)) && remainder[1, 2] > 0.08
+    @test all(isnan, region_strengths(fill(NaN, 3, 3))) && all(isfinite, region_strengths(zeros(4, 4)))
     @test conduction_delays_ms(connectome, 10.0)[1, 3] ≈ 2.0       # 20 mm at 10 m/s
     @test all(iszero, conduction_delays_ms(connectome, Inf))
 
@@ -732,12 +737,11 @@ end
     @test network_fc.aec_vs_meg ≈ network.aec_vs_meg
     @test network_fc.fitness ≈ network.fitness + 2 * (1 - network.aec_vs_meg)
     @test_throws ArgumentError run_network_fit!(merge(with_fc, (settings = merge(with_fc.settings, (fc_weight = 1.0,)),)); io = log)
-    # the pattern term: neither the regions' strengths nor the whole matrix can satisfy it
-    five_regions = [0.1, 0.3, 0.2, 0.6, 0.4] .+ [0.1, 0.3, 0.2, 0.6, 0.4]'
-    meg_like = five_regions .+ 0.1 .* [0 1 -1 0 0; 1 0 0 -1 0; -1 0 0 1 0; 0 -1 1 0 0; 0 0 0 0 0]
-    model_like = five_regions .- 0.02 .* [0 1 -1 0 0; 1 0 0 -1 0; -1 0 0 1 0; 0 -1 1 0 0; 0 0 0 0 0]
-    fc_match = match_with_meg(model_like, meg_like)
-    @test fc_match.aec_vs_meg > 0.8 && fc_match.pattern_vs_meg ≈ -1
+    # the pattern term: a high r from the regions' strengths alone does not satisfy it
+    five_strengths = [0.1, 0.3, 0.2, 0.6, 0.4]
+    pattern = 0.03 .* [0 1 -1 0 0; 1 0 0 -1 0; -1 0 0 1 0; 0 -1 1 0 0; 0 0 0 0 0]
+    fc_match = match_with_meg(five_strengths .* five_strengths' .- pattern ./ 5, five_strengths .* five_strengths' .+ pattern)
+    @test fc_match.aec_vs_meg > 0.8 && fc_match.pattern_vs_meg < -0.8
     @test fc_fitness_terms(fc_match, (fc_weight = 0.0, fc_pattern_weight = 3.0)) == (fc = 0.0, pattern = fc_term(3.0, fc_match.pattern_vs_meg))
     @test sum(fc_fitness_terms(NO_FC_MATCH, (fc_pattern_weight = 3.0,))) == PENALTY_FITNESS
     @test_throws ArgumentError run_network_fit!(merge(with_fc, (settings = merge(with_fc.settings, (fc_pattern_weight = 1.0,)),)); io = log)
