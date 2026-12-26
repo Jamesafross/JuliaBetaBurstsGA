@@ -5,11 +5,45 @@ Beta bursts can be found in two ways, chosen with `[bursts] method` in
 
 - `"hmm"` (default): a time-delay embedded HMM per trial or region
   ([How HMMMAR.jl is used](@ref));
-- `"threshold"`: band-pass 13-30 Hz, Hilbert envelope, and every stretch
-  above a threshold for at least a minimum time is a burst.
+- `"threshold"`: the 13-30 Hz amplitude over time (Morlet wavelets), and every
+  stretch above its 75th percentile for at least 100 ms is a burst.
 
 The GA, CMA-ES, ABC, the sweep, the network programs and the MEG reference
 all use the chosen method, so the model and the MEG are always measured in the same way.
+
+## Where the method comes from
+
+No single algorithm is prescribed for beta bursts, but the 75th percentile with a
+100 ms minimum, from Tinkhauser et al. (2017), is widely used. The defaults follow
+Pauls et al. (2022), who applied it to resting MEG:
+
+| step | Pauls et al. 2022 | here |
+|---|---|---|
+| signal | MEG sensors, 2-48 Hz, 200 Hz | MEG regions (1-48 Hz) or model output, resampled to 100 Hz |
+| amplitude | Morlet wavelets every 1 Hz, `f / 2` cycles | the same |
+| band | 2-3 Hz either side of each person's beta peak, chosen by eye | the whole 13-30 Hz band |
+| smoothing | none | none |
+| threshold | 75th percentile of each channel's recording | the same, for each region or trial |
+| shortest burst | 100 ms | the same |
+| measures | mean duration, mean peak amplitude, bursts per second | the same (amplitude in SDs of the signal) |
+
+The band differs on purpose. Pauls et al. used one sensor pair per
+hemisphere, picked for its large beta peak. Here all 78 regions are used, and a region
+without a clear peak would get an arbitrary band. A fixed band also measures
+the model and the MEG at the same frequencies, so a model with the wrong beta
+frequency is not excused. `peak_halfwidth = 3` gives the band around the peak instead, with the
+peak found automatically (where the spectrum stands out most from its 1/f background).
+
+Tinkhauser et al. (2017) themselves recorded from electrodes in the subthalamic
+nucleus. They used one wavelet of 10 cycles at the peak and smoothed the
+amplitude over 200 ms.
+
+- Tinkhauser G, et al. (2017). Beta burst dynamics in Parkinson's disease OFF
+  and ON dopaminergic medication. *Brain* 140:2968-2981.
+  [link](https://academic.oup.com/brain/article/140/11/2968/4430808)
+- Pauls KAM, et al. (2022). Cortical beta burst dynamics are altered in
+  Parkinson's disease but normalized by deep brain stimulation. *NeuroImage*
+  257:119308. [link](https://doi.org/10.1016/j.neuroimage.2022.119308)
 
 ## Using it
 
@@ -45,6 +79,8 @@ the noise test is the one that shows whether it is finding real bursts.
 |---|---|---|
 | `new_fs` | 100 | analysis rate (Hz) |
 | `band` | [13, 30] | beta band (Hz) |
+| `envelope` | "wavelet" | amplitude from Morlet wavelets, or `"hilbert"`: band-pass filter and Hilbert envelope |
+| `peak_halfwidth` | 0 | above 0: only this many Hz either side of the signal's own beta peak |
 | `rule` | "percentile" | threshold at a `"percentile"` of the envelope, or a multiple of its `"median"` |
 | `percentile` | 75 | for `rule = "percentile"` |
 | `median_multiple` | 1.5 | for `rule = "median"` |
@@ -59,6 +95,9 @@ problems, but finds very few bursts in a signal whose amplitude varies little.
 
 ## How it compares with the HMM
 
+The first two tables were made with `envelope = "hilbert"`, the default before the
+wavelets.
+
 Synthetic data with known bursts: 24 regions of 120 s, 1/f noise plus beta
 bursts whose true rate rises from region to region. "r" is the rank
 correlation with the truth over regions.
@@ -68,11 +107,11 @@ correlation with the truth over regions.
 | truth | 1.13 | 263 | 0.25 |
 | HMM | 0.94 (0.74) | 222 (0.85) | 0.21 (0.96) |
 | 75th percentile, min 50 ms | 1.48 (-0.03) | 165 (0.61) | 0.24 (0.84) |
-| 75th percentile, min 100 ms (default) | 1.08 (0.88) | 197 (0.69) | 0.22 (0.68) |
+| 75th percentile, min 100 ms | 1.08 (0.88) | 197 (0.69) | 0.22 (0.68) |
 | 2 × median, min 100 ms | 1.13 (0.97) | 216 (0.81) | 0.23 (0.95) |
 
 The 50 ms minimum let in enough short noise peaks to hide the differences in
-rate, which is why the default is 100 ms. This is one synthetic data set, so
+rate, which is another reason for the 100 ms minimum. This is one synthetic data set, so
 take the ranking of the methods as a guide only.
 
 Model output: 22 phenotypes (the example one and 21 random ones), 2 trials of 120 s each.
@@ -98,17 +137,34 @@ in the beta band):
 
 | strength | HMM hits (chance) | HMM false | threshold hits (chance) | threshold false |
 |---|---|---|---|---|
-| 0 (noise) | - | 81 per min | - | 22 per min |
-| 1.5 | 56% (42%) | 56% | 29% (13%) | 34% |
-| 2 | 56% (39%) | 51% | 43% (15%) | 18% |
-| 3 | 52% (32%) | 41% | 68% (22%) | 5% |
-| 4 | 52% (28%) | 31% | 85% (27%) | 1% |
+| 0 (noise) | - | 81 per min | - | 69 per min |
+| 1.5 | 56% (42%) | 56% | 60% (33%) | 44% |
+| 2 | 56% (39%) | 51% | 71% (32%) | 31% |
+| 3 | 52% (32%) | 41% | 86% (31%) | 11% |
+| 4 | 52% (28%) | 31% | 92% (31%) | 2% |
 
-"False" is the share of the found bursts that match no planted one. The real MEG's
-burst statistics look most like strength 1.5-2.5. The threshold finds bursts
-too short: about 65 ms late and 60 ms early at strength 2. The
-planted bursts are an assumption (15-28 Hz, median 250 ms, about one per second), so
-the numbers are a guide to the methods, not error rates of the real MEG.
+"False" is the share of the found bursts that match no planted one. The threshold's
+starts and ends are about 20 ms off at strength 2. The other envelopes, at strength 2:
+
+| envelope | hits (chance) | false | noise alone |
+|---|---|---|---|
+| wavelets, whole band (default) | 71% (32%) | 31% | 69 per min |
+| wavelets, 3 Hz around the peak | 58% (31%) | 40% | 71 per min |
+| Hilbert | 43% (15%) | 18% | 22 per min |
+
+The Hilbert envelope of a broad band has more dips, so many bursts fall below
+100 ms: it misses more, invents fewer and finds bursts about 60 ms short at each end.
+The wavelets blur over about 80 ms, which bridges the dips but also lengthens noise
+peaks. The band around the peak does worse here because the planted
+bursts are spread over 15-28 Hz. When they stay within 1.5 Hz of one
+frequency per region, it does better than the whole band (78% hits and 20% false,
+against 71% and 31%).
+
+In noise alone the wavelet method still finds about 1.2 bursts per second of 190 ms, so
+always compare with noise (`compare_burst_methods.jl`) before reading a rate or
+duration as real. The planted bursts are an assumption (15-28 Hz, median 250 ms,
+about one per second), so the numbers are a guide to the methods, not error rates of the
+real MEG.
 
 ## The code
 

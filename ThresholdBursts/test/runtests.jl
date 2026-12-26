@@ -29,6 +29,39 @@ end
     @test_throws ArgumentError band_envelope(randn(1000), 100; band = (30, 13))
 end
 
+@testset "wavelet envelope" begin
+    fs = 100
+    times = (0:(20 * fs - 1)) ./ fs
+    middle = (5 * fs):(15 * fs)
+    sine(f, amplitude = 1) = amplitude .* sin.(2pi * f .* times)
+    # one wavelet at the frequency of a sine gives its amplitude; 2 Hz away (1 SD) exp(-1/2) of it
+    @test all(isapprox.(wavelet_envelope(sine(20, 3), fs; band = (20, 20))[middle], 3; atol = 0.01))
+    @test all(isapprox.(wavelet_envelope(sine(22), fs; band = (20, 20))[middle], exp(-0.5); atol = 0.01))
+    # the same as convolving with a Morlet wavelet of f / 2 cycles
+    signal = randn(MersenneTwister(1), 1000)
+    sd = (20 / 2) / (2pi * 20)
+    wavelet = [exp(-t^2 / (2sd^2)) * cis(2pi * 20t) for t in -0.5:(1 / fs):0.5]
+    at(k) = 2 * abs(sum(signal[k .+ (-50:50)] .* conj.(wavelet))) / sum(abs, wavelet)
+    @test wavelet_envelope(signal, fs; band = (20, 20))[100:50:900] ≈ at.(100:50:900) rtol = 1e-3
+    # a band is the mean over its frequencies, and nothing leaks from one end to the other
+    @test wavelet_envelope(signal, fs; band = (19, 20)) ≈
+          (wavelet_envelope(signal, fs; band = (19, 19)) .+ wavelet_envelope(signal, fs; band = (20, 20))) ./ 2
+    @test all(<(1e-6), wavelet_envelope([sine(20)[1:1000]; zeros(1000)], fs)[1200:end])
+    @test_throws ArgumentError wavelet_envelope(signal, fs; band = (13, 60))
+end
+
+@testset "beta peak" begin
+    times = (0:(60 * 100 - 1)) ./ 100
+    brown = cumsum(randn(MersenneTwister(1), length(times)))
+    for f in (15, 20, 27)
+        signal = brown .+ 2 .* sin.(2pi * f .* times)
+        @test beta_peak(signal, 100) ≈ f atol = 0.5
+        # the band around the peak gives a larger amplitude than the whole band
+        @test detect_bursts(signal, 100; peak_halfwidth = 3).amplitude > detect_bursts(signal, 100).amplitude
+    end
+    @test_throws ArgumentError beta_peak(randn(1000), 80)
+end
+
 @testset "resampling" begin
     # 80 Hz would alias to 20 Hz at 100 Hz: it must be filtered out, not folded into beta
     times = (0:(20 * 600 - 1)) ./ 600
@@ -79,13 +112,19 @@ end
 @testset "known bursts are found" begin
     starts = 2:3:56                              # 19 bursts of 300 ms in 60 s
     signal = signal_with_bursts(starts, 0.3)
-    result = detect_bursts(signal, 500; rule = :median, median_multiple = 4)
+    # the wavelets blur a burst by about 80 ms, so the threshold has to be near half its height
+    result = detect_bursts(signal, 500; rule = :median, median_multiple = 12)
     @test length(result.bursts) == length(starts)
     @test all(isapprox.((first.(result.bursts) .- 1) ./ result.fs, starts; atol = 0.05))
     @test 250 < result.duration < 380
     @test result.rate ≈ length(starts) / 60
     # the units of the signal make no difference
-    @test detect_bursts(1e-12 .* signal .+ 1e-9, 500; rule = :median, median_multiple = 4).bursts == result.bursts
+    @test detect_bursts(1e-12 .* signal .+ 1e-9, 500; rule = :median, median_multiple = 12).bursts == result.bursts
+    # the Hilbert envelope finds the same bursts
+    hilbert = detect_bursts(signal, 500; envelope = :hilbert, rule = :median, median_multiple = 4)
+    @test length(hilbert.bursts) == length(starts)
+    @test all(isapprox.(first.(hilbert.bursts), first.(result.bursts); atol = 5))
+    @test_throws ArgumentError detect_bursts(signal, 500; envelope = :square)
     # with bursts 10% of the time, the 75th percentile still calls about 25% burst
     @test detect_bursts(signal, 500; min_duration_ms = 0).fraction_bursting ≈ 0.25 atol = 0.01
 end

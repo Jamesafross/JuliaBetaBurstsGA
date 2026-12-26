@@ -1,10 +1,17 @@
 """
-Burst detection by amplitude threshold: band-pass a signal, take its
-amplitude envelope, and call the stretches where the envelope is above a
+Burst detection by amplitude threshold: take the beta amplitude of a signal
+over time (its envelope) and call the stretches where it is above a
 threshold bursts.
 
+The defaults follow Pauls et al. (2022), NeuroImage 257:119308, who applied
+the method of Tinkhauser et al. (2017), Brain 140:2968-2981, to resting MEG:
+Morlet wavelet amplitude, threshold at the 75th percentile of each signal,
+bursts of at least 100 ms. One step differs: they averaged the wavelets over
+2-3 Hz around each person's beta peak, picked by eye, while the default here
+is the whole band (`peak_halfwidth = 3` gives a band around the peak).
+
 The main function is [`detect_bursts`](@ref). The steps it is made of
-([`resample_signal`](@ref), [`band_envelope`](@ref),
+([`resample_signal`](@ref), [`wavelet_envelope`](@ref) or [`band_envelope`](@ref),
 [`envelope_threshold`](@ref), [`find_bursts`](@ref),
 [`burst_statistics`](@ref)) can be used on their own.
 
@@ -12,10 +19,11 @@ The module needs only DSP.jl and Statistics.
 """
 module ThresholdBursts
 
-using DSP: Bandpass, Butterworth, digitalfilter, filtfilt, hilbert, resample
+using DSP: Bandpass, Butterworth, digitalfilter, fft, filtfilt, freq, hilbert, ifft, nextfastfft, power,
+           resample, welch_pgram
 using Statistics: mean, median, quantile, std
 
-export detect_bursts, resample_signal, band_envelope, envelope_threshold, find_bursts, burst_statistics
+export detect_bursts, resample_signal, wavelet_envelope, beta_peak, band_envelope, envelope_threshold, find_bursts, burst_statistics
 
 """
     resample_signal(signal, fs, new_fs) -> Vector{Float64}
@@ -28,6 +36,59 @@ function resample_signal(signal::AbstractVector{<:Real}, fs::Real, new_fs::Real)
     centred = Float64.(signal) .- mean(signal)
     fs == new_fs && return centred
     return resample(centred, rationalize(new_fs / fs; tol = 1e-12))
+end
+
+"""
+    wavelet_envelope(signal, fs; band = (13, 30)) -> Vector{Float64}
+
+Amplitude of `signal` in `band` (Hz) over time: the mean of the amplitudes
+from complex Morlet wavelets at every 1 Hz in the band, with `f / 2` cycles
+at frequency `f` (Pauls et al. 2022).
+
+With `f / 2` cycles every wavelet has the same width in time (SD 80 ms) and
+in frequency (SD 2 Hz). A sine at `f` gives its amplitude at the wavelet for `f`
+and less at the others, so the mean is below the amplitude of a rhythm that
+fills only part of the band.
+"""
+function wavelet_envelope(signal::AbstractVector{<:Real}, fs::Real; band = (13, 30))
+    0 < band[1] <= band[2] < fs / 2 || throw(ArgumentError(
+        "band must be (low, high) with 0 < low <= high < fs / 2 = $(fs / 2) Hz, got $band"))
+    n_samples = length(signal)
+    # The wavelets are applied in the frequency domain. Zeros after the end keep the
+    # start of the recording from leaking into its end (0.5 s is 6 SDs of the wavelets).
+    n_padded = nextfastfft(n_samples + ceil(Int, 0.5 * fs))
+    spectrum = fft([Float64.(signal); zeros(n_padded - n_samples)])
+    frequencies = [(k <= n_padded ÷ 2 ? k : k - n_padded) * fs / n_padded for k in 0:(n_padded - 1)]
+    centres = band[1]:1:band[2]
+    envelope = zeros(n_samples)
+    for centre in centres
+        n_cycles = centre / 2
+        width = centre / n_cycles                 # SD of the wavelet in frequency (Hz)
+        # positive frequencies only, doubled, so that the modulus is the amplitude
+        gain = [f > 0 ? 2 * exp(-(f - centre)^2 / (2 * width^2)) : 0.0 for f in frequencies]
+        envelope .+= abs.(view(ifft(spectrum .* gain), 1:n_samples))
+    end
+    return envelope ./ length(centres)
+end
+
+"""
+    beta_peak(signal, fs; band = (13, 30)) -> Float64
+
+Frequency (Hz) in `band` where the power spectrum of `signal` stands out most
+from its 1/f background (a straight line fitted to log power against log
+frequency over 5-45 Hz). It always gives a frequency, also for a spectrum
+without a clear peak, where it is arbitrary.
+"""
+function beta_peak(signal::AbstractVector{<:Real}, fs::Real; band = (13, 30))
+    fs > 90 || throw(ArgumentError("beta_peak needs a sampling rate above 90 Hz, got $fs"))
+    n_window = min(length(signal), round(Int, 2 * fs))      # 2 s: a resolution of 0.5 Hz
+    spectrum = welch_pgram(Float64.(signal), n_window; fs)
+    fitted = 5 .<= freq(spectrum) .<= 45
+    frequencies, log_power = freq(spectrum)[fitted], log.(power(spectrum)[fitted])
+    line = [ones(length(frequencies)) log.(frequencies)]
+    above_line = log_power .- line * (line \ log_power)
+    in_band = findall(f -> band[1] <= f <= band[2], frequencies)
+    return frequencies[in_band[argmax(above_line[in_band])]]
 end
 
 """
@@ -146,7 +207,7 @@ Find the bursts of one recording sampled at `fs` Hz:
 
 1. resample to `new_fs` Hz and scale to unit standard deviation, so the
    amplitudes of recordings in different units can be compared;
-2. band-pass to `band` and take the amplitude envelope;
+2. take the amplitude in `band` over time;
 3. set the threshold from this recording's own envelope;
 4. join bursts separated by short gaps and drop short bursts.
 
@@ -157,26 +218,40 @@ ranges at `new_fs`), `envelope`, `threshold` and `fs` (= `new_fs`).
 |-------------------|---------------|-----------------------------------------------------|
 | `new_fs`          | 100           | rate the analysis runs at (Hz)                      |
 | `band`            | (13, 30)      | frequency band (Hz)                                 |
+| `envelope`        | `:wavelet`    | `:wavelet` ([`wavelet_envelope`](@ref)) or `:hilbert` ([`band_envelope`](@ref)) |
+| `peak_halfwidth`  | 0             | above 0: use only this many Hz either side of the signal's own [`beta_peak`](@ref) in `band` |
 | `rule`            | `:percentile` | `:percentile` or `:median`, see [`envelope_threshold`](@ref) |
 | `percentile`      | 75            | threshold with `rule = :percentile`                 |
 | `median_multiple` | 1.5           | threshold with `rule = :median`                     |
 | `min_duration_ms` | 100           | shorter bursts are dropped (100 ms: 2 cycles at 20 Hz) |
 | `merge_gap_ms`    | 0             | bursts this close together are joined (0: never)    |
-| `filter_order`    | 4             | order of the Butterworth filter                     |
+| `filter_order`    | 4             | order of the Butterworth filter of `:hilbert`       |
 
 Throws an `ArgumentError` for a signal that is constant or holds NaN or Inf.
 """
 function detect_bursts(signal::AbstractVector{<:Real}, fs::Real; new_fs::Real = 100, band = (13, 30),
+                       envelope::Symbol = :wavelet, peak_halfwidth::Real = 0,
                        rule::Symbol = :percentile, percentile::Real = 75, median_multiple::Real = 1.5,
                        min_duration_ms::Real = 100, merge_gap_ms::Real = 0, filter_order::Integer = 4)
     problem = signal_problem(signal)
     isempty(problem) || throw(ArgumentError(problem))
     resampled = resample_signal(signal, fs, new_fs)
     resampled ./= std(resampled)
-    envelope = band_envelope(resampled, new_fs; band, filter_order)
-    threshold = envelope_threshold(envelope; rule, percentile, median_multiple)
-    bursts = find_bursts(envelope, threshold, new_fs; min_duration_ms, merge_gap_ms)
-    return (; burst_statistics(bursts, envelope, new_fs)..., bursts, envelope, threshold, fs = Float64(new_fs))
+    if peak_halfwidth > 0
+        peak = beta_peak(resampled, new_fs; band)
+        band = (peak - peak_halfwidth, peak + peak_halfwidth)
+    end
+    amplitude = if envelope === :wavelet
+        wavelet_envelope(resampled, new_fs; band)
+    elseif envelope === :hilbert
+        band_envelope(resampled, new_fs; band, filter_order)
+    else
+        throw(ArgumentError("envelope must be :wavelet or :hilbert, got $(repr(envelope))"))
+    end
+    threshold = envelope_threshold(amplitude; rule, percentile, median_multiple)
+    bursts = find_bursts(amplitude, threshold, new_fs; min_duration_ms, merge_gap_ms)
+    return (; burst_statistics(bursts, amplitude, new_fs)..., bursts, envelope = amplitude, threshold,
+            fs = Float64(new_fs))
 end
 
 """

@@ -24,7 +24,8 @@
 #                   size of the error in brackets. The planted start and end are where the burst
 #                   is at half of its peak.
 #   - ms, per s, amplitude: the burst statistics, to compare with the MEG's.
-# The settings of both methods come from config/ga/bursts.toml.
+# The settings of both methods come from config/ga/bursts.toml. "peak band" is the
+# threshold method on 3 Hz either side of each signal's own beta peak.
 
 const LOG_NAME = "burst_hit_test_log.txt"
 include(joinpath(@__DIR__, "..", "src", "setup", "init.jl"))
@@ -93,10 +94,10 @@ middle(values) = isempty(values) ? NaN : median(values)
 whole_ms(x) = isfinite(x) ? string(round(Int, 1000x)) : "-"
 
 n_regions = parse(Int, get(script_args(), 1, "24"))
-with_median_rule = merge(burst_options.threshold, (rule = :median, median_multiple = 2.0))
+around_peak = merge(burst_options.threshold, (; peak_halfwidth = 3.0))
 methods = ["HMM" => merge(burst_options, (; method = :hmm)),
            "threshold" => merge(burst_options, (; method = :threshold)),
-           "2 x median" => merge(burst_options, (; method = :threshold, threshold = with_median_rule))]
+           "peak band" => merge(burst_options, (; method = :threshold, threshold = around_peak))]
 println("$n_regions signals of $SECONDS s per strength; threshold settings: ",
         join(("$key = $value" for (key, value) in pairs(burst_options.threshold)), ", "), "\n")
 println(rpad("strength", 10), rpad("method", 12), rpad("hits (chance)", 15), rpad("false", 7), rpad("false/min", 11),
