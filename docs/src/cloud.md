@@ -115,6 +115,16 @@ recording gets its own run. `run` again with other arguments restarts the
 service with them: runs that were going stop and carry on from their latest
 finished generation the next time they are asked for.
 
+For a fresh run that leaves the old ones alone, give it its own folder name:
+
+    cloud/gcp.sh run pooled --output.out_dir=GA_data_threshold_igaps \
+        --bursts.method=threshold --genotype.gap_junctions=inhibitory
+
+writes to `GA_data_threshold_igaps_pooled/` (`cloud/gcp.sh log
+GA_data_threshold_igaps_pooled` follows it, `status` and `pull` include it).
+The threshold method needs its own MEG reference (see [Threshold burst
+method](@ref)): make it on your computer and `push` it first.
+
 The runs are a system service (`ga-runs`) on the VM, not tied to your SSH
 session, so you can switch your computer off. They start again whenever the
 VM boots, until you `halt` them. Output on the VM goes to

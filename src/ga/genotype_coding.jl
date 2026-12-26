@@ -5,6 +5,9 @@
 # coded linearly. Mutation, crossover and the parameter sweep work on the
 # genes, so they use this coding. (Random phenotypes are drawn uniformly
 # between the bounds; see random_mass_model_parameters.)
+#
+# Parameters held at a fixed value (FIXED_PARAMS, e.g. the gap junctions that
+# `[genotype] gap_junctions = "inhibitory"` turns off) have no gene at all.
 
 """The parameters currently coded on a log10 scale (set with `set_log_scaled!`)."""
 const LOG_SCALED = Set{Symbol}(DEFAULT_LOG_SCALED)
@@ -44,6 +47,28 @@ end
 """True if parameter `name` is coded on a log10 scale."""
 is_log_scaled(name::Symbol) = name in LOG_SCALED
 
+"""The parameters held at a fixed value, which have no gene (set with `set_gap_junctions!`)."""
+const FIXED_PARAMS = Dict{Symbol,Float64}()
+
+"""Which gap junctions the model may have, and the ones each choice holds at 0."""
+const GAP_JUNCTION_CHOICES = Dict("all" => Symbol[], "inhibitory" => [:κVEE, :κVEI])
+
+"""
+    set_gap_junctions!(choice) -> FIXED_PARAMS
+
+Choose which gap junctions are fitted: `"all"` (E-E, E-I and I-I), or
+`"inhibitory"` (I-I only: κVEE and κVEI are 0 and have no gene).
+"""
+function set_gap_junctions!(choice::AbstractString)
+    haskey(GAP_JUNCTION_CHOICES, choice) || throw(ArgumentError("unknown gap_junctions \"$choice\""))
+    empty!(FIXED_PARAMS)
+    foreach(name -> FIXED_PARAMS[name] = 0.0, GAP_JUNCTION_CHOICES[choice])
+    return FIXED_PARAMS
+end
+
+"""The parameters that have a gene, in chromosome order: `GA_PARAM_ORDER` without the fixed ones."""
+fitted_params() = [name for name in GA_PARAM_ORDER if !haskey(FIXED_PARAMS, name)]
+
 """Gene in [0, 1] for value `value` of parameter `name`."""
 function encode_param(name::Symbol, value::Real)
     low, high = PARAM_BOUNDS[name]
@@ -62,14 +87,15 @@ function decode_param(name::Symbol, gene::Real)
     return low + gene * (high - low)
 end
 
-"""The chromosome (genes in `GA_PARAM_ORDER`) for a set of parameters."""
+"""The chromosome (one gene per parameter in `fitted_params()`) for a set of parameters."""
 encode_params(params::MassModelParameters) =
-    [encode_param(name, getfield(params, name)) for name in GA_PARAM_ORDER]
+    [encode_param(name, getfield(params, name)) for name in fitted_params()]
 
-"""The parameters coded by a chromosome."""
+"""The parameters coded by a chromosome; the ones without a gene get their fixed value."""
 function decode_params(chromosome::AbstractVector{<:Real})
-    length(chromosome) == length(GA_PARAM_ORDER) || throw(ArgumentError(
-        "chromosome has $(length(chromosome)) genes, expected $(length(GA_PARAM_ORDER))"))
-    return MassModelParameters(; (name => decode_param(name, chromosome[i])
-                                  for (i, name) in enumerate(GA_PARAM_ORDER))...)
+    names = fitted_params()
+    length(chromosome) == length(names) || throw(ArgumentError(
+        "chromosome has $(length(chromosome)) genes, expected $(length(names))"))
+    return MassModelParameters(; FIXED_PARAMS...,
+                               (name => decode_param(name, gene) for (name, gene) in zip(names, chromosome))...)
 end

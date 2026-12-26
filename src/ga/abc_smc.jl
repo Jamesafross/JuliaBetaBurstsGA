@@ -62,7 +62,7 @@ function prior_to_chromosome(point::AbstractVector{<:Real}, prior::AbstractStrin
     prior == "genes" && return collect(Float64, point)
     prior == "parameters" || throw(ArgumentError("unknown ABC prior \"$prior\"; use one of $ABC_PRIORS"))
     return [encode_param(name, low + u * (high - low))
-            for (u, name) in zip(point, GA_PARAM_ORDER) for (low, high) in (PARAM_BOUNDS[name],)]
+            for (u, name) in zip(point, fitted_params()) for (low, high) in (PARAM_BOUNDS[name],)]
 end
 
 """
@@ -74,7 +74,7 @@ function chromosome_to_prior(chromosome::AbstractVector{<:Real}, prior::Abstract
     prior == "genes" && return collect(Float64, chromosome)
     prior == "parameters" || throw(ArgumentError("unknown ABC prior \"$prior\"; use one of $ABC_PRIORS"))
     return [(decode_param(name, gene) - low) / (high - low)
-            for (gene, name) in zip(chromosome, GA_PARAM_ORDER) for (low, high) in (PARAM_BOUNDS[name],)]
+            for (gene, name) in zip(chromosome, fitted_params()) for (low, high) in (PARAM_BOUNDS[name],)]
 end
 
 """
@@ -280,7 +280,7 @@ function abc_generation(score_batch::Function, previous::Union{ABCPopulation,Not
         n_proposed >= max_proposals && return (nothing, n_proposed)
         batch += 1
         rng = Xoshiro(hash((seed, gen, batch, "abc proposals")))
-        points = [previous === nothing ? rand(rng, length(GA_PARAM_ORDER)) : propose(rng, previous, kernel)
+        points = [previous === nothing ? rand(rng, length(fitted_params())) : propose(rng, previous, kernel)
                   for _ in 1:batch_size]
         scores = score_batch([prior_to_chromosome(point, prior) for point in points], batch, epsilon)
         n_proposed += batch_size

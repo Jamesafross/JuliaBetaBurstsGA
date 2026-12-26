@@ -59,6 +59,9 @@ const CONFIG_SCHEMA = Dict{String,Vector{ConfigKey}}(
     "genotype" => [
         ConfigKey("log_scale", Vector{String}, String.(collect(DEFAULT_LOG_SCALED));
                   check = allunique, rule = "no repeats"),
+        # which gap junctions are fitted: "all", or "inhibitory" (κVEE and κVEI held at 0, no gene)
+        ConfigKey("gap_junctions", String, "all"; check = in(("all", "inhibitory")),
+                  rule = "\"all\" or \"inhibitory\""),
     ],
     "ga" => [
         ConfigKey("num_generations", Int, REQUIRED; check = >=(1), rule = "≥ 1"),
@@ -391,6 +394,8 @@ function cross_checks(cfg)
         "(hmm.trial_length = $(hmm["trial_length"]) s)")
     for name in sweep["vary"]
         name in string.(GA_PARAM_ORDER) || push!(problems, "sweep.vary: unknown parameter \"$name\"")
+        Symbol(name) in GAP_JUNCTION_CHOICES[cfg["genotype"]["gap_junctions"]] && push!(problems,
+            "sweep.vary: \"$name\" is held at 0 by genotype.gap_junctions = \"$(cfg["genotype"]["gap_junctions"])\"")
     end
 
     weights = fitness["weights"]
@@ -718,6 +723,23 @@ function keep_bursts_of_run!(cfg::AbstractDict, run_dir::AbstractString; args = 
     for (key, value) in get(saved, "threshold", Dict{String,Any}())
         given("threshold", key) || (cfg["threshold"][key] = value)
     end
+    return cfg
+end
+
+"""
+    keep_gap_junctions_of_run!(cfg, run_dir; args = String[]) -> cfg
+
+When a run is carried on, keep the `[genotype] gap_junctions` it started
+with: the one in `run_dir/config_latest.toml`, or `"all"` for a run saved
+before there was a choice. A `--genotype.gap_junctions=...` in `args` still
+wins. Nothing changes if `run_dir` holds no saved config (a new run).
+"""
+function keep_gap_junctions_of_run!(cfg::AbstractDict, run_dir::AbstractString; args = String[])
+    saved_path = joinpath(run_dir, "config_latest.toml")
+    isfile(saved_path) || return cfg
+    any(arg -> startswith(arg, "--genotype.gap_junctions="), args) && return cfg
+    saved_genotype = get(TOML.parsefile(saved_path), "genotype", Dict{String,Any}())
+    cfg["genotype"]["gap_junctions"] = get(saved_genotype, "gap_junctions", "all")
     return cfg
 end
 

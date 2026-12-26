@@ -34,6 +34,7 @@ println("Genes run 0-1 between the bounds; flagged when over half the best are w
 println(rpad("parameter", 10), rpad("bounds", 18), rpad("lowest", 11), rpad("median", 11), rpad("highest", 11),
         rpad("genes (low median high)", 26), rpad("spread", 8), "flag")
 for (i, name) in enumerate(GA_PARAM_ORDER)
+    haskey(FIXED_PARAMS, name) && continue   # held at a fixed value: no gene
     values = [phenotype.param_vec[i] for phenotype in top]
     genes = [encode_param(name, phenotype.param_vec[i]) for phenotype in top]
     low, high = PARAM_BOUNDS[name]

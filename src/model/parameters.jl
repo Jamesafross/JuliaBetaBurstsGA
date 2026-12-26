@@ -25,12 +25,13 @@ params_to_vector(params::MassModelParameters) = [getfield(params, name) for name
 Parameters drawn uniformly between their bounds (on a linear scale, also
 for the log-coded parameters: drawing those log-uniformly gave far more
 blow-ups and burst-free phenotypes, 60% of random phenotypes against 27%).
+Parameters in `FIXED_PARAMS` get their fixed value.
 """
 function random_mass_model_parameters(rng::AbstractRNG = Random.default_rng())
     values = Dict{Symbol,Float64}()
     for name in GA_PARAM_ORDER
         low, high = PARAM_BOUNDS[name]
-        values[name] = low + (high - low) * rand(rng)
+        values[name] = get(FIXED_PARAMS, name, low + (high - low) * rand(rng))
     end
     return MassModelParameters(; (name => values[name] for name in GA_PARAM_ORDER)...)
 end

@@ -202,6 +202,43 @@ end
     @test_throws ConfigError load_config(ga_dir; use_local = false)
 end
 
+@testset "inhibitory gap junctions only" begin
+    @test load_config(; use_local = false)["genotype"]["gap_junctions"] == "all"
+    @test_throws Exception load_config(; use_local = false, args = ["--genotype.gap_junctions=some"])
+    inhibitory = ["--genotype.gap_junctions=inhibitory"]
+    @test_throws Exception load_config(; use_local = false, args = [inhibitory; "--sweep.vary=[\"κVEE\"]"])
+    old_fit = random_phenotype()                 # fitted with every gap junction
+    @test length(old_fit.chromosome) == 25
+    try
+        set_gap_junctions!("inhibitory")
+        @test length(fitted_params()) == 23 && :κVII in fitted_params()
+        no_gaps(ph) = ph.params.κVEE == 0 && ph.params.κVEI == 0
+        parents = [random_phenotype() for _ in 1:4]
+        @test all(ph -> no_gaps(ph) && length(ph.chromosome) == 23, parents)
+        @test allunique(ph.params.κVII for ph in parents)
+        children = make_children(parents, 10, 1; mutation_rate = 0.5, mutation_strength = 0.3)
+        @test all(no_gaps, children) && all(no_gaps, local_random_phenotypes(5, parents, parents; spread = 0.2, birth_gen = 1))
+        @test params_to_vector(decode_params(parents[1].chromosome)) ≈ parents[1].param_vec
+        # an older fit loses its E-E and E-I gap junctions and keeps the rest
+        without = decode_params(encode_params(old_fit.params))
+        @test without.κVEE == 0 && without.κVEI == 0 && without.κVII ≈ old_fit.params.κVII && without.τI ≈ old_fit.params.τI
+        @test length(prior_to_chromosome(fill(0.5, 23), "parameters")) == 23
+        @test fmt_gap_junctions() == "I-I"
+    finally
+        set_gap_junctions!("all")
+    end
+    @test length(fitted_params()) == 25 && fmt_gap_junctions() == "E-E, E-I, I-I"
+
+    # a run that is carried on keeps its choice; one older than the setting has them all
+    run_dir = mktempdir()
+    kept(args = String[]) = keep_gap_junctions_of_run!(load_config(; use_local = false, args), run_dir; args)["genotype"]["gap_junctions"]
+    @test kept(inhibitory) == "inhibitory"       # a new run
+    save_config_used(load_config(; use_local = false, args = inhibitory), run_dir)
+    @test kept() == "inhibitory" && kept(["--genotype.gap_junctions=all"]) == "all"
+    write(joinpath(run_dir, "config_latest.toml"), "[genotype]\nlog_scale = []\n")
+    @test kept() == "all"
+end
+
 @testset "early stopping settings" begin
     es = (enabled = true, first_trials = 2, margin = 1.5, quantile = 0.5, min_reference = 3)
     @test early_stop_cutoff([1.0, 2.0], Float64[], es) == Inf
