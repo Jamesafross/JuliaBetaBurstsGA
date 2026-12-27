@@ -38,6 +38,10 @@ exactly as in the GA.
 | `sweep.toml`    | `[sweep]`: scripts/network_sweep.jl                                       |
 | `node_differences.toml` | `[node_differences]`: scripts/node_differences.jl                 |
 
+## Starting nodes: `config/nodes/`
+
+Nodes to start a network sweep or fit from (see `config/nodes/README.md`).
+
 ## Changing a setting
 
 - For one run: `--section.key=value` on the command line, e.g.
