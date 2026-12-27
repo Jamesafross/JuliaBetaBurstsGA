@@ -52,8 +52,8 @@ do, the one written to most recently.
 
 The figure is saved in the phenotype's folder as beta_fc.png unless --out
 is given. Region names come from region_labels.txt and the MEG AEC from
-meg_beta_aec.csv in the fit folder, both written when network_fit.jl starts. Remember the MEG region order is not confirmed (config/network
-connectome.region_order).
+meg_beta_aec.csv in the fit folder, both written when network_fit.jl starts. The MEG region order
+(connectome.region_order in config/network) was confirmed with scripts/check_meg_region_order.jl.
 """
 
 import argparse
@@ -146,7 +146,7 @@ def draw_matrix(axis, figure, matrix, title, labels):
     shown = matrix.astype(float).copy()
     np.fill_diagonal(shown, np.nan)
     low, high = colour_limits(matrix)
-    image = axis.imshow(shown, cmap="viridis", vmin=low, vmax=high, interpolation="nearest")
+    image = axis.imshow(shown, cmap="inferno", vmin=low, vmax=high, interpolation="nearest")
     figure.colorbar(image, ax=axis, fraction=0.046, pad=0.04)
     split = hemisphere_split(labels)
     if split is not None:
@@ -195,7 +195,7 @@ def draw_circle(axis, aec, labels, edge_fraction):
     n_edges = max(1, int(round(edge_fraction * strengths.size)))
     strongest = np.argsort(np.nan_to_num(strengths, nan=-np.inf))[::-1][:n_edges]
     low, high = strengths[strongest].min(), strengths[strongest].max()
-    colour_map = plt.get_cmap("viridis")
+    colour_map = plt.get_cmap("inferno")
     for k in strongest[::-1]:                  # strongest drawn last, on top
         a, b = rows[k], columns[k]
         shade = (strengths[k] - low) / (high - low) if high > low else 1.0
