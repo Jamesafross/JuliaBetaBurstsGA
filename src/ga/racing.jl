@@ -57,13 +57,14 @@ function meg_reference(meg_data_dir::AbstractString; stats = (:duration, :power,
                        scale::Symbol = :meg_std, weights = ntuple(_ -> 1.0, length(stats)),
                        recording::Integer = 0, width_weight::Real = 0.0,
                        width_weights = ntuple(_ -> 1.0, length(stats)), e_beta_weight::Real = 0.0,
-                       e_beta_band = (13.0, 30.0), beta_share_target::Real = 0.0)
+                       e_beta_band = (13.0, 30.0), beta_share_target::Real = 0.0,
+                       near_hopf_weight::Real = 0.0, near_hopf_decay_rate::Real = 3.0)
     values = [read_meg_stat(joinpath(meg_data_dir, "real_data_$(stat_suffix(name)).txt"), recording)
               for name in stats]
     divisors = [stat_scale(v, scale) for v in values]
     return (; stats = Tuple(stats), values, divisors, weights = collect(Float64, weights),
             width_weight = Float64(width_weight), width_weights = collect(Float64, width_weights),
-            e_beta_weight = Float64(e_beta_weight))
+            e_beta_weight = Float64(e_beta_weight), near_hopf_weight = Float64(near_hopf_weight))
 end
 
 """
@@ -85,6 +86,7 @@ function fitness_of_trials(meg, burst_stats, trials::AbstractVector{<:Integer})
         end
     end
     meg.e_beta_weight > 0 && (total += meg.e_beta_weight * e_beta_term(burst_stats.e_beta[trials]))
+    meg.near_hopf_weight > 0 && (total += meg.near_hopf_weight * mean(burst_stats.near_hopf[trials]))
     return total
 end
 
@@ -286,9 +288,10 @@ an error message (`nothing` if all went well; then the statistics are
 function run_racing_round(phenotypes, solver, sampling_rate, trials::AbstractUnitRange; seed)
     jobs = [(k, trial) for k in eachindex(phenotypes) for trial in trials]
     results = Vector{Any}(undef, length(jobs))
+    near_hopf = near_hopf_of.(phenotypes)
     Threads.@threads :dynamic for job in eachindex(jobs)
         k, trial = jobs[job]
-        results[job] = run_one_trial(phenotypes[k], solver, sampling_rate, trial; seed)
+        results[job] = run_one_trial(phenotypes[k], solver, sampling_rate, trial; seed, near_hopf = near_hopf[k])
     end
     burst_stats = Vector{Any}(nothing, length(phenotypes))
     errors = Vector{Union{Nothing,String}}(nothing, length(phenotypes))
@@ -315,13 +318,14 @@ bursts (not threaded: `run_racing_round` runs many trials at once).
 Returns its burst statistics, `:blew_up` if the simulation blew up, or a
 short error message if something failed.
 """
-function run_one_trial(phenotype::Phenotype, solver::SolverParameters, sampling_rate, trial::Integer; seed)
+function run_one_trial(phenotype::Phenotype, solver::SolverParameters, sampling_rate, trial::Integer; seed,
+                       near_hopf = near_hopf_of(phenotype))
     stage = "simulation"
     try
         signal, e_beta = simulate_trials(phenotype, solver, trial:trial; seed)
         all(isfinite, signal) || return :blew_up
         stage = "burst detection"
-        return burst_stats_of_trials(signal, sampling_rate, trial:trial; threaded = false, e_beta)
+        return burst_stats_of_trials(signal, sampling_rate, trial:trial; threaded = false, e_beta, near_hopf)
     catch e
         e isa InterruptException && rethrow()
         return "$stage failed on trial $trial: $(first(sprint(showerror, e), 120))"

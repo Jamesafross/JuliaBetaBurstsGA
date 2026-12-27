@@ -9,7 +9,8 @@
 # still computed and saved, but count towards the total only from then on
 # (`WIDTH_TERMS_COUNT`, `fitness_total`). Optionally ([fitness] e_beta_weight
 # > 0) an E-beta term asks the E population to take part in the beta rhythm
-# (src/model/e_beta.jl).
+# (src/model/e_beta.jl), and ([fitness] near_hopf_weight > 0) a near-Hopf term for a
+# node close to the onset of a beta oscillation (src/model/near_hopf.jl).
 #
 # Each statistic can be the raw one ("duration") or its excess over noise with
 # the signal's own spectrum ("duration_excess", src/bursts/burst_noise.jl), for
@@ -81,6 +82,10 @@ Fitness settings from the optional `[fitness]` section in config/ga/fitness.toml
 - `beta_share_target`: the `beta_rhythm_share` the unfiltered output should have, also part of
   the E-beta term (`beta_rhythm_score`). 0 (the default without a `[fitness]`
   section): not asked for.
+- `near_hopf_weight`: the weight of the near-Hopf term (`near_hopf_penalty`, with
+  `e_beta_band` as its band), named `near_hopf`. 0 (the default without a
+  `[fitness]` section) turns it off.
+- `near_hopf_decay_rate`: the decay rate (per second) up to which that term is 0.
 
 `[fitness] width_from_generation` is not in here: the GA reads it
 (`ga_settings_from_config`) and switches the width terms on with
@@ -98,8 +103,10 @@ function fitness_options_from_config(cfg::AbstractDict)
     e_beta_weight = Float64(get(section, "e_beta_weight", 0.0))
     e_beta_band = Tuple(Float64.(get(section, "e_beta_band", [13.0, 30.0])))
     beta_share_target = Float64(get(section, "beta_share_target", 0.0))
+    near_hopf_weight = Float64(get(section, "near_hopf_weight", 0.0))
+    near_hopf_decay_rate = Float64(get(section, "near_hopf_decay_rate", 3.0))
     return (; stats, scale, weights, recording, width_weight, width_weights, e_beta_weight, e_beta_band,
-            beta_share_target)
+            beta_share_target, near_hopf_weight, near_hopf_decay_rate)
 end
 
 """
@@ -126,16 +133,17 @@ function fitness_total(terms::NamedTuple)
 end
 
 """
-    fitness_term_names(stats, width_weight, e_beta_weight = 0) -> Tuple of Symbols
+    fitness_term_names(stats, width_weight, e_beta_weight = 0, near_hopf_weight = 0) -> Tuple of Symbols
 
 The names of the separate fitness terms, in order: one per statistic in
 `stats`, then, if `width_weight > 0`, one width term per statistic named
 `<stat>_width` (e.g. `:duration_width`), then, if `e_beta_weight > 0`, the
-E-beta term `:e_beta`.
+E-beta term `:e_beta`, then, if `near_hopf_weight > 0`, the near-Hopf term `:near_hopf`.
 """
-function fitness_term_names(stats, width_weight::Real, e_beta_weight::Real = 0.0)
+function fitness_term_names(stats, width_weight::Real, e_beta_weight::Real = 0.0, near_hopf_weight::Real = 0.0)
     names = width_weight > 0 ? (Tuple(stats)..., (width_term_name(name) for name in stats)...) : Tuple(stats)
-    return e_beta_weight > 0 ? (names..., :e_beta) : names
+    e_beta_weight > 0 && (names = (names..., :e_beta))
+    return near_hopf_weight > 0 ? (names..., :near_hopf) : names
 end
 
 """The name of the width term of statistic `name`, e.g. `:duration` -> `:duration_width`."""
@@ -198,7 +206,8 @@ end
 
 """
     fitness_terms(meg_data_dir, model_data_dir; stats, scale, weights, recording, width_weight,
-                  width_weights, e_beta_weight, e_beta_band, beta_share_target) -> NamedTuple
+                  width_weights, e_beta_weight, e_beta_band, beta_share_target,
+                  near_hopf_weight, near_hopf_decay_rate) -> NamedTuple
 
 The weighted, scaled Wasserstein-1 distance between the MEG and model
 distributions of each statistic in `stats` (MEG: all recordings, or only
@@ -208,13 +217,16 @@ its `width_weights` factor), named `<stat>_width`. If `e_beta_weight > 0`,
 also the E-beta term, `e_beta_weight` × `e_beta_term` of the ratios saved in
 `model_data_dir/E_BETA_FILE`, named `e_beta` (`e_beta_band` and `beta_share_target`
 are used when the ratios are computed, not here). The names are
-`fitness_term_names(stats, width_weight, e_beta_weight)`.
+`fitness_term_names(stats, width_weight, e_beta_weight, near_hopf_weight)`. If
+`near_hopf_weight > 0`, the last term is `near_hopf_weight` × the penalty saved in
+`model_data_dir/NEAR_HOPF_FILE`, named `near_hopf`.
 """
 function fitness_terms(meg_data_dir::AbstractString, model_data_dir::AbstractString;
                        stats = (:duration, :power, :num_bursts), scale::Symbol = :meg_std,
                        weights = ntuple(_ -> 1.0, length(stats)), recording::Integer = 0,
                        width_weight::Real = 0.0, width_weights = ntuple(_ -> 1.0, length(stats)),
-                       e_beta_weight::Real = 0.0, e_beta_band = (13.0, 30.0), beta_share_target::Real = 0.0)
+                       e_beta_weight::Real = 0.0, e_beta_band = (13.0, 30.0), beta_share_target::Real = 0.0,
+                       near_hopf_weight::Real = 0.0, near_hopf_decay_rate::Real = 3.0)
     length(weights) == length(stats) || throw(ArgumentError(
         "fitness weights ($(length(weights))) and stats ($(length(stats))) differ in length"))
     length(width_weights) == length(stats) || throw(ArgumentError(
@@ -237,8 +249,10 @@ function fitness_terms(meg_data_dir::AbstractString, model_data_dir::AbstractStr
         ratios = vec(Float64.(readdlm(joinpath(model_data_dir, E_BETA_FILE))))
         push!(e_beta_terms, e_beta_weight * e_beta_term(ratios))
     end
-    names = fitness_term_names(stats, width_weight, e_beta_weight)
-    return NamedTuple{names}(Tuple(vcat(distance_terms, width_terms, e_beta_terms)))
+    near_hopf_terms = near_hopf_weight > 0 ?
+        [near_hopf_weight * mean(readdlm(joinpath(model_data_dir, NEAR_HOPF_FILE)))] : Float64[]
+    names = fitness_term_names(stats, width_weight, e_beta_weight, near_hopf_weight)
+    return NamedTuple{names}(Tuple(vcat(distance_terms, width_terms, e_beta_terms, near_hopf_terms)))
 end
 
 """

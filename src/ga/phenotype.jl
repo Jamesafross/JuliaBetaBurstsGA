@@ -19,12 +19,23 @@ function new_phenotype(chromosome::AbstractVector{<:Real}; birth_gen::Integer,
 end
 
 """
-    random_phenotype(; birth_gen = 0) -> Phenotype
+    random_phenotype(; birth_gen = 0, options = fitness_options) -> Phenotype
 
 A phenotype with every parameter drawn uniformly from its range in
-`PARAM_BOUNDS`.
+`PARAM_BOUNDS`. With `[fitness] near_hopf_weight` above 0 it is the one with the lowest
+near-Hopf penalty (`near_hopf_of`) of `NEAR_HOPF_DRAWS` such draws, since few are near
+the bifurcation and checking one takes milliseconds, not a simulation.
 """
-function random_phenotype(; birth_gen::Int = 0)
+function random_phenotype(; birth_gen::Int = 0, options = fitness_options)
+    get(options, :near_hopf_weight, 0.0) > 0 || return drawn_phenotype(birth_gen)
+    return argmin(phenotype -> near_hopf_of(phenotype; options), [drawn_phenotype(birth_gen) for _ in 1:NEAR_HOPF_DRAWS])
+end
+
+"""How many random draws `random_phenotype` picks from when the fitness has a near-Hopf term."""
+const NEAR_HOPF_DRAWS = 30
+
+"""One phenotype drawn uniformly from `PARAM_BOUNDS`."""
+function drawn_phenotype(birth_gen::Integer)
     params = random_mass_model_parameters()
     return Phenotype(params, params_to_vector(params), encode_params(params), Float64[],
                      0, birth_gen, false)

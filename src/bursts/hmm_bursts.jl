@@ -123,13 +123,17 @@ next to its burst statistics. There is no MEG counterpart.
 """
 const E_BETA_FILE = "pop_current_e_beta.txt"
 
+"""File with a phenotype's near-Hopf penalty (`near_hopf_penalty`), before its weight."""
+const NEAR_HOPF_FILE = "pop_current_near_hopf.txt"
+
 """
     write_burst_stats(dir, stats; prefix = "pop_current")
 
 Write each statistic as one space-delimited row to
 `dir/<prefix>_<suffix>.txt`, the format `calculate_fitness` reads, and, if
 `stats` has them, the excess statistics (`EXCESS_STAT_SUFFIXES`) in the same way
-and the trials' E-beta ratios to `dir/E_BETA_FILE`.
+and the trials' E-beta ratios to `dir/E_BETA_FILE` and the near-Hopf penalty to
+`dir/NEAR_HOPF_FILE`.
 """
 function write_burst_stats(dir::AbstractString, stats; prefix::AbstractString = "pop_current")
     mkpath(dir)
@@ -137,6 +141,7 @@ function write_burst_stats(dir::AbstractString, stats; prefix::AbstractString = 
         writedlm(joinpath(dir, "$(prefix)_$(stat_suffix(name)).txt"), permutedims(getproperty(stats, name)), ' ')
     end
     haskey(stats, :e_beta) && write_e_beta(dir, stats.e_beta)
+    haskey(stats, :near_hopf) && write_near_hopf(dir, first(stats.near_hopf))
     return dir
 end
 
@@ -148,3 +153,6 @@ Write the trials' E-beta ratios as one space-delimited row to `dir/E_BETA_FILE`
 """
 write_e_beta(dir::AbstractString, e_beta) =
     writedlm(joinpath(dir, E_BETA_FILE), permutedims(collect(Float64, e_beta)), ' ')
+
+"""Write a phenotype's near-Hopf penalty to `dir/NEAR_HOPF_FILE`."""
+write_near_hopf(dir::AbstractString, penalty::Real) = writedlm(joinpath(dir, NEAR_HOPF_FILE), penalty)

@@ -88,6 +88,8 @@ EXCESS_STATS = {f"{stat}_excess": (f"{suffix}_excess", f"{title}\n(above noise)"
 
 # the trials' E-beta ratios of a phenotype (E_BETA_FILE in src/bursts/hmm_bursts.jl)
 E_BETA_FILE = "pop_current_e_beta.txt"
+# its near-Hopf penalty (NEAR_HOPF_FILE there)
+NEAR_HOPF_FILE = "pop_current_near_hopf.txt"
 
 
 # ----------------------------------------------------------------------------
@@ -251,6 +253,21 @@ def e_beta_term(folder):
     return float(np.mean(np.where(np.isfinite(ratios), np.maximum(0.0, 1 - ratios), 1.0)))
 
 
+def near_hopf_weight(run_dir):
+    """[fitness] near_hopf_weight from the run's saved config, 0 if it has none."""
+    path = os.path.join(run_dir, "config_latest.toml")
+    if tomllib is None or not os.path.isfile(path):
+        return 0.0
+    with open(path, "rb") as f:
+        return float(tomllib.load(f).get("fitness", {}).get("near_hopf_weight", 0.0))
+
+
+def near_hopf_term(folder):
+    """A phenotype's near-Hopf penalty (src/model/near_hopf.jl) before its weight, NaN if not saved."""
+    path = os.path.join(folder, NEAR_HOPF_FILE)
+    return float(np.loadtxt(path, ndmin=1).mean()) if os.path.isfile(path) else math.nan
+
+
 def noise_floor(meg, weights, width_weight, n_trials, n_draws=300, seed=0):
     """Mean fitness of a 'model' whose trials are drawn from the MEG values themselves.
 
@@ -313,6 +330,7 @@ def summarise_run(run_dir, meg, rank_by, top, first_gen, last_gen):
             "terms_median": terms_median,
             "width_best": width_best,
             "e_beta_best": e_beta_terms[0],
+            "near_hopf_best": near_hopf_term(scored[0]["folder"]),
             "e_beta_median": float(np.median(finite_e_beta)) if finite_e_beta else math.nan,
             "aec_best": scored[0]["aec_vs_meg"],
             "aec_median": finite_median(p["aec_vs_meg"] for p in scored),
@@ -336,6 +354,7 @@ def summarise_run(run_dir, meg, rank_by, top, first_gen, last_gen):
         "terms_median": {s: np.array([r["terms_median"][s] for r in rows]) for s in STATS},
         "width_best": {s: np.array([r["width_best"][s] for r in rows]) for s in STATS},
         "e_beta_best": np.array([r["e_beta_best"] for r in rows]),
+        "near_hopf_best": np.array([r["near_hopf_best"] for r in rows]),
         "e_beta_median": np.array([r["e_beta_median"] for r in rows]),
         "aec_best": np.array([r["aec_best"] for r in rows]),
         "aec_median": np.array([r["aec_median"] for r in rows]),
@@ -493,6 +512,7 @@ def main():
         print(f"{run_dir}: generations {summary['gen'][0]}-{summary['gen'][-1]}, "
               f"best {summary['ranks'][best, 0]:.4g} (gen {summary['gen'][best]})")
         weights, width_weight, e_beta_weight = fitness_settings(run_dir)
+        summary["near_hopf_weight"] = near_hopf_weight(run_dir)
         runs.append((label, RUN_COLOURS[n % len(RUN_COLOURS)], summary, weights, width_weight, e_beta_weight))
     if not runs:
         raise SystemExit("nothing to plot")
@@ -550,7 +570,13 @@ def main():
                 x = summary["gen"] if args.x == "gen" else summary["evals"]
                 draw_e_beta(e_beta_ax, x, summary, colour, e_beta_weight)
             e_beta_used = any(e_beta_weight > 0 for *_, e_beta_weight in runs)
-            style_term_axis(e_beta_ax, "E-beta term" if e_beta_used else "E-beta term\n(not in fitness)", x_label)
+            title = "E-beta term" if e_beta_used else "E-beta term\n(not in fitness)"
+            if any(summary["near_hopf_weight"] > 0 for _, _, summary, *_ in runs):
+                title += "\ndashed: near-Hopf term (best)"
+                for _, colour, summary, *_ in runs:
+                    x = summary["gen"] if args.x == "gen" else summary["evals"]
+                    e_beta_ax.plot(x, summary["near_hopf_weight"] * summary["near_hopf_best"], "--", color=colour, lw=1.5)
+            style_term_axis(e_beta_ax, title, x_label)
             if all(np.isnan(summary["e_beta_best"]).all() for _, _, summary, *_ in runs):
                 mark_empty(e_beta_ax, "not saved by this run")
             else:

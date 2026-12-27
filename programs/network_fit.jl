@@ -55,8 +55,9 @@ include(joinpath(@__DIR__, "..", "src", "setup", "init_network.jl"))
 
 const PENALTY_FITNESS = 1e9
 const ga_config = burst_config      # config/ga, with any --bursts.* or --threshold.* options
-# the network has no per-trial E-beta ratios (src/model/e_beta.jl), so no E-beta term
-const fitness_options = merge(fitness_options_from_config(ga_config), (; e_beta_weight = 0.0))
+# the network has no per-trial E-beta ratios (src/model/e_beta.jl), so no E-beta term, and no near-Hopf term,
+# which is about a node alone
+const fitness_options = merge(fitness_options_from_config(ga_config), (; e_beta_weight = 0.0, near_hopf_weight = 0.0))
 set_log_scaled!(ga_config["genotype"]["log_scale"])   # local parameters coded as in the GA
 
 config = network_config
