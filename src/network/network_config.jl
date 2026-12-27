@@ -92,6 +92,7 @@ const NETWORK_CONFIG_SCHEMA = Dict{String,Vector{ConfigKey}}(
                   check = v -> all(in(string.(GA_PARAM_ORDER)), v) && allunique(v),
                   rule = "distinct model parameter names ($(join(GA_PARAM_ORDER, ", ")))"),
         ConfigKey("difference_weight", Float64, 0.1; check = >=(0), rule = "≥ 0"),
+        ConfigKey("fit_to_inhibitory", Bool, false),
         ConfigKey("spread_parameters", Vector{String}, ["η_0E", "η_0I"];
                   check = v -> all(in(string.(GA_PARAM_ORDER)), v) && allunique(v),
                   rule = "distinct model parameter names ($(join(GA_PARAM_ORDER, ", ")))"),
@@ -228,6 +229,12 @@ function check_network_config(raw::AbstractDict)
             push!(problems, "fit: regional_parameters are fitted at one coupling and velocity, so set fixed_coupling = true")
         isempty(f["regional_parameters"]) || !checked["inhibitory_plasticity"]["enabled"] ||
             push!(problems, "fit: regional_parameters cannot be combined with inhibitory_plasticity, which tunes the regions itself")
+        if f["fit_to_inhibitory"]
+            isempty(f["regional_parameters"]) &&
+                push!(problems, "fit: fit_to_inhibitory only works in a fit region by region, so set regional_parameters too")
+            checked["coupling"]["to_inhibitory"] <= 1 ||
+                push!(problems, "fit: fit_to_inhibitory searches between 0 and 1, so start at a [coupling] to_inhibitory of at most 1")
+        end
         c = checked["fc_fit"]
         c["start_spread"] <= c["max_spread"] || push!(problems, "fc_fit: start_spread must be ≤ max_spread")
         c["measure"] != "eigenmodes" || c["target"] == "structure" ||

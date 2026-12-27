@@ -30,6 +30,9 @@
 # values of these parameters, fitted to the burst statistics of its own MEG
 # region (src/network/regional_fit.jl). To run or carry on from the result:
 # --heterogeneity.region_file=<out_dir>/generations/Gen<g>/Phenotype1/regional_parameters.csv
+# With --fit.fit_to_inhibitory=true the strength of the long-range input onto I is fitted too, one
+# value for the network. To run the result, also give that value (in the log and network1.json)
+# as --coupling.to_inhibitory.
 #
 # Each candidate is one network run (or [fit] num_trials runs): the burst
 # statistics of its 78 regions are pooled and scored like the trials of one
@@ -98,6 +101,8 @@ println("Network fit: $(number_of_regions(connectome)) regions, starting from $p
 if is_regional(fit_settings)
     println("  fitting $(join((g.name for g in genes), ", ")) region by region ($(length(genes)) per region), each region ",
             "to its own MEG region; local_parameters and spread_parameters are not used")
+    println("  long-range E-to-I strength ", fits_to_inhibitory(fit_settings) ? "fitted too, one value for the network, starting from " :
+            "held at ", config["coupling"]["to_inhibitory"])
     fit_settings.start_sigma > 0.01 && println("  WARNING: start_sigma $(fit_settings.start_sigma) makes the regions of every candidate so ",
             "different that the FC may be lost; 0.007 worked in tests")
 else

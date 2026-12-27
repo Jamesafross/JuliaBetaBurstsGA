@@ -432,6 +432,13 @@ the differences between regions.
 - **FC weight.** Start at 2. The regional parameters also change how strongly each region
   is connected, so with a large weight (10) the search can use them for the FC and leave the
   bursts as they were. Raise it if the FC falls.
+- **E-to-I coupling.** `--fit.fit_to_inhibitory=true` also fits `[coupling] to_inhibitory`, the
+  strength of the long-range input onto I: one value (0 to 1) for the whole network, starting
+  from the one in the config. It is ranked by the whole network's fitness. On
+  `config/nodes/igaps_fc.json` it mostly sets how strong the FC is, not its match: from 0 to 1 the mean
+  AEC fell from 0.68 to 0.28, while r stayed between 0.58 and 0.66 (highest around 0.4 to
+  0.75) and the bursts hardly changed. The fitness only sees r, so expect the fitted value to be
+  uncertain.
 - **Which parameters.** Regions with different beta frequencies lose their FC, so
   the parameters should change the bursts and not the frequency. That depends on
   the node: `./run scripts/regional_parameter_check.jl` tries every parameter
@@ -446,7 +453,8 @@ the differences between regions.
 - **Output.** Each phenotype folder also has `regional_parameters.csv`: every region's
   parameters, burst statistics next to the MEG's, and fitness. To run that network, or start
   another fit from it, give the file as `--heterogeneity.region_file=...`, with the same
-  `--model.phenotype`.
+  `--model.phenotype`. If the E-to-I coupling was fitted, give its value too
+  (`to_inhibitory` in the log and in `network1.json`), as `--coupling.to_inhibitory=...`.
 
 The MEG rows must be in the network's region order, otherwise every region is fitted
 to another region's bursts (`scripts/check_meg_region_order.jl`).
