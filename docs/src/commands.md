@@ -366,6 +366,8 @@ python scripts/plot_fitness.py GA_data_no_width
 # default) adds weight × mean over trials of max(0, 1 - ratio), ratio = beta fraction of the E rate's
 # power / beta fraction of the output's power (column Ebeta; each trial's ratio is saved in
 # Phenotype<i>/pop_current_e_beta.txt). 0 turns it off. restart.jl keeps the run's value (0 for older runs).
+# With [fitness] beta_share_target (0.5) the output's main rhythm must be beta too, before the 1-48 Hz filter:
+# otherwise a node that runs at 70 Hz can score well. Raise e_beta_weight to make the whole term count more.
 # ΔI now starts at 1 (was 0.02), so start a new run folder: old chromosomes decode to other ΔI values.
 ./run programs/main.jl --output.out_dir=GA_data_e_beta
 ./run programs/main.jl --fitness.e_beta_weight=0 --output.out_dir=GA_data_no_e_beta

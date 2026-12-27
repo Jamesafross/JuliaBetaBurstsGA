@@ -78,6 +78,9 @@ Fitness settings from the optional `[fitness]` section in config/ga/fitness.toml
   trials' `e_beta_ratio`s), named `e_beta`. 0 (the default without a
   `[fitness]` section) turns it off; the ratios are still saved.
 - `e_beta_band`: the beta band (Hz) of the E-beta ratio, default 13-30.
+- `beta_share_target`: the `beta_rhythm_share` the unfiltered output should have, also part of
+  the E-beta term (`beta_rhythm_score`). 0 (the default without a `[fitness]`
+  section): not asked for.
 
 `[fitness] width_from_generation` is not in here: the GA reads it
 (`ga_settings_from_config`) and switches the width terms on with
@@ -94,7 +97,9 @@ function fitness_options_from_config(cfg::AbstractDict)
     isempty(width_weights) && (width_weights = ntuple(_ -> 1.0, length(stats)))
     e_beta_weight = Float64(get(section, "e_beta_weight", 0.0))
     e_beta_band = Tuple(Float64.(get(section, "e_beta_band", [13.0, 30.0])))
-    return (; stats, scale, weights, recording, width_weight, width_weights, e_beta_weight, e_beta_band)
+    beta_share_target = Float64(get(section, "beta_share_target", 0.0))
+    return (; stats, scale, weights, recording, width_weight, width_weights, e_beta_weight, e_beta_band,
+            beta_share_target)
 end
 
 """
@@ -193,7 +198,7 @@ end
 
 """
     fitness_terms(meg_data_dir, model_data_dir; stats, scale, weights, recording, width_weight,
-                  width_weights, e_beta_weight, e_beta_band) -> NamedTuple
+                  width_weights, e_beta_weight, e_beta_band, beta_share_target) -> NamedTuple
 
 The weighted, scaled Wasserstein-1 distance between the MEG and model
 distributions of each statistic in `stats` (MEG: all recordings, or only
@@ -201,15 +206,15 @@ distributions of each statistic in `stats` (MEG: all recordings, or only
 per statistic (`width_term` × `width_weight` × the statistic's weight ×
 its `width_weights` factor), named `<stat>_width`. If `e_beta_weight > 0`,
 also the E-beta term, `e_beta_weight` × `e_beta_term` of the ratios saved in
-`model_data_dir/E_BETA_FILE`, named `e_beta` (`e_beta_band` is used when the
-ratios are computed, not here). The names are
+`model_data_dir/E_BETA_FILE`, named `e_beta` (`e_beta_band` and `beta_share_target`
+are used when the ratios are computed, not here). The names are
 `fitness_term_names(stats, width_weight, e_beta_weight)`.
 """
 function fitness_terms(meg_data_dir::AbstractString, model_data_dir::AbstractString;
                        stats = (:duration, :power, :num_bursts), scale::Symbol = :meg_std,
                        weights = ntuple(_ -> 1.0, length(stats)), recording::Integer = 0,
                        width_weight::Real = 0.0, width_weights = ntuple(_ -> 1.0, length(stats)),
-                       e_beta_weight::Real = 0.0, e_beta_band = (13.0, 30.0))
+                       e_beta_weight::Real = 0.0, e_beta_band = (13.0, 30.0), beta_share_target::Real = 0.0)
     length(weights) == length(stats) || throw(ArgumentError(
         "fitness weights ($(length(weights))) and stats ($(length(stats))) differ in length"))
     length(width_weights) == length(stats) || throw(ArgumentError(

@@ -1055,12 +1055,12 @@ end
     o = fitness_options_from_config(Dict{String,Any}())
     @test o == (stats = (:duration, :power, :num_bursts), scale = :meg_std, weights = (1.0, 1.0, 1.0),
                 recording = 0, width_weight = 0.0, width_weights = (1.0, 1.0, 1.0),
-                e_beta_weight = 0.0, e_beta_band = (13.0, 30.0))
+                e_beta_weight = 0.0, e_beta_band = (13.0, 30.0), beta_share_target = 0.0)
     o = fitness_options_from_config(Dict("fitness" => Dict("stats" => ["duration", "interval"],
                                                             "scale" => "none", "weights" => [2, 1],
                                                             "recording" => 2, "width_weight" => 0.5)))
     @test o == (stats = (:duration, :interval), scale = :none, weights = (2.0, 1.0), recording = 2,
-                width_weight = 0.5, width_weights = (1.0, 1.0), e_beta_weight = 0.0, e_beta_band = (13.0, 30.0))
+                width_weight = 0.5, width_weights = (1.0, 1.0), e_beta_weight = 0.0, e_beta_band = (13.0, 30.0), beta_share_target = 0.0)
     o = fitness_options_from_config(Dict("fitness" => Dict("width_weight" => 1.0, "width_weights" => [1, 0, 1])))
     @test o.width_weights == (1.0, 0.0, 1.0)
     cfg = load_config(GA_CONFIG_DIR; use_local = false)
@@ -1110,9 +1110,10 @@ end
     cfg = load_config(GA_CONFIG_DIR; use_local = false)
     @test fitness_options_from_config(cfg).e_beta_weight == 1.0
     @test fitness_options_from_config(cfg).e_beta_band == (13.0, 30.0)
+    @test fitness_options_from_config(cfg).beta_share_target == 0.5
     write(joinpath(run_dir, "config_latest.toml"), "[fitness]\nwidth_weight = 1.0\n")
     keep_e_beta_of_run!(cfg, run_dir)
-    @test cfg["fitness"]["e_beta_weight"] == 0.0
+    @test cfg["fitness"]["e_beta_weight"] == 0.0 && cfg["fitness"]["beta_share_target"] == 0.0
     write(joinpath(run_dir, "config_latest.toml"), "[fitness]\ne_beta_weight = 0.5\ne_beta_band = [15.0, 25.0]\n")
     keep_e_beta_of_run!(cfg, run_dir)
     @test cfg["fitness"]["e_beta_weight"] == 0.5 && cfg["fitness"]["e_beta_band"] == [15.0, 25.0]
@@ -1134,6 +1135,15 @@ end
     output = beta .+ 0.1 .* randn(rng, length(t))
     @test e_beta_ratio(beta .+ 0.01 .* slow, output, fs, (13.0, 30.0)) > 0.9    # E oscillates with the output
     @test e_beta_ratio(slow, output, fs, (13.0, 30.0)) < 0.1                     # E only drifts
+    # a 70 Hz rhythm with a little beta: E and the output agree, but the output's rhythm is not beta
+    fast = 10 .* sin.(2π * 70 .* t) .+ beta
+    @test e_beta_ratio(fast, fast, fs, (13.0, 30.0)) ≈ 1
+    @test beta_rhythm_share(beta, fs, (13.0, 30.0)) > 0.95 && beta_rhythm_share(fast, fs, (13.0, 30.0)) < 0.05
+    @test beta_rhythm_share(beta .+ 10 .* sin.(2π * 150 .* t), fs, (13.0, 30.0)) < 0.05    # nor above 100 Hz
+    @test beta_rhythm_score(fast, fast, fs, (13.0, 30.0)) ≈ 1
+    @test beta_rhythm_score(fast, fast, fs, (13.0, 30.0); beta_share_target = 0.5) < 0.1
+    @test beta_rhythm_score(beta, beta, fs, (13.0, 30.0); beta_share_target = 0.5) ≈ 1
+    @test beta_rhythm_score(slow, output, fs, (13.0, 30.0); beta_share_target = 0.5) < 0.1
     @test e_beta_term([1.0, 2.0]) == 0.0
     @test e_beta_term([0.25, 0.75]) ≈ 0.5
     @test e_beta_term([NaN, 1.0]) ≈ 0.5
