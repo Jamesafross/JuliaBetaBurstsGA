@@ -921,6 +921,31 @@ end
     @test isdir(joinpath(shared_dir, "generations", "Gen2"))
 end
 
+@testset "indirect structural paths" begin
+    # a chain 1 - 2 - 3 and a weak direct connection 1 - 3
+    weights = [0 4 1; 4 0 4; 1 4 0.0]
+    @test path_efficiency(weights) ≈ [0 4 2; 4 0 4; 2 4 0]              # 1 to 3 is shorter through 2
+    @test shortest_path_probability(weights)[1, 3] ≈ 4 / 5 * 4 / 8
+    @test shortest_path_probability(weights)[1, 2] ≈ 4 / 5
+    @test two_step_paths(weights)[1, 3] ≈ 4 * 4 / (sqrt(5 * 8) * sqrt(8 * 5))
+    normalised = normalised_weights(weights)
+    series = sum(normalised^k / factorial(k) for k in 0:15)
+    @test communicability(weights) ≈ zero_diagonal(series)
+    # no path, no link
+    apart = [0 1 0; 1 0 0; 0 0 0.0]
+    @test path_efficiency(apart) == apart
+    @test shortest_path_probability(apart) == apart
+
+    rng = MersenneTwister(3)
+    shared, x_noise, y_noise = (randn(rng, 5000) for _ in 1:3)
+    @test abs(partial_correlation(shared .+ x_noise, shared .+ y_noise, [shared])) < 0.05
+    symmetric(m) = zero_diagonal(m .+ m')
+    target, noise = symmetric(randn(rng, 40, 40)), symmetric(randn(rng, 40, 40))
+    low, high = similarity_gain_interval(target, noise, target; n_resamples = 200)
+    @test 0 < low < high
+    @test all(similarity_gain_interval(noise, noise, target; n_resamples = 20) .== 0)
+end
+
 @testset "structure-function similarity" begin
     rng = Xoshiro(3)
     structure = rand(rng, 12, 12); structure = structure .+ structure'; structure[diagind(structure)] .= 0
