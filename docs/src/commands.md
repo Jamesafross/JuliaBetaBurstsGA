@@ -400,6 +400,7 @@ python scripts/plot_fc.py 5 --fit-dir Pipeline_network_fit                      
 python scripts/plot_fc.py 5 1 --edges 0.05                                            # phenotype 1 (CMA-ES mean), 5% of connections drawn
 julia scripts/meg_fc_pattern.jl                                                      # how alike the MEG recordings' FC is: overall, region strengths, and the pattern without them
 ./run scripts/fc_by_band.jl                                                          # is the MEG's beta AEC specific to beta? AEC in theta, alpha, beta and broadband compared with each other, the connectome and between recordings (no simulation)
+./run scripts/fc_by_band.jl --model                                                  # the same, and also runs the network (igaps_fc node, G 1.6, 7 m/s) to see which of the MEG's bands its FC looks like
 ./run scripts/indirect_paths.jl                                                      # do paths through other regions predict the MEG's beta AEC better than the direct connections? (no simulation)
 ./run scripts/amplitude_check.jl Network_fit_pattern 12 1                             # why the burst amplitude is low: spectra alone and in the network, with and without the MEG's filter, and which parameters raise it
 ./run scripts/amplitude_check.jl Network_fit_pattern 12 1 quick                       # the same without the parameters; with the MEG recordings here, also the match with the MEG under the HMM and the threshold
