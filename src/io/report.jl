@@ -159,30 +159,30 @@ function fmt_fitness_options()
 end
 
 """
-Short column label for a fitness term, e.g. `:duration` -> "dur" and its
-width term `:duration_width` -> "dur_w".
+Short column label for a fitness term, e.g. `:duration` -> "dur", its
+width term `:duration_width` -> "dur_w" and the excess `:duration_excess` -> "durx" ("ratx"
+for the rate, so that "ratx_w" still fits its column).
 """
 function short_stat(name::Symbol)
     labels = (duration = "dur", power = "pow", num_bursts = "rate", interval = "int", e_beta = "Ebeta")
     text = string(name)
-    if endswith(text, "_width")
-        stat = Symbol(chopsuffix(text, "_width"))
-        return get(labels, stat, string(stat)) * "_w"
-    end
+    endswith(text, "_width") && return short_stat(Symbol(chopsuffix(text, "_width"))) * "_w"
+    endswith(text, "_excess") && return first(short_stat(Symbol(chopsuffix(text, "_excess"))), 3) * "x"
     return get(labels, name, text)
 end
 
 """
-    burst_summary(dir, prefix; recording = 0) -> NamedTuple
+    burst_summary(dir, prefix; recording = 0, stats = keys(BURST_STAT_SUFFIXES)) -> NamedTuple
 
-Median of each burst statistic in `dir/<prefix>_<suffix>.txt` over its finite
+Median of each burst statistic in `stats`, from `dir/<prefix>_<suffix>.txt` over its finite
 values (trials for the model, regions for the MEG data), plus the fraction
 that were finite. `recording = k` uses only row k (MEG recording k).
 """
-function burst_summary(dir::AbstractString, prefix::AbstractString; recording::Integer = 0)
+function burst_summary(dir::AbstractString, prefix::AbstractString; recording::Integer = 0,
+                       stats = keys(BURST_STAT_SUFFIXES))
     # (median, fraction finite) for each statistic
-    summaries = map(values(BURST_STAT_SUFFIXES)) do suffix
-        path = joinpath(dir, "$(prefix)_$(suffix).txt")
+    summaries = map(stats) do name
+        path = joinpath(dir, "$(prefix)_$(stat_suffix(name)).txt")
         isfile(path) || return (NaN, NaN)
         table = Float64.(readdlm(path))
         # MEG files have one row per recording: keep only the fitted one
@@ -191,7 +191,7 @@ function burst_summary(dir::AbstractString, prefix::AbstractString; recording::I
         median_value = isempty(finite_values) ? NaN : median(finite_values)
         (median_value, length(finite_values) / max(length(all_values), 1))
     end
-    medians = NamedTuple{keys(BURST_STAT_SUFFIXES)}(first.(summaries))
+    medians = NamedTuple{stats}(first.(summaries))
     finite_fractions = filter(!isnan, collect(last.(summaries)))
     return (; medians..., finite = isempty(finite_fractions) ? NaN : minimum(finite_fractions))
 end
@@ -253,6 +253,18 @@ function generation_report(gen::Integer, gen_dir::AbstractString, population::Ve
     row(recording == 0 ? "MEG" : "MEG r$recording", burst_summary(meg_data_dir, "real_data"; recording))
     for i in top
         row("#$i", burst_summary(joinpath(gen_dir, "Phenotype$i"), "pop_current"))
+    end
+
+    if any(name -> haskey(EXCESS_STAT_SUFFIXES, name), fitness_options_stats())
+        names = keys(EXCESS_STAT_SUFFIXES)
+        println(io, "\nExcess over noise with the same spectrum, median over trials (MEG: over regions):")
+        excess_row(label, summary) = println(io, rpad(label, 8), join(rpad.(fmt.(getindex.(Ref(summary), names)), 10)))
+        println(io, rpad("", 8), join(rpad.(short_stat.(names), 10)))
+        excess_row(recording == 0 ? "MEG" : "MEG r$recording",
+                   burst_summary(meg_data_dir, "real_data"; recording, stats = names))
+        for i in top
+            excess_row("#$i", burst_summary(joinpath(gen_dir, "Phenotype$i"), "pop_current"; stats = names))
+        end
     end
 
     println(io, "\nParameters of the best phenotype (#$(top[1])):")

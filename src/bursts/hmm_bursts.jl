@@ -17,6 +17,28 @@ const BURST_STAT_SUFFIXES = (
 )
 
 """
+The same statistics as an excess over noise (`excess_over_noise`), and the
+suffixes of their files. They are only there when `burst_options.n_surrogates`
+is above 0.
+"""
+const EXCESS_STAT_SUFFIXES = (
+    duration_excess   = "burst_duration_excess",
+    power_excess      = "burst_power_excess",
+    num_bursts_excess = "num_bursts_excess",
+    interval_excess   = "burst_interval_excess",
+)
+
+"""File suffix of a statistic, raw (`:duration`) or excess (`:duration_excess`)."""
+stat_suffix(name::Symbol) = getproperty(merge(BURST_STAT_SUFFIXES, EXCESS_STAT_SUFFIXES), name)
+
+"""Name of the excess of a raw statistic, e.g. `:duration` -> `:duration_excess`."""
+excess_name(name::Symbol) = Symbol(name, "_excess")
+
+"""The names of the statistics in `stats` that are saved to files: the raw ones, then any excess ones."""
+saved_stat_names(stats) =
+    (keys(BURST_STAT_SUFFIXES)..., filter(name -> haskey(stats, name), keys(EXCESS_STAT_SUFFIXES))...)
+
+"""
     hmm_options_from_config(cfg) -> NamedTuple
 
 Keyword arguments for `hmm_burst_detect_and_stats` from the optional `[hmm]`
@@ -106,12 +128,13 @@ const E_BETA_FILE = "pop_current_e_beta.txt"
 
 Write each statistic as one space-delimited row to
 `dir/<prefix>_<suffix>.txt`, the format `calculate_fitness` reads, and, if
-`stats` has them, the trials' E-beta ratios to `dir/E_BETA_FILE`.
+`stats` has them, the excess statistics (`EXCESS_STAT_SUFFIXES`) in the same way
+and the trials' E-beta ratios to `dir/E_BETA_FILE`.
 """
 function write_burst_stats(dir::AbstractString, stats; prefix::AbstractString = "pop_current")
     mkpath(dir)
-    for (name, suffix) in pairs(BURST_STAT_SUFFIXES)
-        writedlm(joinpath(dir, "$(prefix)_$(suffix).txt"), permutedims(getproperty(stats, name)), ' ')
+    for name in saved_stat_names(stats)
+        writedlm(joinpath(dir, "$(prefix)_$(stat_suffix(name)).txt"), permutedims(getproperty(stats, name)), ' ')
     end
     haskey(stats, :e_beta) && write_e_beta(dir, stats.e_beta)
     return dir

@@ -10,9 +10,16 @@ const VIOLIN_STATS = (
     interval   = "Time between bursts (ms)",
 )
 
+"""The panels of the violin plots: the raw statistics, then any excess statistics the fitness uses."""
+function violin_panels()
+    excess = filter(name -> haskey(EXCESS_STAT_SUFFIXES, name), fitness_options_stats())
+    titles = map(name -> VIOLIN_STATS[Symbol(chopsuffix(string(name), "_excess"))] * ", above noise", excess)
+    return merge(VIOLIN_STATS, NamedTuple{excess}(titles))
+end
+
 """Finite values of one burst statistic file, or an empty vector if it is missing."""
 function stat_values(dir::AbstractString, prefix::AbstractString, name::Symbol)
-    path = joinpath(dir, "$(prefix)_$(getproperty(BURST_STAT_SUFFIXES, name)).txt")
+    path = joinpath(dir, "$(prefix)_$(stat_suffix(name)).txt")
     isfile(path) || return Float64[]
     return filter(isfinite, vec(Float64.(readdlm(path))))
 end
@@ -25,7 +32,7 @@ or only recording `recording`, as the fitness uses them ([fitness] recording).
 Empty if the file is missing.
 """
 function meg_stat_values(meg_data_dir::AbstractString, name::Symbol, recording::Integer)
-    path = joinpath(meg_data_dir, "real_data_$(getproperty(BURST_STAT_SUFFIXES, name)).txt")
+    path = joinpath(meg_data_dir, "real_data_$(stat_suffix(name)).txt")
     isfile(path) || return Float64[]
     return read_meg_stat(path, recording)
 end
@@ -52,8 +59,9 @@ function plot_generation_violins(path::AbstractString, gen_dir::AbstractString,
     end
     # The MEG data first, then each phenotype's simulated trials.
     colors = vcat([:gray60], Makie.wong_colors()[mod1.(1:length(top), 7)])
-    fig = Figure(size = (300 + 140 * length(labels), 760), fontsize = 14)
-    for (n, (name, title)) in enumerate(pairs(VIOLIN_STATS))
+    panels = violin_panels()
+    fig = Figure(size = (300 + 140 * length(labels), 380 * cld(length(panels), 2)), fontsize = 14)
+    for (n, (name, title)) in enumerate(pairs(panels))
         ax = Axis(fig[(n - 1) ÷ 2 + 1, (n - 1) % 2 + 1]; title,
                   xticks = (1:length(labels), labels), xgridvisible = false)
         groups = vcat([meg_stat_values(meg_data_dir, name, recording)],

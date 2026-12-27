@@ -82,6 +82,9 @@ STATS = {
     "num_bursts": ("num_bursts", "Rate term"),
     "interval": ("burst_interval", "Interval term"),
 }
+# the same as an excess over noise with the same spectrum: a panel only if a run's fitness uses it
+EXCESS_STATS = {f"{stat}_excess": (f"{suffix}_excess", f"{title}\n(above noise)")
+                for stat, (suffix, title) in STATS.items()}
 
 # the trials' E-beta ratios of a phenotype (E_BETA_FILE in src/bursts/hmm_bursts.jl)
 E_BETA_FILE = "pop_current_e_beta.txt"
@@ -467,6 +470,8 @@ def main():
 
     if args.meg is None:
         args.meg = run_folders.meg_reference_dir(run_dirs[0])
+    for run_dir in run_dirs:
+        STATS.update({stat: EXCESS_STATS[stat] for stat in fitness_settings(run_dir)[0] if stat in EXCESS_STATS})
     recording = args.recording if args.recording is not None else run_folders.run_recording(run_dirs[0])
     meg = {stat: read_meg_values(os.path.join(args.meg, f"real_data_{suffix}.txt"), recording)
            for stat, (suffix, _) in STATS.items()}

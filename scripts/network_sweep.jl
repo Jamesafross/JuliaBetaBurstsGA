@@ -147,9 +147,8 @@ and each fitness term, to `row`. The fitness is NaN if no region burst.
 """
 function score_point_bursts!(row, k, trials)
     pooled(name) = reduce(vcat, [getproperty(trial.burst_stats, name) for trial in trials])
-    stats = silent_rows_as_zero_rate((duration = pooled(:duration), power = pooled(:power),
-                                      num_bursts = pooled(:num_bursts), interval = pooled(:interval),
-                                      collapsed = pooled(:collapsed)))
+    names = (saved_stat_names(first(trials).burst_stats)..., :collapsed)
+    stats = silent_rows_as_zero_rate(NamedTuple{names}(pooled.(names)))
     point_dir = joinpath(points_dir, "Phenotype$k")
     write_burst_stats(point_dir, stats)
     fitness = NaN

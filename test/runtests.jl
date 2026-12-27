@@ -1260,6 +1260,70 @@ include(joinpath(@__DIR__, "..", "ThresholdBursts", "test", "runtests.jl"))
     @test isnan(region_correlation([1.0, NaN, 3.0], [1.0, 2.0, 3.0]))
 end
 
+@testset "excess over noise with the same spectrum" begin
+    # off by default; asked for by naming an excess statistic, and only with the threshold method
+    plain = load_config(GA_CONFIG_DIR; use_local = false)
+    @test burst_options_from_config(plain).n_surrogates == 0
+    excess_args = ["--bursts.method=threshold", "--bursts.n_surrogates=3",
+                   "--fitness.stats=[\"duration_excess\", \"power_excess\", \"num_bursts\"]"]
+    cfg = load_config(GA_CONFIG_DIR; use_local = false, args = excess_args)
+    options = burst_options_from_config(cfg)
+    @test options.n_surrogates == 3
+    @test_throws ConfigError load_config(GA_CONFIG_DIR; use_local = false, args = excess_args[2:3])
+    @test_throws ConfigError load_config(GA_CONFIG_DIR; use_local = false, args = ["--bursts.n_surrogates=0"])
+
+    # planted bursts (rows 1-4) and noise with their spectrum (rows 5-8)
+    fs = 200
+    bursty = permutedims(reduce(hcat, [bursty_signal(120 * fs, fs; rng = MersenneTwister(k)) for k in 1:4]))
+    X = [bursty; phase_shuffled(bursty, Xoshiro(1))]
+    raw = burst_stats(X, fs, merge(options, (; n_surrogates = 0)))
+    stats = burst_stats(X, fs, options)
+    @test !haskey(raw, :duration_excess) && all(isequal(stats[name], raw[name]) for name in keys(raw))
+    @test all(stats.power_excess[1:4] .> 0)
+    @test mean(stats.power_excess[1:4]) > 5 * abs(mean(stats.power_excess[5:8]))
+    @test isequal(burst_stats(X, fs, options; threaded = false).duration_excess, stats.duration_excess)
+    # the excess is the statistic minus the mean of 3 noises, made at the detector's 100 Hz
+    resampled = permutedims(resample_signal(X[2, :], fs, 100.0))
+    rng = Xoshiro(hash(("burst noise", 2)))
+    noise = [burst_stats(phase_shuffled(resampled, rng), 100.0, merge(options, (; n_surrogates = 0))) for _ in 1:3]
+    @test stats.duration_excess[2] ≈ raw.duration[2] - mean(only(found.duration) for found in noise)
+    # a trial's noise doesn't depend on its batch; an unusable row stays NaN and doesn't stop the others
+    @test burst_stats(X[3:4, :], fs, options; seed_offset = 2).num_bursts_excess ≈ stats.num_bursts_excess[3:4]
+    with_bad = burst_stats([X[1:1, :]; fill(NaN, 1, size(X, 2))], fs, options)
+    @test with_bad.duration_excess[1] ≈ stats.duration_excess[1] && isnan(with_bad.duration_excess[2])
+
+    # MEG reference, model files and fitness, with raw and excess statistics side by side
+    root, model = mktempdir(), mktempdir()
+    recording = joinpath(root, "recording.jld2")
+    jldsave(recording; VE = X)
+    meg = meg_reference_dir(root, cfg)
+    meg_reference_stats([recording], fs, options; outdir = meg)
+    save_reference_settings(meg, cfg)
+    write_burst_stats(model, stats)
+    chosen = fitness_options_from_config(cfg)
+    @test check_meg_reference(meg; stats = chosen.stats) === nothing
+    terms = fitness_terms(meg, model; chosen..., e_beta_weight = 0.0)
+    @test keys(terms) == (:duration_excess, :power_excess, :num_bursts,
+                          :duration_excess_width, :power_excess_width, :num_bursts_width)
+    @test sum(terms) ≈ 0 atol = 1e-10
+    write_burst_stats(model, map(values -> values isa Vector{Float64} ? values .+ 1 : values, stats))
+    reference = meg_reference(meg; chosen..., e_beta_weight = 0.0)
+    @test fitness_of_trials(reference, map(values -> values isa Vector{Float64} ? values .+ 1 : values, stats), 1:8) ≈
+          calculate_fitness(meg, model; chosen..., e_beta_weight = 0.0)
+    @test short_stat(:duration_excess) == "durx" && short_stat(:num_bursts_excess_width) == "ratx_w"
+
+    # the reference must be made with as many noises as the model's, but only when the excess is used
+    @test check_reference_settings(meg, cfg) === nothing
+    more = deepcopy(cfg)
+    more["bursts"]["n_surrogates"] = 4
+    @test_throws ArgumentError check_reference_settings(meg, more)
+    more["fitness"]["stats"] = ["duration"]
+    @test check_reference_settings(meg, more) === nothing
+    # a carried-on run keeps its number of noises
+    save_config_used(cfg, root)
+    @test keep_bursts_of_run!(load_config(GA_CONFIG_DIR; use_local = false), root)["bursts"]["n_surrogates"] == 3
+end
+
 @testset "threshold burst method" begin
     args = ["--bursts.method=threshold", "--threshold.percentile=80", "--threshold.min_duration_ms=120"]
     cfg = load_config(GA_CONFIG_DIR; use_local = false, args)

@@ -27,7 +27,8 @@ With the threshold method, note its settings next to the MEG reference in
 """
 function save_reference_settings(dir::AbstractString, cfg::AbstractDict)
     cfg["bursts"]["method"] == "threshold" || return nothing
-    open(io -> TOML.print(io, cfg["threshold"]; sorted = true), joinpath(dir, REFERENCE_SETTINGS_FILE), "w")
+    settings = merge(cfg["threshold"], Dict("n_surrogates" => cfg["bursts"]["n_surrogates"]))
+    open(io -> TOML.print(io, settings; sorted = true), joinpath(dir, REFERENCE_SETTINGS_FILE), "w")
     return nothing
 end
 
@@ -36,16 +37,19 @@ end
 
 With the threshold method, stop if the MEG reference in `dir` was made with
 other `[threshold]` settings: the model and the MEG would not be measured in
-the same way. Nothing is checked if there is no reference yet.
+the same way. `[bursts] n_surrogates` is checked too if the fitness uses an
+excess statistic. Nothing is checked if there is no reference yet.
 """
 function check_reference_settings(dir::AbstractString, cfg::AbstractDict)
     path = joinpath(dir, REFERENCE_SETTINGS_FILE)
     (cfg["bursts"]["method"] == "threshold" && isfile(path)) || return nothing
     made_with = TOML.parsefile(path)
-    changed = [key for key in sort(collect(keys(cfg["threshold"]))) if get(made_with, key, nothing) != cfg["threshold"][key]]
+    settings = copy(cfg["threshold"])
+    uses_excess_stats(cfg) && (settings["n_surrogates"] = cfg["bursts"]["n_surrogates"])
+    changed = [key for key in sort(collect(keys(settings))) if get(made_with, key, nothing) != settings[key]]
     isempty(changed) && return nothing
-    details = join(("$key was $(get(made_with, key, "not set")), now $(cfg["threshold"][key])" for key in changed), "; ")
-    throw(ArgumentError("the MEG reference in $dir was made with other [threshold] settings ($details). " *
+    details = join(("$key was $(get(made_with, key, "not set")), now $(settings[key])" for key in changed), "; ")
+    throw(ArgumentError("the MEG reference in $dir was made with other burst settings ($details). " *
                         "Rerun scripts/make_meg_reference.jl with the new settings, or change them back."))
 end
 
@@ -93,11 +97,13 @@ end
 Burst statistics for each MEG file (one row of 78 regions per file). With
 `outdir`, writes `real_data_<suffix>.txt`, one row per file, in the format
 `calculate_fitness` reads, and `real_data_files.txt` with the file names in
-row order.
+row order. With `burst_options.n_surrogates` above 0 the excess statistics
+(`excess_over_noise`) are included.
 """
 function meg_reference_stats(files::AbstractVector{<:AbstractString}, fs::Real, burst_options::NamedTuple;
                              varname = nothing, outdir = nothing)
-    rows = Dict(name => Vector{Vector{Float64}}() for name in keys(BURST_STAT_SUFFIXES))
+    rows = Dict{Symbol,Vector{Vector{Float64}}}()
+    names = keys(BURST_STAT_SUFFIXES)
     for file in files
         data = load_meg_matrix(file; varname)
         seconds = round(size(data, 2) / fs; digits = 1)
@@ -105,17 +111,18 @@ function meg_reference_stats(files::AbstractVector{<:AbstractString}, fs::Real, 
         println(message)
         log_info(message)
         stats = burst_stats(data, fs, burst_options)
-        for name in keys(BURST_STAT_SUFFIXES)
-            push!(rows[name], getproperty(stats, name))
+        names = saved_stat_names(stats)
+        for name in names
+            push!(get!(rows, name, Vector{Float64}[]), getproperty(stats, name))
         end
     end
     # One matrix per statistic: files × regions.
     reference = (; (name => reduce(vcat, permutedims.(rows[name]))
-                    for name in keys(BURST_STAT_SUFFIXES))...)
+                    for name in names)...)
     if outdir !== nothing
         mkpath(outdir)
-        for (name, suffix) in pairs(BURST_STAT_SUFFIXES)
-            writedlm(joinpath(outdir, "real_data_$(suffix).txt"), getproperty(reference, name), ' ')
+        for name in names
+            writedlm(joinpath(outdir, "real_data_$(stat_suffix(name)).txt"), getproperty(reference, name), ' ')
         end
         # which recording each row came from (used to label plots by recording)
         writedlm(joinpath(outdir, "real_data_files.txt"), basename.(files))

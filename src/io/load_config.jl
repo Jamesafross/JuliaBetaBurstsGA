@@ -29,7 +29,15 @@ end
 ConfigKey(name, type, default; check = _ -> true, rule = "") = ConfigKey(name, type, default, check, rule)
 
 """Burst statistics the fitness can compare."""
-const FITNESS_STAT_NAMES = ("duration", "power", "num_bursts", "interval")
+const FITNESS_STAT_NAMES = ("duration", "power", "num_bursts", "interval",
+                            "duration_excess", "power_excess", "num_bursts_excess", "interval_excess")
+
+"""How many noise copies of each signal the excess statistics are measured against by default."""
+const DEFAULT_N_SURROGATES = 5
+
+"""Whether the fitness of `cfg` uses a statistic's excess over noise (a name ending in `_excess`)."""
+uses_excess_stats(cfg::AbstractDict) =
+    any(endswith("_excess"), get(get(cfg, "fitness", Dict{String,Any}()), "stats", String[]))
 
 """Every section of the GA settings (config/ga) and the keys it may contain."""
 const CONFIG_SCHEMA = Dict{String,Vector{ConfigKey}}(
@@ -145,6 +153,8 @@ const CONFIG_SCHEMA = Dict{String,Vector{ConfigKey}}(
     # which method finds the bursts (src/bursts/burst_detection.jl)
     "bursts" => [
         ConfigKey("method", String, "hmm"; check = in(("hmm", "threshold")), rule = "\"hmm\" or \"threshold\""),
+        # noise copies per signal for the excess statistics (src/bursts/burst_noise.jl)
+        ConfigKey("n_surrogates", Int, DEFAULT_N_SURROGATES; check = >=(1), rule = "≥ 1"),
     ],
     # settings of the threshold method: the keywords of ThresholdBursts.detect_bursts
     "threshold" => [
@@ -401,6 +411,8 @@ function cross_checks(cfg)
             "sweep.vary: \"$name\" is held at 0 by genotype.gap_junctions = \"$(cfg["genotype"]["gap_junctions"])\"")
     end
 
+    uses_excess_stats(cfg) && cfg["bursts"]["method"] != "threshold" && push!(problems,
+        "fitness.stats with \"_excess\" needs bursts.method = \"threshold\" (with the HMM every noise copy would need its own fit)")
     weights = fitness["weights"]
     isempty(weights) && (fitness["weights"] = ones(length(fitness["stats"])))
     length(fitness["weights"]) == length(fitness["stats"]) || push!(problems,
@@ -713,7 +725,7 @@ When a run is carried on (restart.jl, pipeline.jl), keep the burst method
 and the `[threshold]` settings it started with, so its fitness values stay
 comparable: those in `run_dir/config_latest.toml`, or the HMM for a run
 saved before there was a choice (and the Hilbert envelope for a threshold
-run saved before there were wavelets). A `--bursts.method=...` or
+run saved before there were wavelets), and its `[bursts] n_surrogates`. A `--bursts.<key>=...` or
 `--threshold.<key>=...` in `args` still wins. Nothing changes if `run_dir`
 holds no saved config (a new run).
 """
@@ -724,6 +736,8 @@ function keep_bursts_of_run!(cfg::AbstractDict, run_dir::AbstractString; args = 
     given(section, key) = any(arg -> startswith(arg, "--$section.$key="), args)
     given("bursts", "method") ||
         (cfg["bursts"]["method"] = get(get(saved, "bursts", Dict{String,Any}()), "method", "hmm"))
+    given("bursts", "n_surrogates") || (cfg["bursts"]["n_surrogates"] =
+        get(get(saved, "bursts", Dict{String,Any}()), "n_surrogates", cfg["bursts"]["n_surrogates"]))
     saved_threshold = get(saved, "threshold", Dict{String,Any}())
     isempty(saved_threshold) || get!(saved_threshold, "envelope", "hilbert")
     for (key, value) in saved_threshold

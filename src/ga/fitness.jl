@@ -10,6 +10,11 @@
 # (`WIDTH_TERMS_COUNT`, `fitness_total`). Optionally ([fitness] e_beta_weight
 # > 0) an E-beta term asks the E population to take part in the beta rhythm
 # (src/model/e_beta.jl).
+#
+# Each statistic can be the raw one ("duration") or its excess over noise with
+# the signal's own spectrum ("duration_excess", src/bursts/burst_noise.jl), for
+# the MEG and the model alike. An excess gives no credit for burst statistics that
+# follow from the spectrum alone.
 
 """
     read_burst_stat(path) -> Vector{Float64}
@@ -50,7 +55,8 @@ const FITNESS_SCALES = (:meg_std, :meg_mean, :none)
 Fitness settings from the optional `[fitness]` section in config/ga/fitness.toml:
 
 - `stats`: which burst statistics to compare (names from
-  `BURST_STAT_SUFFIXES`: duration, power, num_bursts, interval).
+  `BURST_STAT_SUFFIXES`: duration, power, num_bursts, interval, or from
+  `EXCESS_STAT_SUFFIXES`: the same with `_excess`, over noise with the same spectrum).
   Default: duration, power, num_bursts.
 - `scale`: how each Wasserstein distance is made unit-free before summing.
   `"meg_std"` (default) divides by the standard deviation of that statistic
@@ -175,7 +181,7 @@ failing every phenotype's fitness. `meg_data/` is not in git: the files come
 from `scripts/make_meg_reference.jl`, or are copied from another machine.
 """
 function check_meg_reference(meg_data_dir::AbstractString; stats = (:duration, :power, :num_bursts))
-    names = ["real_data_$(getproperty(BURST_STAT_SUFFIXES, name)).txt" for name in stats]
+    names = ["real_data_$(stat_suffix(name)).txt" for name in stats]
     missing_files = filter(name -> !isfile(joinpath(meg_data_dir, name)), names)
     isempty(missing_files) && return nothing
     throw(ArgumentError("""MEG reference data missing in $meg_data_dir: $(join(missing_files, ", ")).
@@ -211,7 +217,7 @@ function fitness_terms(meg_data_dir::AbstractString, model_data_dir::AbstractStr
     distance_terms = Float64[]
     width_terms = Float64[]
     for (name, weight, width_factor) in zip(stats, weights, width_weights)
-        suffix = getproperty(BURST_STAT_SUFFIXES, name)
+        suffix = stat_suffix(name)
         meg_values   = read_meg_stat(joinpath(meg_data_dir, "real_data_$(suffix).txt"), recording)
         model_values = read_burst_stat(joinpath(model_data_dir, "pop_current_$(suffix).txt"))
         divisor = stat_scale(meg_values, scale)

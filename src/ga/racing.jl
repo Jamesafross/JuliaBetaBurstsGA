@@ -58,7 +58,7 @@ function meg_reference(meg_data_dir::AbstractString; stats = (:duration, :power,
                        recording::Integer = 0, width_weight::Real = 0.0,
                        width_weights = ntuple(_ -> 1.0, length(stats)), e_beta_weight::Real = 0.0,
                        e_beta_band = (13.0, 30.0))
-    values = [read_meg_stat(joinpath(meg_data_dir, "real_data_$(getproperty(BURST_STAT_SUFFIXES, name)).txt"), recording)
+    values = [read_meg_stat(joinpath(meg_data_dir, "real_data_$(stat_suffix(name)).txt"), recording)
               for name in stats]
     divisors = [stat_scale(v, scale) for v in values]
     return (; stats = Tuple(stats), values, divisors, weights = collect(Float64, weights),
