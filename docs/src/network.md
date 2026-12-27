@@ -402,7 +402,7 @@ the fit region by region below.
 
     ./run programs/network_fit.jl --fit.regional_parameters='["αII","ΔE"]' --fit.fixed_coupling=true \
         --fit.start_global_coupling=1 --coupling.conduction_velocity=8 --fit.fc_weight=10 \
-        --fit.start_sigma=0.007 --fit.population_size=14 --fit.out_dir=Network_fit_regional
+        --fit.start_sigma=0.007 --fit.population_size=12 --fit.num_trials=2 --fit.out_dir=Network_fit_regional
 
 One parameter set can't give burst statistics that spread like the MEG's. With
 `[fit] regional_parameters` every region gets its own value of these parameters,
@@ -423,6 +423,12 @@ the differences between regions.
   as before, however many regions there are. Keep `start_sigma` small (0.007): the random
   draws of the regions are themselves regional differences, and the default 0.03 removes
   the FC of every candidate at once.
+- **Noise.** One region in one run is a noisy measurement: its median duration moves by
+  about 14 ms between 240 s runs, against a spread of about 25 ms over the MEG regions.
+  Average 2 or 3 runs per candidate (`num_trials`). Noise would also push the regions
+  apart a little every generation, until the FC goes, so a region pays
+  `difference_weight` (0.1) × (distance from the mean region / 0.01)² for each parameter.
+  Raise it if the FC falls over the generations; 0 turns it off.
 - **Which parameters.** Regions with different beta frequencies lose their FC, so
   the parameters should change the bursts and not the frequency. That depends on
   the node: `./run scripts/regional_parameter_check.jl` tries every parameter
