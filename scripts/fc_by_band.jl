@@ -20,26 +20,51 @@
 # those pairs are alike by construction. Compare beta with alpha and theta first.
 #
 # Saves meg_data/fc_by_band/: summary.txt, fc_by_band.jld2 and fc_by_band.png.
+#
+# With --model it also runs the network and scores it in the same bands, to see which
+# of the MEG's bands the model's FC looks like:
+#
+#   ./run scripts/fc_by_band.jl --model [--coupling.global_coupling=1.6 ...]
+#
+# The defaults are MODEL_DEFAULTS below; anything given on the command line replaces
+# them. The model is scored twice: as simulated, and after the symmetric leakage
+# correction the MEG files have had, which removes everything in step at zero
+# lag. The second is the fair comparison with the MEG. Adds model_by_band.txt,
+# model_by_band.jld2 and model_by_band.png.
 
-include(joinpath(@__DIR__, "..", "src", "setup", "activate_project.jl"))
-using LinearAlgebra, Random, Parameters, Dates, MAT, DelimitedFiles, JSON3,
-      ProgressMeter, Statistics, DSP, StatsBase, JLD2, TOML
-include(joinpath(@__DIR__, "..", "src", "load_code.jl"))
+const MODEL_DEFAULTS = ["--model.phenotype=config/nodes/igaps_fc.json", "--coupling.global_coupling=1.6",
+                        "--coupling.conduction_velocity=7", "--connectome.weight_normalisation=region_input",
+                        "--sweep.num_trials=3"]       # runs of [simulation] duration_ms each
+const RUN_MODEL = "--model" in ARGS
+
+if RUN_MODEL
+    # the full network setup, which also filters the output as the phenotype was fitted with
+    setting_name(arg) = first(split(arg, '='))
+    filter!(!=("--model"), ARGS)
+    prepend!(ARGS, filter(default -> setting_name(default) ∉ setting_name.(ARGS), MODEL_DEFAULTS))
+    include(joinpath(@__DIR__, "..", "src", "setup", "init_network.jl"))
+else
+    include(joinpath(@__DIR__, "..", "src", "setup", "activate_project.jl"))
+    using LinearAlgebra, Random, Parameters, Dates, MAT, DelimitedFiles, JSON3,
+          ProgressMeter, Statistics, DSP, StatsBase, JLD2, TOML
+    include(joinpath(@__DIR__, "..", "src", "load_code.jl"))
+    const project_root = normpath(joinpath(@__DIR__, ".."))
+end
 
 const DISTANCE_SCALE_MM = 40        # FC falls off roughly as exp(-distance / scale)
 
-const project_root = normpath(joinpath(@__DIR__, ".."))
 in_project(path) = path_in_project(project_root, path)
-logger_init(project_root; filename = "network_log.txt")
+RUN_MODEL || logger_init(project_root; filename = "network_log.txt")
 paths = filter(!startswith("--"), ARGS)
 data_dir = isempty(paths) ? in_project("meg_data/raw_data") : abspath(only(paths))
 out_dir = in_project("meg_data/fc_by_band")
 
-config = load_network_config(; args = filter(startswith("--"), ARGS))
+config = RUN_MODEL ? network_config : load_network_config(; args = filter(startswith("--"), ARGS))
 analysis = config["analysis"]
 meg = load_config()["meg"]
 variable = isempty(meg["variable"]) ? nothing : meg["variable"]
 connectome = load_connectome(in_project(config["connectome"]["dir"]); region_order = config["connectome"]["region_order"])
+aec_options = (orthogonalisation = analysis["orthogonalisation"], window_s = analysis["envelope_window_s"])
 files = isdir(data_dir) ? meg_files(data_dir) : String[]
 isempty(files) && error("no .mat or .jld2 files in $data_dir")
 
@@ -48,8 +73,7 @@ recordings = map(files) do file
     size(data, 1) == number_of_regions(connectome) ||
         error("$(basename(file)) has $(size(data, 1)) regions, the connectome $(number_of_regions(connectome))")
     println("$(basename(file)): $(size(data, 1)) regions × $(round(size(data, 2) / meg["sampling_rate"]; digits = 1)) s")
-    band_aecs(data, meg["sampling_rate"]; orthogonalisation = analysis["orthogonalisation"],
-              window_s = analysis["envelope_window_s"])
+    band_aecs(data, meg["sampling_rate"]; aec_options...)
 end
 
 band_names = first.(FC_BANDS)
@@ -61,7 +85,7 @@ near = zero_diagonal(exp.(-region_distances_mm(connectome.labels) ./ DISTANCE_SC
 
 two_digits(value) = lpad(isfinite(value) ? string(round(value; digits = 2)) : "-", 11)
 
-"""Print a bands × bands table of `value(a, b)`."""
+"""Print a bands × bands table of `value(a, b)`, `a` down and `b` across."""
 function print_table(io, title, value)
     println(io, "\n", title)
     println(io, " "^10, join(lpad.(band_names, 11)))
@@ -105,3 +129,48 @@ jldsave(joinpath(out_dir, "fc_by_band.jld2"); bands = Dict(FC_BANDS), files = ba
 plot_connectivity(joinpath(out_dir, "fc_by_band.png"), ["$name AEC" => fc for (name, fc) in zip(band_names, mean_fcs)];
                   title = "MEG AEC by band, average of $(length(files)) recordings", colormap = :inferno)
 println("\nSaved to $out_dir")
+
+if RUN_MODEL
+    base_params, phenotype_file = load_phenotype_parameters(in_project(config["model"]["phenotype"]))
+    _, weights = load_network_connectome(config)
+    params = regional_parameters(base_params, number_of_regions(connectome), heterogeneity_settings_from_config(config))
+    settings = network_settings_from_config(config)
+    n_runs = config["sweep"]["num_trials"]
+    println("\nNetwork: $n_runs × $(settings.duration_ms / 1000) s after $(settings.buffer_ms / 1000) s warm-up, ",
+            "G $(settings.global_coupling), $(settings.conduction_velocity) m/s, parameters from $phenotype_file")
+
+    outputs = Vector{Matrix{Float64}}(undef, n_runs)
+    Threads.@threads :dynamic for k in 1:n_runs
+        outputs[k] = simulate_network(params, connectome, settings; weights, seed = config["simulation"]["seed"] + k - 1)
+    end
+    filter!(output -> all(isfinite, output), outputs)
+    isempty(outputs) && error("every network run blew up")
+    length(outputs) < n_runs && println("$(n_runs - length(outputs)) of $n_runs runs blew up and are left out")
+
+    signals = [resample_rows(output, settings.sampling_rate, 100) for output in outputs]
+    corrected = [permutedims(symmetric_orthogonalise(permutedims(signal))) for signal in signals]
+    model_fcs = [name => mean([band_aecs(signal, 100; aec_options...) for signal in versions])
+                 for (name, versions) in ("as simulated" => signals, "leakage-corrected" => corrected)]
+
+    function print_model_summary(io)
+        println(io, "Model FC against the MEG's by band: G $(settings.global_coupling), $(settings.conduction_velocity) m/s, ",
+                "$(length(outputs)) runs, $phenotype_file")
+        println(io, "Rows are the model's bands, columns the MEG's. An r means little where the model's mean AEC is about 0.")
+        for (version, fcs) in model_fcs
+            println(io, "\nModel $version, mean AEC: ",
+                    join(("$name $(round(mean(upper_triangle(fc)); digits = 3))" for (name, fc) in zip(band_names, fcs)), ", "))
+            for (view_name, view) in views
+                model, measured = view.(fcs), view.(mean_fcs)
+                print_table(io, "Model $version vs MEG, $view_name", (a, b) -> connectivity_similarity(model[a], measured[b]))
+            end
+        end
+    end
+    print_model_summary(stdout)
+    open(print_model_summary, joinpath(out_dir, "model_by_band.txt"), "w")
+    jldsave(joinpath(out_dir, "model_by_band.jld2"); config, phenotype_file,
+            aec = Dict(version => Dict(zip(band_names, fcs)) for (version, fcs) in model_fcs))
+    plot_connectivity(joinpath(out_dir, "model_by_band.png"),
+                      ["$name AEC" => fc for (name, fc) in zip(band_names, last(first(model_fcs)))];
+                      title = "Model AEC by band, as simulated, average of $(length(outputs)) runs", colormap = :inferno)
+    println("\nSaved model_by_band.* to $out_dir")
+end
