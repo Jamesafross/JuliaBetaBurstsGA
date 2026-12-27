@@ -60,6 +60,7 @@ the same `--section.key=value` overrides. Examples you can copy are in
 | `scripts/network_sweep.jl` | sweep global coupling × conduction velocity (× homotopic boost) |
 | `scripts/node_differences.jl` | FC at one coupling and velocity with slightly different regions |
 | `scripts/regional_parameter_check.jl` | which parameters can differ between regions without losing the FC |
+| `scripts/synchrony_check.jl [MEG_DIR]` | does the network lock into one rhythm? Phase and amplitude synchrony of the model at each coupling, and of the MEG |
 | `scripts/redraw_sweep.jl [SWEEP_DIR \| all]` | score a finished sweep against each MEG recording and draw it again, and put older sweeps in the current folder layout (default: the latest) |
 
 ## Other

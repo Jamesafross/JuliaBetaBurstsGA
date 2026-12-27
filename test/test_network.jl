@@ -198,13 +198,13 @@ end
 The network simulation written out region by region with no optimisation, as
 a check on `simulate_network`: output signal, regions × samples (no buffer).
 """
-function plain_network_simulation(region_params, connectome, weights, settings; seed)
+function plain_network_simulation(region_params, connectome, weights, settings; seed, start_states)
     rng = Xoshiro(seed)
     n = length(region_params)
     steps_per_update = round(Int, settings.coupling_step_ms / settings.dt)
     steps_per_sample = round(Int, 1000 / settings.sampling_rate / settings.dt)
     delay_steps = round.(Int, conduction_delays_ms(connectome, settings.conduction_velocity) ./ settings.coupling_step_ms)
-    states = [SVector{14}(zeros(12)..., randn(rng), randn(rng)) for _ in 1:n]
+    states = [SVector{14}(row) for row in eachrow(start_states)]
     past_rates = [first.(states)]                                    # rE of every region at each coupling update
     inputs = zeros(n)
     output = zeros(n, round(Int, settings.duration_ms * settings.sampling_rate / 1000))
@@ -235,11 +235,12 @@ end
     weights[diagind(weights)] .= 0
     connectome = Connectome(string.(1:n), weights, lengths)
     region_params = regional_parameters(params, n, HeterogeneitySettings(spread_parameters = [:η_0E, :κSEE], spread = [0.05, 0.05]))
+    start_states = random_start_states(region_params, 0.01, Xoshiro(9))
     for (velocity, to_inhibitory) in ((7.5, 0.0), (Inf, 0.4))
         settings = NetworkSettings(global_coupling = 1.5, conduction_velocity = velocity, buffer_ms = 0.0,
                                    coupling_to_inhibitory = to_inhibitory, duration_ms = 300.0)
-        @test simulate_network(region_params, connectome, settings; seed = 3) ≈
-              plain_network_simulation(region_params, connectome, weights, settings; seed = 3) rtol = 1e-10
+        @test simulate_network(region_params, connectome, settings; seed = 3, start_states) ≈
+              plain_network_simulation(region_params, connectome, weights, settings; seed = 3, start_states) rtol = 1e-10
     end
 end
 
@@ -386,6 +387,48 @@ end
     @test isnan(structural_similarity(fill(NaN, 4, 4), pairwise))
 end
 
+@testset "start-up left in the output" begin
+    steady = randn(Xoshiro(2), 10, 100 * 30)
+    @test !starts_with_transient(steady, 100)
+    ringing = copy(steady)
+    ringing[:, 1:100] .*= 4
+    @test starts_with_transient(ringing, 100)
+    @test !starts_with_transient(ringing[:, 1:1000], 100)      # too short to tell
+    # by default no two regions start alike, and the same seed gives the same start
+    states = random_start_states(fill(params, 5), 0.01, Xoshiro(1))
+    @test size(states) == (5, 14) && allunique(states[:, 1]) && all(>(0), states[:, 1])
+    @test states == random_start_states(fill(params, 5), 0.01, Xoshiro(1))
+    # why it matters: independent regions look connected
+    @test mean(upper_triangle(envelope_correlation(ringing, 100.0))) > 0.3
+    @test abs(mean(upper_triangle(envelope_correlation(steady, 100.0)))) < 0.1
+end
+
+@testset "synchrony" begin
+    fs, n_samples, n_regions = 100.0, 20_000, 12
+    rng = Xoshiro(5)
+    rhythm = vec(bandpass(randn(rng, 1, n_samples), fs; band = (20, 22)))
+    lagged(region) = circshift(rhythm, region % 5)              # lags spread over a beta cycle
+    independent = randn(rng, n_regions, n_samples)
+    in_step = repeat(rhythm', n_regions) .+ 0.01 .* independent
+    in_a_wave = reduce(vcat, [lagged(region)' for region in 1:n_regions]) .+ 0.01 .* independent
+
+    apart, together, wave = synchrony_measures.((independent, in_step, in_a_wave), fs)
+    chance = sqrt(π / (4 * n_regions))                          # mean R of random phases
+    @test apart.synchrony ≈ chance atol = 0.03
+    @test apart.phase_mode_share < 0.15 && apart.aec_mode_share < 0.25
+    @test together.synchrony > 0.95 && together.metastability < 0.1
+    @test together.phase_mode_share > 0.95 && together.mean_plv > 0.95
+    # fixed lags: R(t) misses it, the phase pattern does not
+    @test wave.synchrony < 0.5 && wave.phase_mode_share > 0.8
+    # shifted in time, the regions keep their rhythm but not their timing
+    shifted = synchrony_measures(shift_regions_in_time(in_step), fs)
+    @test shifted.synchrony ≈ chance atol = 0.05
+    @test shifted.phase_mode_share < 0.2
+    @test first_mode_share(zeros(4, 4)) ≈ 1 / 4 && first_mode_share(ones(4, 4)) ≈ 1
+    tones = reduce(vcat, [sin.(2π * f .* (1:n_samples) ./ fs)' for f in (16, 24)])
+    @test beta_frequencies(tones, fs) ≈ [16, 24] atol = 0.1
+end
+
 @testset "analysis of a simulation" begin
     settings = NetworkSettings(global_coupling = 1.0, duration_ms = 40_000.0)
     output = simulate_network(params, three_regions, settings; seed = 1)
@@ -485,7 +528,8 @@ end
     settings = NetworkSettings(global_coupling = 3.0, conduction_velocity = 7.0, coupling_to_inhibitory = 0.4,
                                duration_ms = 200.0, buffer_ms = 100.0, sampling_rate = 500.0)
     rng = Xoshiro(4)
-    states = [[zeros(12); randn(rng); randn(rng)] for _ in 1:3]
+    start_states = random_start_states(fill(params, 3), 0.01, Xoshiro(9))
+    states = [Vector(row) for row in eachrow(start_states)]
     rates, input, output = Vector{Float64}[], zeros(3), zeros(3, 100)
     for step in 0:29_999                    # 300 ms in steps of 0.01 ms
         if step % 10 == 0                   # the coupling step, 0.1 ms
@@ -508,7 +552,7 @@ end
             (output[:, sample] = [mass_model_current(SVector{14}(state), params) for state in states])
     end
     connectome = Connectome(["a", "b", "c"], weights, lengths_mm)
-    @test simulate_network(params, connectome, settings; seed = 4) ≈ output rtol = 1e-9
+    @test simulate_network(params, connectome, settings; seed = 4, start_states) ≈ output rtol = 1e-9
 end
 
 @testset "a run folder means the generation the run has got to" begin

@@ -382,6 +382,9 @@ python scripts/plot_fitness.py GA_data_no_width
 # fit one node to the typical region: medians only, no width terms (then fit the differences between regions, below)
 ./run programs/main.jl --fitness.match=typical --output.out_dir=GA_data_typical
 
+# does the network lock into one rhythm? Synchrony at each coupling, and of the MEG recordings in data/
+./run scripts/synchrony_check.jl data --model.phenotype=config/nodes/igaps_fc.json --connectome.weight_normalisation=region_input --coupling.conduction_velocity=7 --sweep.global_coupling=[0.0,1.0,1.4,1.6,1.8] --sweep.duration_ms=240000 --sweep.num_trials=3 --bursts.method=threshold
+
 # fit the network region by region, at a fixed coupling: first see which parameters leave the FC alone, then fit them
 ./run scripts/regional_parameter_check.jl --model.phenotype=GA_data_typical --coupling.global_coupling=1 --coupling.conduction_velocity=8 --sweep.duration_ms=120000 --sweep.num_trials=2
 ./run programs/network_fit.jl --model.phenotype=GA_data_typical --fit.regional_parameters='["αII","ΔE"]' --fit.fixed_coupling=true --fit.start_global_coupling=1 --coupling.conduction_velocity=8 --fit.fc_weight=10 --fit.start_sigma=0.007 --fit.population_size=14 --fit.out_dir=Network_fit_regional

@@ -26,7 +26,7 @@ coupling_step_ms = 0.1     # how often the long-range input is updated
 
 [simulation]
 dt = 0.01                  # ms, as in the GA
-buffer_ms = 2000           # discarded at the start
+buffer_ms = 30000          # discarded at the start, while the network settles from its random starting states
 duration_ms = 240000       # like the MEG recordings (240-290 s)
 sampling_rate = 500        # Hz of the saved output (filtered down to 100 Hz for the analysis; see config.toml [solver])
 seed = 1

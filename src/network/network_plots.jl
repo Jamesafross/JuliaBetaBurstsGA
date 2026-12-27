@@ -212,3 +212,38 @@ function plot_sweep_fc(sweep_dir::AbstractString, structure::AbstractMatrix; meg
                                 label = FC_MEASURE_NAMES[string(measure)])
             for (file, shared_scale) in (("fc_matrices$suffix.png", true), ("fc_matrices_own_scale$suffix.png", false))]
 end
+
+"""
+    plot_synchrony(path, groups, versions)
+
+Distributions behind the table of scripts/synchrony_check.jl. One row per entry of `versions`
+("raw", "corrected"); columns: R(t) over time, the PLV over pairs, and the share of the
+AEC in each of its first 10 modes. `groups` has a `name => results` pair per line, where
+`results[k][version]` is a `synchrony_measures` result. Runs are pooled (first two) or averaged (modes).
+"""
+function plot_synchrony(path::AbstractString, groups, versions)
+    figure = Figure(size = (1150, 330 * length(versions) + 40), fontsize = 13)
+    model_colours = cgrad(:viridis, max(length(groups), 2); categorical = true, rev = true)
+    for (row, version) in enumerate(versions)
+        alignment_axis = Axis(figure[row, 1]; title = "$version: phase alignment R(t)", xlabel = "R", ylabel = "density",
+                              limits = (0, 1, 0, nothing))
+        plv_axis = Axis(figure[row, 2]; title = "$version: phase locking of pairs", xlabel = "PLV", ylabel = "density",
+                        limits = (0, 1, 0, nothing))
+        mode_axis = Axis(figure[row, 3]; title = "$version: modes of the AEC", xlabel = "mode", ylabel = "share",
+                         limits = (nothing, nothing, 0, 1), xticks = 1:10)
+        for (k, (name, results)) in enumerate(groups)
+            line = (; label = name, color = name == "MEG" ? :black : model_colours[k], linewidth = 2)
+            pooled(field, values) = reduce(vcat, [values(getfield(result[version], field)) for result in results])
+            for (axis, sample) in ((alignment_axis, pooled(:order_parameter, identity)), (plv_axis, pooled(:plv, upper_triangle)))
+                counts = fit(Histogram, sample, 0:0.02:1).weights
+                lines!(axis, 0.01:0.02:0.99, counts ./ (sum(counts) * 0.02); line...)
+            end
+            modes = mean(sort(eigvals(Symmetric(result[version].aec + I)); rev = true) for result in results)
+            shown = 1:min(10, length(modes))
+            scatterlines!(mode_axis, shown, modes[shown] ./ length(modes); line...)
+        end
+        row == 1 && axislegend(mode_axis; position = :rt)
+    end
+    save(path, figure)
+    return path
+end
