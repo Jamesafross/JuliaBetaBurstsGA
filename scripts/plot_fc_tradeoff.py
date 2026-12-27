@@ -10,7 +10,8 @@ generation. The bottom-right edge of the cloud is the trade-off between the
 two. A second panel does the same for the pattern r: the match left when each
 region's overall strength is taken out of both matrices ([fit]
 fc_pattern_weight adds its own term, which is also left out of the burst
-fitness here). The CMA-ES mean of each generation (Phenotype1) is drawn solid and ringed; in
+fitness here), and a third for the SSIM, which also counts how strong the FC
+is ([fit] fc_ssim_weight, left out in the same way). The CMA-ES mean of each generation (Phenotype1) is drawn solid and ringed; in
 generation 1 it is the starting point, before any refit.
 
 Prints the candidates with the best r and each generation's mean, and saves
@@ -22,6 +23,7 @@ best at fc_weight W, to start another fit from:
     python3 scripts/plot_fc_tradeoff.py Network_fit --pick 10
 
 and with --pick-pattern P as well, the best at fc_weight W and fc_pattern_weight P.
+--pick-ssim S counts the SSIM too, at fc_ssim_weight S.
 """
 
 import argparse
@@ -38,13 +40,13 @@ import matplotlib.ticker
 import numpy as np
 
 import run_folders
-from fc_pattern import pattern_in_fitness, pattern_vs_meg
+from fc_pattern import pattern_in_fitness, pattern_vs_meg, ssim_vs_meg
 
 PENALTY = 1e8  # the penalty for a failed candidate is 1e9
 
 
-def read_candidates(run_dir, fc_weight, fc_pattern_weight):
-    """One dict per scored candidate: generation, number, r, pattern r, burst fitness and fitted values."""
+def read_candidates(run_dir, fc_weight, fc_pattern_weight, fc_ssim_weight):
+    """One dict per scored candidate: generation, number, r, pattern r, SSIM, burst fitness and fitted values."""
     candidates = []
     for gen, gen_dir in sorted(run_folders.generation_folders(run_dir).items()):
         for name in os.listdir(gen_dir):
@@ -59,9 +61,11 @@ def read_candidates(run_dir, fc_weight, fc_pattern_weight):
                 continue
             pattern = pattern_vs_meg(run_dir, os.path.join(gen_dir, name), saved)
             fc_terms = fc_weight * (1 - r) + (fc_pattern_weight * (1 - pattern_in_fitness(saved)) if fc_pattern_weight > 0 else 0)
+            ssim = ssim_vs_meg(run_dir, os.path.join(gen_dir, name), saved)
+            fc_terms += fc_ssim_weight * (1 - ssim) if fc_ssim_weight > 0 else 0
             fc_terms += saved.get("beta_term") or 0      # [fit] beta_weight
             candidates.append({"gen": gen, "number": int(match.group(1)),
-                               "folder": os.path.join(gen_dir, name), "r": r, "pattern": pattern, "beta_share": saved.get("beta_share"),
+                               "folder": os.path.join(gen_dir, name), "r": r, "pattern": pattern, "ssim": ssim, "beta_share": saved.get("beta_share"),
                                "fitness": fitness, "burst": fitness - fc_terms, "values": saved["values"]})
     return candidates
 
@@ -69,7 +73,7 @@ def read_candidates(run_dir, fc_weight, fc_pattern_weight):
 def describe(candidate):
     values = " ".join(f"{name}={value:.3g}" for name, value in candidate["values"].items())
     return (f"  Gen{candidate['gen']:<3} Phenotype{candidate['number']:<3} r {candidate['r']:6.3f}  "
-            f"pattern r {candidate['pattern']:6.3f}  "
+            f"pattern r {candidate['pattern']:6.3f}  SSIM {candidate['ssim']:6.3f}  "
             + (f"beta share {candidate['beta_share']:.2f}  " if candidate["beta_share"] is not None else "") +
             f"burst {candidate['burst']:6.2f}  total {candidate['fitness']:6.2f}  {values}")
 
@@ -82,6 +86,8 @@ def main():
                         help="print only the phenotype file of the best candidate at fc_weight W (no plot)")
     parser.add_argument("--pick-pattern", type=float, metavar="P", default=0.0,
                         help="with --pick: also count the pattern r, at fc_pattern_weight P")
+    parser.add_argument("--pick-ssim", type=float, metavar="S", default=0.0,
+                        help="with --pick: also count the SSIM, at fc_ssim_weight S")
     args = parser.parse_args()
     if not os.path.isfile(os.path.join(args.run, "network.toml")):
         sys.exit(f"no network.toml in {args.run}: is it a network fit's folder?")
@@ -90,20 +96,23 @@ def main():
     fc_weight = float(fit_settings.get("fc_weight", 0))
     has_mean = fit_settings.get("evaluate_mean", "true") == "true"
     fc_pattern_weight = float(fit_settings.get("fc_pattern_weight", 0))
-    candidates = read_candidates(args.run, fc_weight, fc_pattern_weight)
+    fc_ssim_weight = float(fit_settings.get("fc_ssim_weight", 0))
+    candidates = read_candidates(args.run, fc_weight, fc_pattern_weight, fc_ssim_weight)
     if not candidates:
         sys.exit(f"no candidate in {args.run} has a correlation with the MEG AEC")
     if args.pick is not None:
         def total(candidate):
             pattern_term = args.pick_pattern * (1 - candidate["pattern"]) if args.pick_pattern > 0 else 0
-            return candidate["burst"] + args.pick * (1 - candidate["r"]) + pattern_term
+            ssim_term = args.pick_ssim * (1 - candidate["ssim"]) if args.pick_ssim > 0 else 0
+            return candidate["burst"] + args.pick * (1 - candidate["r"]) + pattern_term + ssim_term
         best = min(candidates, key=lambda c: total(c) if np.isfinite(total(c)) else np.inf)
         print(describe(best), file=sys.stderr)
         print(os.path.join(best["folder"], f"phenotype{best['number']}.json"))
         return
     means = sorted((c for c in candidates if has_mean and c["number"] == 1), key=lambda c: c["gen"])
 
-    print(f"{len(candidates)} candidates, fc_weight {fc_weight:g}, fc_pattern_weight {fc_pattern_weight:g}. Best r with the MEG AEC:")
+    print(f"{len(candidates)} candidates, fc_weight {fc_weight:g}, fc_pattern_weight {fc_pattern_weight:g}, "
+          f"fc_ssim_weight {fc_ssim_weight:g}. Best r with the MEG AEC:")
     for candidate in sorted(candidates, key=lambda c: -c["r"])[:args.top]:
         print(describe(candidate))
     if means:
@@ -114,6 +123,8 @@ def main():
     panels = [("r", "r of the beta AEC with the MEG's (right is better)")]
     if any(np.isfinite(c["pattern"]) for c in candidates):
         panels.append(("pattern", "pattern r: without the regions' overall strengths"))
+    if any(np.isfinite(c["ssim"]) for c in candidates):
+        panels.append(("ssim", "SSIM: also counts how strong the FC is"))
     figure, axes = plt.subplots(1, len(panels), figsize=(1.5 + 6 * len(panels), 5.5), sharey=True,
                                 layout="constrained", squeeze=False)
     # one distinct colour per generation (viridis without its palest yellow)

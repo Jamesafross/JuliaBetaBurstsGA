@@ -104,7 +104,7 @@ with `--section.key=value`). The HMM settings come from `[hmm]` in
 | `summary.txt` | the best points: against the average MEG FC, each recording, and the MEG bursts |
 | `sweep_results.csv` | one row per grid point, every measure |
 | `maps/meg_match.png` | the one to look at: r with the average MEG FC, with each recording, and the mean of those |
-| `maps/meg_match_parts.png` | that r with the average, split into the regions' overall strengths and the pattern left without them |
+| `maps/meg_match_parts.png` | that r with the average, split into the regions' overall strengths and the pattern left without them, and the SSIM, which also counts how strong the FC is |
 | `maps/` | also `fc.png`, `rates.png` and, with bursts, `bursts.png` and `burst_fitness.png` |
 | `fc/` | the FC matrix at every grid point, on one colour scale (`fc_matrices.png`) and each on its own |
 | `bursts/` | `violins_best.png` and each point's burst statistics, laid out like a GA run for the plot scripts |
@@ -371,7 +371,12 @@ regions' overall strengths are first taken out of both matrices
 (`pattern_vs_meg` in the same files): what is left of each connection after
 subtracting the product of its two regions' strengths. (Until 26 December 2026 it
 was their sum, which left a false block between the weakest regions; the plot
-scripts work out the new pattern r for older fits.) `[fit] beta_weight` adds
+scripts work out the new pattern r for older fits.) `[fit] fc_ssim_weight`
+adds `weight × (1 - SSIM)` (`ssim_vs_meg`), the structural similarity index over
+all connections. Unlike r it also falls when the FC is too strong or too weak
+overall, so a network with the right map but twice the MEG's AEC no longer
+scores well. It does not catch a map made of region strengths only: use it
+beside `fc_pattern_weight`, not instead of it. `[fit] beta_weight` adds
 `weight × (beta_target - beta share)` when the beta share, 13-30 Hz power over
 13-48 Hz power, is below `beta_target` (0.67, the MEG's). Without it a fit can
 drift to a faster main rhythm: the bursts and the FC are measured within beta, so only

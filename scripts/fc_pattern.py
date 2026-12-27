@@ -1,5 +1,5 @@
 """How well an FC matrix matches the MEG's once the regions' overall strengths
-are taken out. Used by the plot scripts; the Julia code has the same functions
+are taken out, and their SSIM. Used by the plot scripts; the Julia code has the same functions
 in src/network/functional_connectivity.jl."""
 
 import math
@@ -46,6 +46,27 @@ def pattern_vs_meg(run_dir, candidate_dir, saved):
     model, meg = (remove_region_strengths(np.loadtxt(path, delimiter=",", ndmin=2))[0] for path in paths)
     pairs = np.triu_indices(meg.shape[0], k=1)
     return float(np.corrcoef(model[pairs], meg[pairs])[0, 1])
+
+
+def structural_similarity(a, b):
+    """SSIM over the upper triangles of two connectivity matrices, as in functional_connectivity.jl."""
+    pairs = np.triu_indices(a.shape[0], k=1)
+    x, y = ((a + a.T) / 2)[pairs], ((b + b.T) / 2)[pairs]
+    covariance = np.cov(x, y)
+    c1, c2 = 0.01 ** 2, 0.03 ** 2
+    same_mean = (2 * x.mean() * y.mean() + c1) / (x.mean() ** 2 + y.mean() ** 2 + c1)
+    return float(same_mean * (2 * covariance[0, 1] + c2) / (covariance[0, 0] + covariance[1, 1] + c2))
+
+
+def ssim_vs_meg(run_dir, candidate_dir, saved):
+    """SSIM of a network fit's candidate with the MEG: from its network<i>.json (`saved`), or, for a
+    fit from before it was saved there, from the matrices (NaN without them)."""
+    if saved.get("ssim_vs_meg") is not None:
+        return float(saved["ssim_vs_meg"])
+    paths = os.path.join(candidate_dir, "beta_aec.csv"), os.path.join(run_dir, "meg_beta_aec.csv")
+    if not all(os.path.isfile(path) for path in paths):
+        return math.nan
+    return structural_similarity(*(np.loadtxt(path, delimiter=",", ndmin=2) for path in paths))
 
 
 def pattern_in_fitness(saved):

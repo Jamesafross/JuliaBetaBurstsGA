@@ -95,7 +95,7 @@ Everything the network fit needs: the settings it shares with the FC fit
 (`[fit] fixed_coupling`), whether each candidate's functional
 connectivity is saved (`[fit] save_fc`) and how much its match with the MEG
 counts (`[fit] fc_weight`, and `fc_pattern_weight` for the pattern without
-the regions' overall strengths), and what a rhythm outside beta costs
+the regions' overall strengths, `fc_ssim_weight` for the SSIM), and what a rhythm outside beta costs
 (`beta_weight`, `beta_target`). `[fit] regional_parameters` are the parameters fitted
 region by region (regional_fit.jl); if there are any, nothing else is fitted.
 """
@@ -104,6 +104,7 @@ function network_fit_settings_from_config(config::AbstractDict; project_root::Ab
     return merge(shared_fit_settings(fit, config; project_root),
                  (start_global_coupling = fit["start_global_coupling"], save_fc = fit["save_fc"],
                   fc_weight = fit["fc_weight"], fc_pattern_weight = fit["fc_pattern_weight"],
+                  fc_ssim_weight = fit["fc_ssim_weight"],
                   beta_weight = fit["beta_weight"], beta_target = fit["beta_target"],
                   fixed_coupling = fit["fixed_coupling"],
                   regional_parameters = Symbol.(fit["regional_parameters"]),
@@ -343,19 +344,21 @@ end
 const PATTERN_DEFINITION = "strengths multiplied"
 
 """The match of a candidate whose connectivity could not be compared with the MEG's."""
-const NO_FC_MATCH = (aec_vs_meg = NaN, pattern_vs_meg = NaN)
+const NO_FC_MATCH = (aec_vs_meg = NaN, pattern_vs_meg = NaN, ssim_vs_meg = NaN)
 
 """
-    match_with_meg(aec, meg_aec) -> (; aec_vs_meg, pattern_vs_meg)
+    match_with_meg(aec, meg_aec) -> (; aec_vs_meg, pattern_vs_meg, ssim_vs_meg)
 
-Correlation of a beta AEC matrix with the MEG's (upper triangles), and the
-same without the regions' overall strengths (`without_region_strengths`).
+Correlation of a beta AEC matrix with the MEG's (upper triangles), the
+same without the regions' overall strengths (`without_region_strengths`), and
+their `structural_similarity`.
 NaN without MEG AEC.
 """
 function match_with_meg(aec::AbstractMatrix, meg_aec)
     meg_aec === nothing && return NO_FC_MATCH
     return (aec_vs_meg = connectivity_similarity(aec, meg_aec),
-            pattern_vs_meg = connectivity_similarity(without_region_strengths(aec), without_region_strengths(meg_aec)))
+            pattern_vs_meg = connectivity_similarity(without_region_strengths(aec), without_region_strengths(meg_aec)),
+            ssim_vs_meg = structural_similarity(aec, meg_aec))
 end
 
 """
@@ -381,7 +384,7 @@ end
 """
     fc_term(weight, r) -> Float64
 
-What a match with the MEG's connectivity adds to a candidate's fitness:
+What a match with the MEG's connectivity (a correlation or the SSIM) adds to a candidate's fitness:
 `weight × (1 - r)` (0 = perfect match). 0 when `weight` is 0;
 `PENALTY_FITNESS` if `r` could not be computed.
 """
@@ -391,21 +394,23 @@ function fc_term(weight::Real, r::Real)
 end
 
 """
-    fc_fitness_terms(fc_match, settings) -> (; fc, pattern)
+    fc_fitness_terms(fc_match, settings) -> (; fc, pattern, ssim)
 
-The `fc_term` of a candidate's whole beta AEC (`fc_weight`) and of its pattern
-without region strengths (`fc_pattern_weight`).
+The `fc_term` of a candidate's whole beta AEC (`fc_weight`), of its pattern
+without region strengths (`fc_pattern_weight`) and of its SSIM (`fc_ssim_weight`).
 """
 fc_fitness_terms(fc_match::NamedTuple, settings) =
     (fc = fc_term(get(settings, :fc_weight, 0.0), fc_match.aec_vs_meg),
-     pattern = fc_term(get(settings, :fc_pattern_weight, 0.0), fc_match.pattern_vs_meg))
+     pattern = fc_term(get(settings, :fc_pattern_weight, 0.0), fc_match.pattern_vs_meg),
+     ssim = fc_term(get(settings, :fc_ssim_weight, 0.0), fc_match.ssim_vs_meg))
 
 """A candidate's match with the MEG's connectivity for its line of the log (empty without one)."""
 function describe_fc_match(fc_match::NamedTuple, fc_terms::NamedTuple)
     isfinite(fc_match.aec_vs_meg) || return ""
     in_fitness(term) = term > 0 ? " (FC term $(fmt(term)))" : ""
     return "  AEC vs MEG r $(fmt(fc_match.aec_vs_meg))$(in_fitness(fc_terms.fc)), " *
-           "pattern r $(fmt(fc_match.pattern_vs_meg))$(in_fitness(fc_terms.pattern))"
+           "pattern r $(fmt(fc_match.pattern_vs_meg))$(in_fitness(fc_terms.pattern)), " *
+           "SSIM $(fmt(fc_match.ssim_vs_meg))$(in_fitness(fc_terms.ssim))"
 end
 
 """
@@ -764,7 +769,8 @@ function aec_summary(fc_matches, best, fc_settings, evaluate_mean)
         return "$label: best phenotype $(fmt(r[best]))$mean_text, highest $(fmt(highest_finite(r)))"
     end
     return summary_line("beta AEC vs MEG (r)", :aec_vs_meg) * "\n" *
-           summary_line("its pattern without region strengths (r)", :pattern_vs_meg)
+           summary_line("its pattern without region strengths (r)", :pattern_vs_meg) * "\n" *
+           summary_line("beta AEC vs MEG (SSIM)", :ssim_vs_meg)
 end
 
 """The highest of `values` that is not NaN (NaN if none is)."""
@@ -798,6 +804,8 @@ function run_network_fit!(setup; io::IO = stdout)
     fc_pattern_weight = get(settings, :fc_pattern_weight, 0.0)
     # (with how the region strengths are removed: until 26 Dec 2026 they were added, not multiplied)
     fc_pattern_weight > 0 && (settings_id["fc_pattern_weight"] = "$fc_pattern_weight, $PATTERN_DEFINITION")
+    fc_ssim_weight = get(settings, :fc_ssim_weight, 0.0)
+    fc_ssim_weight > 0 && (settings_id["fc_ssim_weight"] = fc_ssim_weight)
     get(settings, :beta_weight, 0.0) > 0 &&
         (settings_id["beta"] = "$(settings.beta_weight) × ($(settings.beta_target) - share)")
     # the genes don't show at which G and v they were fixed
@@ -805,7 +813,7 @@ function run_network_fit!(setup; io::IO = stdout)
         "G $(settings.start_global_coupling), v $(settings.start_conduction_velocity) m/s")
     add_plasticity_to_settings_id!(settings_id, settings.inhibitory_plasticity)
     state, first_gen = resume_or_start_fit(setup, settings_id; name = "network fit",
-        other_settings_message = "was saved with other fitted genes, fixed G or velocity, fc_weight, fc_pattern_weight, beta_weight, beta_target or inhibitory plasticity; use a new --fit.out_dir")
+        other_settings_message = "was saved with other fitted genes, fixed G or velocity, fc_weight, fc_pattern_weight, fc_ssim_weight, beta_weight, beta_target or inhibitory plasticity; use a new --fit.out_dir")
     setup = keep_start_params_of_fit(setup, first_gen; name = "network fit")
     fc_settings = get(setup, :fc, nothing)
     fc_settings === nothing || save_fc_reference(settings.out_dir, setup.connectome, fc_settings)
@@ -861,6 +869,9 @@ function run_network_fit!(setup; io::IO = stdout)
             pattern_vs_meg_highest = highest_finite(getproperty.(fc_matches, :pattern_vs_meg)),
             beta_share_best = beta_shares[best],
             beta_share_mean = settings.evaluate_mean ? beta_shares[1] : NaN,
+            ssim_vs_meg_best = fc_matches[best].ssim_vs_meg,
+            ssim_vs_meg_mean = settings.evaluate_mean ? fc_matches[1].ssim_vs_meg : NaN,
+            ssim_vs_meg_highest = highest_finite(getproperty.(fc_matches, :ssim_vs_meg)),
         ))
         save_cmaes_state_files("fit_state.json", settings.out_dir, gen_dir, state; generation = gen, settings_id)
     end
