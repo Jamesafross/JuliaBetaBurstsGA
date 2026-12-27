@@ -26,6 +26,11 @@
 # --fit.start_global_coupling and --coupling.conduction_velocity, e.g. the best
 # point of a sweep, and only the other parameters are fitted.
 #
+# With --fit.regional_parameters='["αII","ΔE"]' (and a fixed coupling) every region gets its own
+# values of these parameters, fitted to the burst statistics of its own MEG
+# region (src/network/regional_fit.jl). To run or carry on from the result:
+# --heterogeneity.region_file=<out_dir>/generations/Gen<g>/Phenotype1/regional_parameters.csv
+#
 # Each candidate is one network run (or [fit] num_trials runs): the burst
 # statistics of its 78 regions are pooled and scored like the trials of one
 # GA phenotype. Rerunning the same command carries on from the last finished
@@ -90,7 +95,14 @@ save_start_phenotype(fit_settings.out_dir, phenotype_file)
 save_config_used(ga_config, fit_settings.out_dir)   # the burst and fitness settings
 
 println("Network fit: $(number_of_regions(connectome)) regions, starting from $phenotype_file")
-println("  fitting $(length(genes)) genes: ", join((g.name for g in genes), ", "))
+if is_regional(fit_settings)
+    println("  fitting $(join((g.name for g in genes), ", ")) region by region ($(length(genes)) per region), each region ",
+            "to its own MEG region; local_parameters and spread_parameters are not used")
+    fit_settings.start_sigma > 0.01 && println("  WARNING: start_sigma $(fit_settings.start_sigma) makes the regions of every candidate so ",
+            "different that the FC may be lost; 0.007 worked in tests")
+else
+    println("  fitting $(length(genes)) genes: ", join((g.name for g in genes), ", "))
+end
 fit_settings.fixed_coupling &&
     println("  global coupling fixed at $(fit_settings.start_global_coupling), velocity at $(fit_settings.start_conduction_velocity) m/s")
 println("  $(fit_settings.num_trials) × $(setup.network_settings.duration_ms / 1000) s network run(s) per candidate, ",
@@ -106,5 +118,5 @@ end
 println("  output in $(fit_settings.out_dir), details in $LOG_NAME")
 
 final_state = run_network_fit!(setup)
-best_guess = decode_candidate(reflect_into_unit.(final_state.mean), genes, start_params, fit_settings)
+best_guess = decode_candidate(reflect_into_unit.(distribution_mean(final_state)), genes, start_params, fit_settings)
 println("Final CMA-ES mean: ", fmt_candidate(best_guess))

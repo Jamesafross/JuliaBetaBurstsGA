@@ -11,6 +11,10 @@
 out_dir = "Network_fit"
 local_parameters = ["η_0E", "η_0I", "σE", "σI"]  # model parameters refitted (within the GA ranges); [] keeps them all fixed
 spread_parameters = ["η_0E", "η_0I"]  # parameters given a fitted random spread across regions; [] for none
+regional_parameters = []   # e.g. ["αII", "ΔE"]: every region gets its own value of these, fitted to the burst statistics
+                           # of its own MEG region (mean over recordings) at a fixed coupling; local_parameters and
+                           # spread_parameters are then not used. Pick ones that leave the FC alone with
+                           # scripts/regional_parameter_check.jl. The MEG rows must be in [connectome] region_order.
 global_coupling_range = [0.0, 4.0]
 start_global_coupling = 0.0   # 0 = start from the GA's uncoupled region
 fixed_coupling = false     # true: hold G at start_global_coupling and the velocity at [coupling] conduction_velocity

@@ -827,15 +827,16 @@ end
     run_dir = mktempdir()
     current() = load_config(; use_local = false)
     @test keep_fitness_target_of_run!(current(), run_dir)["fitness"] == current()["fitness"]     # a new run
-    save_config_used(load_config(; use_local = false, args = ["--fitness.recording=2", "--fitness.scale=meg_mean",
+    save_config_used(load_config(; use_local = false, args = ["--fitness.recording=2", "--fitness.scale=meg_mean", "--fitness.match=typical",
                                  "--fitness.stats=[\"duration\",\"power\"]", "--fitness.weights=[2.0,1.0]"]), run_dir)
     kept = keep_fitness_target_of_run!(current(), run_dir)["fitness"]
-    @test kept["recording"] == 2 && kept["scale"] == "meg_mean"
+    @test kept["recording"] == 2 && kept["scale"] == "meg_mean" && kept["match"] == "typical"
     @test kept["stats"] == ["duration", "power"] && kept["weights"] == [2.0, 1.0]
     args = ["--fitness.recording=1"]
     @test keep_fitness_target_of_run!(load_config(; use_local = false, args), run_dir; args)["fitness"]["recording"] == 1
     write(joinpath(run_dir, "config_latest.toml"), "[fitness]\nscale = \"meg_std\"\n")   # from before recording existed
     @test keep_fitness_target_of_run!(load_config(; use_local = false, args), run_dir)["fitness"]["recording"] == 0
+    @test keep_fitness_target_of_run!(load_config(; use_local = false, args = ["--fitness.match=typical"]), run_dir)["fitness"]["match"] == "distribution"
 
     # the network uses the output signal its starting phenotype was fitted with
     phenotype_file = joinpath(run_dir, "generations", "Gen3", "Phenotype7", "phenotype7.json")
@@ -1041,6 +1042,15 @@ end
                                    width_weights = (1.0, 0.0, 1.0))
     @test no_power_width.power_width == 0 && no_power_width.power ≈ with_width.power
     @test_throws ArgumentError fitness_terms(meg, model; width_weight = 0.5, width_weights = (1.0, 0.0))
+    # match = :typical compares the medians only: MEG 3.5, model 4.5 with this file
+    writedlm(joinpath(model, "pop_current_burst_power.txt"), [4.0 4.5 100.0], ' ')
+    @test fitness_terms(meg, model; scale = :none, match = :typical).power ≈ 1.0
+    @test fitness_terms(meg, model; scale = :none).power > 30
+    @test_throws ArgumentError fitness_terms(meg, model; match = :bogus)
+    typical = meg_reference(meg; match = :typical)
+    trial_stats = (duration = [4.0, 4.5, 4.5], power = [4.5, 4.5, 4.5], num_bursts = [3.5, 3.5, 3.5])
+    @test fitness_of_trials(typical, trial_stats, 1:3) ≈ 2 / std(1.0:6.0)
+    writedlm(joinpath(model, "pop_current_burst_power.txt"), [3.5 3.5], ' ')
     # before [fitness] width_from_generation the width terms are computed but not counted
     set_width_terms_count!(false)
     @test fitness_total(with_width) ≈ with_width.duration + with_width.power + with_width.num_bursts
@@ -1053,19 +1063,24 @@ end
 
 @testset "fitness options from config" begin
     o = fitness_options_from_config(Dict{String,Any}())
-    @test o == (stats = (:duration, :power, :num_bursts), scale = :meg_std, weights = (1.0, 1.0, 1.0),
+    @test o == (stats = (:duration, :power, :num_bursts), match = :distribution, scale = :meg_std, weights = (1.0, 1.0, 1.0),
                 recording = 0, width_weight = 0.0, width_weights = (1.0, 1.0, 1.0),
                 e_beta_weight = 0.0, e_beta_band = (13.0, 30.0), beta_share_target = 0.0,
                 near_hopf_weight = 0.0, near_hopf_decay_rate = 3.0)
     o = fitness_options_from_config(Dict("fitness" => Dict("stats" => ["duration", "interval"],
                                                             "scale" => "none", "weights" => [2, 1],
                                                             "recording" => 2, "width_weight" => 0.5)))
-    @test o == (stats = (:duration, :interval), scale = :none, weights = (2.0, 1.0), recording = 2,
+    @test o == (stats = (:duration, :interval), match = :distribution, scale = :none, weights = (2.0, 1.0), recording = 2,
                 width_weight = 0.5, width_weights = (1.0, 1.0), e_beta_weight = 0.0, e_beta_band = (13.0, 30.0), beta_share_target = 0.0,
                 near_hopf_weight = 0.0, near_hopf_decay_rate = 3.0)
     o = fitness_options_from_config(Dict("fitness" => Dict("width_weight" => 1.0, "width_weights" => [1, 0, 1])))
     @test o.width_weights == (1.0, 0.0, 1.0)
+    # the typical region has no width terms, whatever width_weight says
+    o = fitness_options_from_config(Dict("fitness" => Dict("match" => "typical", "width_weight" => 1.0)))
+    @test o.match === :typical && o.width_weight == 0
+    @test_throws ConfigError load_config(GA_CONFIG_DIR; use_local = false, args = ["--fitness.match=mean"])
     cfg = load_config(GA_CONFIG_DIR; use_local = false)
+    @test fitness_options_from_config(cfg).match === :distribution
     @test fitness_options_from_config(cfg).scale === :meg_std
     @test fitness_options_from_config(cfg).width_weight == 1.0          # on in config/ga/fitness.toml
     # a carried-on run keeps the width_weight it started with (0 if saved before width terms)

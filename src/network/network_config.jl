@@ -78,12 +78,17 @@ const NETWORK_CONFIG_SCHEMA = Dict{String,Vector{ConfigKey}}(
         ConfigKey("map_parameters", Vector{String}, String[]; check = v -> all(in(string.(GA_PARAM_ORDER)), v),
                   rule = "model parameter names ($(join(GA_PARAM_ORDER, ", ")))"),
         ConfigKey("map_scaling", Vector{Float64}, Float64[]),
+        # regional_parameters.csv of a fit region by region: each region's own values
+        ConfigKey("region_file", String, ""),
         ConfigKey("seed", Int, 1),
     ],
     "fit" => [
         # network_fit.jl: CMA-ES fit of the network to the MEG burst statistics
         ConfigKey("out_dir", String, "Network_fit"),
         ConfigKey("local_parameters", Vector{String}, ["η_0E", "η_0I", "σE", "σI"];
+                  check = v -> all(in(string.(GA_PARAM_ORDER)), v) && allunique(v),
+                  rule = "distinct model parameter names ($(join(GA_PARAM_ORDER, ", ")))"),
+        ConfigKey("regional_parameters", Vector{String}, String[];
                   check = v -> all(in(string.(GA_PARAM_ORDER)), v) && allunique(v),
                   rule = "distinct model parameter names ($(join(GA_PARAM_ORDER, ", ")))"),
         ConfigKey("spread_parameters", Vector{String}, ["η_0E", "η_0I"];
@@ -215,9 +220,13 @@ function check_network_config(raw::AbstractDict)
         if f["fixed_coupling"]
             f["start_global_coupling"] > 0 ||
                 push!(problems, "fit: fixed_coupling = true holds the coupling at start_global_coupling, so set that above 0")
-            isempty(f["local_parameters"]) && isempty(f["spread_parameters"]) &&
+            isempty(f["local_parameters"]) && isempty(f["spread_parameters"]) && isempty(f["regional_parameters"]) &&
                 push!(problems, "fit: fixed_coupling = true with no local_parameters or spread_parameters leaves nothing to fit")
         end
+        isempty(f["regional_parameters"]) || f["fixed_coupling"] ||
+            push!(problems, "fit: regional_parameters are fitted at one coupling and velocity, so set fixed_coupling = true")
+        isempty(f["regional_parameters"]) || !checked["inhibitory_plasticity"]["enabled"] ||
+            push!(problems, "fit: regional_parameters cannot be combined with inhibitory_plasticity, which tunes the regions itself")
         c = checked["fc_fit"]
         c["start_spread"] <= c["max_spread"] || push!(problems, "fc_fit: start_spread must be ≤ max_spread")
         c["measure"] != "eigenmodes" || c["target"] == "structure" ||
@@ -324,5 +333,6 @@ function heterogeneity_settings_from_config(config::AbstractDict)
     return HeterogeneitySettings(;
         spread_parameters = Symbol.(h["spread_parameters"]), spread = h["spread"],
         map_file = h["map_file"], map_parameters = Symbol.(h["map_parameters"]),
-        map_scaling = h["map_scaling"], seed = h["seed"])
+        map_scaling = h["map_scaling"], seed = h["seed"],
+        region_file = h["region_file"])
 end

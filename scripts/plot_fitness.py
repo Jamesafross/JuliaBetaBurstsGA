@@ -200,6 +200,8 @@ def fitness_settings(run_dir):
             weights = section.get("weights") or None
             width_weight = float(section.get("width_weight", 0.0))
             e_beta_weight = float(section.get("e_beta_weight", 0.0))
+            if section.get("match") == "typical":
+                width_weight = 0.0   # that fitness has no width terms
             break
     weights = weights or [1.0] * len(stats)
     return dict(zip(stats, weights)), width_weight, e_beta_weight
@@ -208,6 +210,15 @@ def fitness_settings(run_dir):
 # ----------------------------------------------------------------------------
 # Fitness terms, computed as src/ga/fitness.jl does
 # ----------------------------------------------------------------------------
+
+def compares_medians(run_dir):
+    """Whether the run was fitted to the typical region ([fitness] match = "typical"): medians only."""
+    path = os.path.join(run_dir, "config_latest.toml")
+    if tomllib is None or not os.path.isfile(path):
+        return False
+    with open(path, "rb") as f:
+        return tomllib.load(f).get("fitness", {}).get("match") == "typical"
+
 
 def wasserstein1(a, b):
     """Wasserstein-1 (earth mover's) distance between two samples of numbers."""
@@ -218,10 +229,13 @@ def wasserstein1(a, b):
     return float(np.sum(np.abs(cdf_a - cdf_b) * np.diff(grid)))
 
 
-def fitness_term(meg_values, model_values):
-    """W1(MEG, model) divided by the MEG std across regions (NaN if not computable)."""
+def fitness_term(meg_values, model_values, medians_only=False):
+    """W1(MEG, model), or the distance between their medians, divided by the MEG std
+    across regions (NaN if not computable)."""
     if meg_values.size < 2 or model_values.size == 0:
         return math.nan
+    if medians_only:
+        return abs(np.median(meg_values) - np.median(model_values)) / np.std(meg_values, ddof=1)
     return wasserstein1(meg_values, model_values) / np.std(meg_values, ddof=1)
 
 
@@ -268,7 +282,7 @@ def near_hopf_term(folder):
     return float(np.loadtxt(path, ndmin=1).mean()) if os.path.isfile(path) else math.nan
 
 
-def noise_floor(meg, weights, width_weight, n_trials, n_draws=300, seed=0):
+def noise_floor(meg, weights, width_weight, n_trials, medians_only=False, n_draws=300, seed=0):
     """Mean fitness of a 'model' whose trials are drawn from the MEG values themselves.
 
     No model can expect to beat this: it is what n_trials samples of exactly the
@@ -281,7 +295,7 @@ def noise_floor(meg, weights, width_weight, n_trials, n_draws=300, seed=0):
         for stat, weight in weights.items():
             values = meg[stat]
             draw = rng.choice(values, n_trials, replace=True)
-            total += weight * fitness_term(values, draw)
+            total += weight * fitness_term(values, draw, medians_only)
             if width_weight > 0:
                 total += weight * width_weight * width_term(values, draw)
         totals.append(total)
@@ -296,6 +310,7 @@ def summarise_run(run_dir, meg, rank_by, top, first_gen, last_gen):
     """Per-generation numbers for one run, as a dict of arrays (None if nothing scored)."""
     rows = []
     evaluations = 0
+    medians_only = compares_medians(run_dir)
     for gen, gen_dir in generation_folders(run_dir, first_gen, last_gen):
         phenotypes = read_phenotypes(run_dir, gen_dir)
         evaluations += len(phenotypes)
@@ -310,7 +325,7 @@ def summarise_run(run_dir, meg, rank_by, top, first_gen, last_gen):
         terms_best, terms_median, width_best = {}, {}, {}
         for stat, (suffix, _) in STATS.items():
             model_values = [read_values(os.path.join(p["folder"], f"pop_current_{suffix}.txt")) for p in scored]
-            terms = [fitness_term(meg[stat], values) for values in model_values]
+            terms = [fitness_term(meg[stat], values, medians_only) for values in model_values]
             terms_best[stat] = terms[0]
             finite = [t for t in terms if math.isfinite(t)]
             terms_median[stat] = float(np.median(finite)) if finite else math.nan
@@ -365,6 +380,7 @@ def summarise_run(run_dir, meg, rank_by, top, first_gen, last_gen):
         "fc_weight": float(run_folders.network_fit_settings(run_dir).get("fc_weight", 0)),
         "fc_pattern_weight": float(run_folders.network_fit_settings(run_dir).get("fc_pattern_weight", 0)),
         "n_trials": max(r["n_trials"] for r in rows),
+        "medians_only": medians_only,
     }
 
 
@@ -533,7 +549,7 @@ def main():
         draw_main(ax, x, summary, colour, label, args.elite_means)
         if args.noise_floor:
             if all(meg[s].size >= 2 for s in weights):
-                floor = noise_floor(meg, weights, width_weight, summary["n_trials"])
+                floor = noise_floor(meg, weights, width_weight, summary["n_trials"], summary["medians_only"])
                 ax.axhline(floor, color="0.3", ls=":", lw=1.5,
                            label=f"{label} noise floor ({summary['n_trials']} trials)")
                 print(f"{label}: noise floor {floor:.3g} with {summary['n_trials']} trials")

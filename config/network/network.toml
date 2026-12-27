@@ -42,4 +42,7 @@ spread = []
 map_file = ""
 map_parameters = []
 map_scaling = []
+# Each region's own values from a fit region by region ([fit] regional_parameters): its
+# <out_dir>/generations/Gen<g>/Phenotype<i>/regional_parameters.csv
+region_file = ""
 seed = 1

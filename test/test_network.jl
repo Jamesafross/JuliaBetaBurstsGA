@@ -665,7 +665,7 @@ end
 
     # the regional pattern is the same in every candidate; only its size changes
     small = candidate_region_parameters(candidate, 40, settings)
-    bigger = NetworkCandidate(candidate.base_params, 1.0, 10.0, 2 .* candidate.spread, candidate.values)
+    bigger = NetworkCandidate(candidate.base_params, 1.0, 10.0, 2 .* candidate.spread, candidate.values, nothing)
     large = candidate_region_parameters(bigger, 40, settings)
     offsets(ps) = [p.η_0I - params.η_0I for p in ps]
     @test std(offsets(small)) > 0 && all(p -> p.η_0E == params.η_0E, small)
@@ -785,6 +785,87 @@ end
     second, _ = load_phenotype_parameters(joinpath(out_dir, "generations", "Gen2", "Phenotype1", "phenotype1.json"))
     @test second.κSEE ≈ params.κSEE
     @test isdir(joinpath(out_dir, "generations", "Gen2")) && length(readlines(joinpath(out_dir, "progress.csv"))) == 3
+end
+
+@testset "network fit region by region" begin
+    # the regions' shares of the FC mismatch average to 1 - r
+    rng = Xoshiro(3)
+    random_fc() = (a = rand(rng, 6, 6); (a .+ a') ./ 2)
+    model_fc, meg_fc = random_fc(), random_fc()
+    @test mean(region_fc_mismatch(model_fc, meg_fc)) ≈ 1 - connectivity_similarity(model_fc, meg_fc)
+    @test region_fc_mismatch(2 .* meg_fc .+ 1, meg_fc) ≈ zeros(6) atol = 1e-12
+
+    # targets: each region's mean over the recordings, without missing values
+    meg = mktempdir()
+    durations = [200.0 300 250; 220 NaN 270]
+    for suffix in values(BURST_STAT_SUFFIXES)
+        writedlm(joinpath(meg, "real_data_$suffix.txt"), durations, ' ')
+    end
+    targets = region_targets(meg, 3; stats = (:duration, :num_bursts), weights = (1.0, 2.0))
+    @test targets.values[:, 1] == [210, 300, 260] && targets.scales[1] ≈ std([200.0, 300, 250, 220, 270])
+    @test region_targets(meg, 3; recording = 1).values[:, 2] == [200, 300, 250]
+    @test_throws ArgumentError region_targets(meg, 4)
+    # two runs of three regions; the third has no bursts in either
+    stats = (duration = [200.0, 310, NaN, 220, 290, NaN], num_bursts = [210.0, 300, 0, 210, 300, 0])
+    burst_values = region_burst_values(stats, targets, 3)
+    @test burst_values == [210 210; 300 300; 0 0]
+    no_extras = (fc_weight = 0.0, fc_pattern_weight = 0.0, beta_weight = 0.0, beta_target = 0.67)
+    @test region_fitness(burst_values, targets, nothing, nothing, ones(3), no_extras) ≈ [0, 0, 3 * 260 / targets.scales[1]]
+    with_beta = region_fitness(burst_values, targets, nothing, nothing, [0.9, 0.57, 0.9], merge(no_extras, (beta_weight = 10.0,)))
+    @test with_beta[1:2] ≈ [0, 1]
+
+    # settings: only at a fixed coupling
+    args = ["--fit.regional_parameters=[\"αII\",\"η_0E\"]", "--fit.fixed_coupling=true", "--fit.start_global_coupling=0.5"]
+    @test_throws ConfigError load_network_config(NETWORK_CONFIG_DIR; args = args[1:1], use_local = false)
+    @test_throws ConfigError load_network_config(NETWORK_CONFIG_DIR; args = [args; "--inhibitory_plasticity.enabled=true"], use_local = false)
+    config = load_network_config(NETWORK_CONFIG_DIR; args, use_local = false)
+    out_dir = mktempdir()
+    settings = merge(network_fit_settings_from_config(config; project_root = out_dir),
+                     (out_dir = out_dir, num_generations = 1, population_size = 3, fc_weight = 2.0))
+    genes = fit_genes(settings)
+    @test [gene.name for gene in genes] == ["αII", "η_0E"]
+    # the genes of one region after the other
+    x = [0.1, 0.2, 0.3, 0.4, 0.5, 0.6]
+    candidate = decode_candidate(x, genes, params, settings)
+    regions = candidate_region_parameters(candidate, 3, settings)
+    @test [p.η_0E for p in regions] ≈ [gene_to_value(genes[2], gene) for gene in (0.2, 0.4, 0.6)]
+    @test regions[3].αII ≈ gene_to_value(genes[1], 0.5) && all(p -> p.κSEE == params.κSEE, regions)
+    @test Dict(candidate.values)["η_0E_mean"] ≈ mean(p.η_0E for p in regions)
+
+    # every region follows its own fitness: each finds its own optimum from the same candidates
+    optimum = [0.2 0.7; 0.6 0.4; 0.5 0.5]'
+    state = RegionalCMAESState([initial_cmaes_state([0.5, 0.5], 0.1) for _ in 1:3])
+    cmaes = fit_cmaes_parameters((population_size = 10,), 2)
+    for gen in 1:40
+        sampled = sample_candidates(state, 10, Xoshiro(gen))
+        distances = [norm(sampled[region_gene_range(i, 2), c] .- optimum[:, i]) for i in 1:3, c in 1:10]
+        update_fit_distribution!(state, sampled, distances, cmaes; evaluate_mean = false)
+    end
+    @test distribution_mean(state) ≈ vec(optimum) atol = 0.01
+
+    # a tiny fit, carried on from its saved state
+    setup = (settings = settings, genes = genes, start_params = params, connectome = three_regions,
+             weights = three_regions.weights, meg_data_dir = meg,
+             fc = (band = (13, 30), orthogonalisation = "pairwise", window_s = 1.0, meg_aec = [0 0.3 0.1; 0.3 0 0.2; 0.1 0.2 0]),
+             network_settings = NetworkSettings(duration_ms = 20_000.0, buffer_ms = 500.0, sampling_rate = 500.0))
+    log = IOBuffer()
+    first_state = run_network_fit!(setup; io = log)
+    region_file = joinpath(out_dir, "generations", "Gen1", "Phenotype2", "regional_parameters.csv")
+    table, header = readdlm(region_file, ',', Any; header = true)
+    network = JSON3.read(read(joinpath(out_dir, "generations", "Gen1", "Phenotype2", "network2.json"), String))
+    @test table[:, 1] == three_regions.labels && network.fitness ≈ mean(table[:, end])
+    resumed, next_generation, _ = load_fit_state(joinpath(out_dir, "fit_state.json"))
+    @test distribution_mean(resumed) == distribution_mean(first_state) && next_generation == 1
+    run_network_fit!(merge(setup, (settings = merge(settings, (num_generations = 2,)),)); io = log)
+    @test isdir(joinpath(out_dir, "generations", "Gen2")) && occursin("regions vs their MEG region", String(take!(log)))
+
+    # the fitted regions can be run again, or start another fit
+    saved_regions = regional_parameters(params, 3, HeterogeneitySettings(region_file = region_file))
+    fitted = decode_candidate(Float64.(network.genes), genes, params, settings).region_params
+    @test [p.αII for p in saved_regions] ≈ [p.αII for p in fitted] && [p.η_0E for p in saved_regions] ≈ [p.η_0E for p in fitted]
+    from_file = merge(settings, (heterogeneity = HeterogeneitySettings(region_file = region_file),))
+    @test regional_starting_genes(genes, from_file, params, 3) ≈ Float64.(network.genes)
+    @test_throws ErrorException regional_parameters(params, 4, HeterogeneitySettings(region_file = region_file))
 end
 
 @testset "structure-function similarity" begin

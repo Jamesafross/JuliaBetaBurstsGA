@@ -46,7 +46,7 @@ function racing_batches(first_trials::Integer, batch_trials::Integer, max_trials
 end
 
 """
-    meg_reference(meg_data_dir; stats, scale, weights, recording, width_weight, width_weights) -> NamedTuple
+    meg_reference(meg_data_dir; stats, match, scale, weights, recording, width_weight, width_weights) -> NamedTuple
 
 The MEG values of each fitness statistic with their divisor and weight (and
 the width term weight), read once so fitnesses can be computed from burst
@@ -54,7 +54,7 @@ statistics held in memory (`fitness_of_trials`). Keyword arguments as in
 `fitness_options_from_config`.
 """
 function meg_reference(meg_data_dir::AbstractString; stats = (:duration, :power, :num_bursts),
-                       scale::Symbol = :meg_std, weights = ntuple(_ -> 1.0, length(stats)),
+                       match::Symbol = :distribution, scale::Symbol = :meg_std, weights = ntuple(_ -> 1.0, length(stats)),
                        recording::Integer = 0, width_weight::Real = 0.0,
                        width_weights = ntuple(_ -> 1.0, length(stats)), e_beta_weight::Real = 0.0,
                        e_beta_band = (13.0, 30.0), beta_share_target::Real = 0.0,
@@ -62,7 +62,7 @@ function meg_reference(meg_data_dir::AbstractString; stats = (:duration, :power,
     values = [read_meg_stat(joinpath(meg_data_dir, "real_data_$(stat_suffix(name)).txt"), recording)
               for name in stats]
     divisors = [stat_scale(v, scale) for v in values]
-    return (; stats = Tuple(stats), values, divisors, weights = collect(Float64, weights),
+    return (; stats = Tuple(stats), match, values, divisors, weights = collect(Float64, weights),
             width_weight = Float64(width_weight), width_weights = collect(Float64, width_weights),
             e_beta_weight = Float64(e_beta_weight), near_hopf_weight = Float64(near_hopf_weight))
 end
@@ -80,7 +80,7 @@ function fitness_of_trials(meg, burst_stats, trials::AbstractVector{<:Integer})
     for (k, name) in enumerate(meg.stats)
         model_values = filter(isfinite, getproperty(burst_stats, name)[trials])
         isempty(model_values) && return Inf
-        total += meg.weights[k] * EMD(meg.values[k], model_values) / meg.divisors[k]
+        total += meg.weights[k] * stat_distance(meg.values[k], model_values, meg.match) / meg.divisors[k]
         if meg.width_weight > 0 && WIDTH_TERMS_COUNT[]
             total += meg.weights[k] * meg.width_weight * meg.width_weights[k] * width_term(meg.values[k], model_values)
         end

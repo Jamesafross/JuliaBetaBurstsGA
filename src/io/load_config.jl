@@ -179,6 +179,8 @@ const CONFIG_SCHEMA = Dict{String,Vector{ConfigKey}}(
         ConfigKey("stats", Vector{String}, ["duration", "power", "num_bursts"];
                   check = v -> !isempty(v) && allunique(v) && all(in(FITNESS_STAT_NAMES), v),
                   rule = "non-empty, from $(join(FITNESS_STAT_NAMES, ", "))"),
+        ConfigKey("match", String, "distribution"; check = in(("distribution", "typical")),
+                  rule = "\"distribution\" or \"typical\""),
         ConfigKey("scale", String, "meg_std"; check = in(("meg_std", "meg_mean", "none")),
                   rule = "\"meg_std\", \"meg_mean\" or \"none\""),
         ConfigKey("weights", Vector{Float64}, Float64[]; check = v -> all(>=(0), v), rule = "all ≥ 0"),
@@ -636,11 +638,12 @@ end
     keep_fitness_target_of_run!(cfg, run_dir; args = String[]) -> cfg
 
 When a run is carried on (restart.jl, pipeline.jl), keep what its fitness
-compares with the MEG: `[fitness]` `recording`, `stats`, `scale` and `weights`
+compares with the MEG: `[fitness]` `recording`, `match`, `stats`, `scale` and `weights`
 as saved in `run_dir/config_latest.toml`. Otherwise a run on one recording
 that is restarted without `--fitness.recording=k` would go on with all
 recordings pooled, averaging scores against two different targets. A run
-saved before `recording` existed used all of them (0). A
+saved before `recording` existed used all of them (0), and one from before `match`
+compared the distributions. A
 `--fitness.<key>=...` in `args` still wins for that key. Nothing changes if
 `run_dir` holds no saved config (a new run).
 """
@@ -650,6 +653,7 @@ function keep_fitness_target_of_run!(cfg::AbstractDict, run_dir::AbstractString;
     saved_fitness = get(TOML.parsefile(saved_path), "fitness", Dict{String,Any}())
     given(key) = any(arg -> startswith(arg, "--fitness.$key="), args)
     given("recording") || (cfg["fitness"]["recording"] = Int(get(saved_fitness, "recording", 0)))
+    given("match") || (cfg["fitness"]["match"] = get(saved_fitness, "match", "distribution"))
     given("scale") || (cfg["fitness"]["scale"] = get(saved_fitness, "scale", cfg["fitness"]["scale"]))
     # there is one weight per statistic, so the two are kept or replaced together
     if !given("stats") && !given("weights") && haskey(saved_fitness, "stats")

@@ -7,7 +7,10 @@
 # differs from the MEG spread, relative to the MEG spread. A GA run can fit
 # without the width terms first ([fitness] width_from_generation): they are
 # still computed and saved, but count towards the total only from then on
-# (`WIDTH_TERMS_COUNT`, `fitness_total`). Optionally ([fitness] e_beta_weight
+# (`WIDTH_TERMS_COUNT`, `fitness_total`). With [fitness] match = "typical" the
+# distance is instead between the two medians, and there are no width terms: one
+# parameter set is asked to be the typical region, not to spread like 78
+# different ones (`stat_distance`). Optionally ([fitness] e_beta_weight
 # > 0) an E-beta term asks the E population to take part in the beta rhythm
 # (src/model/e_beta.jl), and ([fitness] near_hopf_weight > 0) a near-Hopf term for a
 # node close to the onset of a beta oscillation (src/model/near_hopf.jl).
@@ -51,6 +54,21 @@ end
 const FITNESS_SCALES = (:meg_std, :meg_mean, :none)
 
 """
+    stat_distance(meg_values, model_values, match) -> Float64
+
+How far the model's values of a burst statistic are from the MEG's
+([fitness] match). `:distribution`: the Wasserstein-1 distance between the two
+distributions, so the model's values must also spread like the MEG's.
+`:typical`: the distance between the two medians, for one parameter set
+that stands for the typical region.
+"""
+function stat_distance(meg_values::AbstractVector{<:Real}, model_values::AbstractVector{<:Real}, match::Symbol)
+    match === :distribution && return EMD(meg_values, model_values)
+    match === :typical      && return abs(median(meg_values) - median(model_values))
+    throw(ArgumentError("unknown fitness match :$match; use :distribution or :typical"))
+end
+
+"""
     fitness_options_from_config(cfg) -> NamedTuple
 
 Fitness settings from the optional `[fitness]` section in config/ga/fitness.toml:
@@ -59,6 +77,9 @@ Fitness settings from the optional `[fitness]` section in config/ga/fitness.toml
   `BURST_STAT_SUFFIXES`: duration, power, num_bursts, interval, or from
   `EXCESS_STAT_SUFFIXES`: the same with `_excess`, over noise with the same spectrum).
   Default: duration, power, num_bursts.
+- `match`: `"distribution"` (default) compares the whole distributions,
+  `"typical"` only their medians (`stat_distance`). `"typical"` also turns the
+  width terms off, whatever `width_weight` says.
 - `scale`: how each Wasserstein distance is made unit-free before summing.
   `"meg_std"` (default) divides by the standard deviation of that statistic
   across the MEG regions, `"meg_mean"` by its MEG mean, `"none"` keeps the
@@ -94,10 +115,11 @@ Fitness settings from the optional `[fitness]` section in config/ga/fitness.toml
 function fitness_options_from_config(cfg::AbstractDict)
     section = get(cfg, "fitness", Dict{String,Any}())
     stats = Tuple(Symbol.(get(section, "stats", ["duration", "power", "num_bursts"])))
+    match = Symbol(get(section, "match", "distribution"))
     scale = Symbol(get(section, "scale", "meg_std"))
     weights = Tuple(Float64.(get(section, "weights", ones(length(stats)))))
     recording = Int(get(section, "recording", 0))
-    width_weight = Float64(get(section, "width_weight", 0.0))
+    width_weight = match === :typical ? 0.0 : Float64(get(section, "width_weight", 0.0))
     width_weights = Tuple(Float64.(get(section, "width_weights", Float64[])))
     isempty(width_weights) && (width_weights = ntuple(_ -> 1.0, length(stats)))
     e_beta_weight = Float64(get(section, "e_beta_weight", 0.0))
@@ -105,7 +127,7 @@ function fitness_options_from_config(cfg::AbstractDict)
     beta_share_target = Float64(get(section, "beta_share_target", 0.0))
     near_hopf_weight = Float64(get(section, "near_hopf_weight", 0.0))
     near_hopf_decay_rate = Float64(get(section, "near_hopf_decay_rate", 3.0))
-    return (; stats, scale, weights, recording, width_weight, width_weights, e_beta_weight, e_beta_band,
+    return (; stats, match, scale, weights, recording, width_weight, width_weights, e_beta_weight, e_beta_band,
             beta_share_target, near_hopf_weight, near_hopf_decay_rate)
 end
 
@@ -205,12 +227,13 @@ function check_meg_reference(meg_data_dir::AbstractString; stats = (:duration, :
 end
 
 """
-    fitness_terms(meg_data_dir, model_data_dir; stats, scale, weights, recording, width_weight,
+    fitness_terms(meg_data_dir, model_data_dir; stats, match, scale, weights, recording, width_weight,
                   width_weights, e_beta_weight, e_beta_band, beta_share_target,
                   near_hopf_weight, near_hopf_decay_rate) -> NamedTuple
 
-The weighted, scaled Wasserstein-1 distance between the MEG and model
-distributions of each statistic in `stats` (MEG: all recordings, or only
+The weighted, scaled distance between the MEG and model values of each
+statistic in `stats` (`stat_distance`: Wasserstein-1 between the distributions,
+or between the medians with `match = :typical`; MEG: all recordings, or only
 `recording`; see `read_meg_stat`). If `width_weight > 0`, also a width term
 per statistic (`width_term` × `width_weight` × the statistic's weight ×
 its `width_weights` factor), named `<stat>_width`. If `e_beta_weight > 0`,
@@ -222,7 +245,8 @@ are used when the ratios are computed, not here). The names are
 `model_data_dir/NEAR_HOPF_FILE`, named `near_hopf`.
 """
 function fitness_terms(meg_data_dir::AbstractString, model_data_dir::AbstractString;
-                       stats = (:duration, :power, :num_bursts), scale::Symbol = :meg_std,
+                       stats = (:duration, :power, :num_bursts), match::Symbol = :distribution,
+                       scale::Symbol = :meg_std,
                        weights = ntuple(_ -> 1.0, length(stats)), recording::Integer = 0,
                        width_weight::Real = 0.0, width_weights = ntuple(_ -> 1.0, length(stats)),
                        e_beta_weight::Real = 0.0, e_beta_band = (13.0, 30.0), beta_share_target::Real = 0.0,
@@ -240,7 +264,7 @@ function fitness_terms(meg_data_dir::AbstractString, model_data_dir::AbstractStr
         divisor = stat_scale(meg_values, scale)
         (isfinite(divisor) && divisor > 0) || throw(ArgumentError(
             "cannot scale $name by :$scale (MEG value $divisor)"))
-        push!(distance_terms, weight * EMD(meg_values, model_values) / divisor)
+        push!(distance_terms, weight * stat_distance(meg_values, model_values, match) / divisor)
         width_weight > 0 && push!(width_terms,
                                   weight * width_weight * width_factor * width_term(meg_values, model_values))
     end
