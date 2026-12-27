@@ -401,7 +401,7 @@ the fit region by region below.
 ### Region by region
 
     ./run programs/network_fit.jl --fit.regional_parameters='["αII","ΔE"]' --fit.fixed_coupling=true \
-        --fit.start_global_coupling=1 --coupling.conduction_velocity=8 --fit.fc_weight=10 \
+        --fit.start_global_coupling=1 --coupling.conduction_velocity=8 --fit.fc_weight=2 \
         --fit.start_sigma=0.007 --fit.population_size=12 --fit.num_trials=2 --fit.out_dir=Network_fit_regional
 
 One parameter set can't give burst statistics that spread like the MEG's. With
@@ -429,6 +429,9 @@ the differences between regions.
   apart a little every generation, until the FC goes, so a region pays
   `difference_weight` (0.1) × (distance from the mean region / 0.01)² for each parameter.
   Raise it if the FC falls over the generations; 0 turns it off.
+- **FC weight.** Start at 2. The regional parameters also change how strongly each region
+  is connected, so with a large weight (10) the search can use them for the FC and leave the
+  bursts as they were. Raise it if the FC falls.
 - **Which parameters.** Regions with different beta frequencies lose their FC, so
   the parameters should change the bursts and not the frequency. That depends on
   the node: `./run scripts/regional_parameter_check.jl` tries every parameter
