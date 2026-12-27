@@ -8,18 +8,22 @@
 # the model and the MEG are always measured in the same way.
 
 include(joinpath(@__DIR__, "..", "..", "ThresholdBursts", "src", "ThresholdBursts.jl"))
-using .ThresholdBursts: detect_bursts
+using .ThresholdBursts: detect_bursts, resample_signal
 
 """
     burst_options_from_config(cfg) -> NamedTuple
 
 How bursts are found: `method` (`:hmm` or `:threshold`, from `[bursts]`) and
 the settings of each method, `hmm` (`hmm_options_from_config`) and
-`threshold` (`threshold_options_from_config`).
+`threshold` (`threshold_options_from_config`). `n_surrogates` is `[bursts]
+n_surrogates` if `[fitness] stats` asks for an excess statistic
+(`uses_excess_stats`) and 0 otherwise, so the noise is only made when needed.
 """
 function burst_options_from_config(cfg::AbstractDict)
-    return (method = Symbol(get(get(cfg, "bursts", Dict{String,Any}()), "method", "hmm")),
-            hmm = hmm_options_from_config(cfg), threshold = threshold_options_from_config(cfg))
+    section = get(cfg, "bursts", Dict{String,Any}())
+    return (method = Symbol(get(section, "method", "hmm")),
+            hmm = hmm_options_from_config(cfg), threshold = threshold_options_from_config(cfg),
+            n_surrogates = uses_excess_stats(cfg) ? Int(get(section, "n_surrogates", DEFAULT_N_SURROGATES)) : 0)
 end
 
 """The HMM with HMMMAR's own settings: used when no config is given."""
@@ -48,11 +52,19 @@ end
 Burst statistics of every row of `data` (trials or regions × time, at `fs`
 Hz) with the method in `burst_options` (see `burst_options_from_config`):
 the fields of `hmm_burst_stats` or `threshold_burst_stats`, which are the
-same. `seed_offset` is added to the HMM's seed (the threshold method has no
+same. With `burst_options.n_surrogates` above 0 also the excess of each statistic
+over noise with the row's own spectrum (`excess_over_noise`). `seed_offset` is
+added to the HMM's seed and to that of the noise (the threshold method itself has no
 randomness).
 """
 function burst_stats(data::AbstractMatrix, fs::Real, burst_options::NamedTuple;
                      threaded::Bool = true, seed_offset::Integer = 0)
+    n_surrogates = get(burst_options, :n_surrogates, 0)
+    if n_surrogates > 0
+        raw_options = merge(burst_options, (; n_surrogates = 0))
+        stats = burst_stats(data, fs, raw_options; threaded, seed_offset)
+        return merge(stats, excess_over_noise(stats, data, fs, raw_options, n_surrogates; threaded, seed_offset))
+    end
     if burst_options.method === :hmm
         seed = get(burst_options.hmm, :seed, 1) + seed_offset
         return hmm_burst_stats(data, fs; burst_options.hmm..., seed, threaded)

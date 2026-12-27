@@ -56,6 +56,10 @@ STATS = {
     "rate": ("num_bursts", "Burst rate (per s)"),
     "interval": ("burst_interval", "Time between bursts (ms)"),
 }
+RAW_STATS = list(STATS)
+# the same as an excess over noise with the same spectrum
+STATS.update({f"{stat}_excess": (f"{suffix}_excess", f"{title}, above noise")
+              for stat, (suffix, title) in STATS.items()})
 
 MEG_COLOR = "#8c8c8c"
 PALETTE = ["#0072B2", "#E69F00", "#009E73", "#CC79A7", "#56B4E9",
@@ -231,7 +235,8 @@ def main():
     p.add_argument("--rank", choices=["current", "mean"], default="current",
                    help="rank by this generation's fitness (current) or mean over its life (mean)")
     p.add_argument("--phenotypes", type=int, nargs="+", help="plot these phenotype indices instead of the top ones")
-    p.add_argument("--stats", nargs="+", choices=list(STATS), default=list(STATS), help="panels to draw")
+    p.add_argument("--stats", nargs="+", choices=list(STATS),
+                   help="panels to draw (default: the raw statistics, and the _excess ones the run's fitness uses)")
     p.add_argument("--ga-data", default="GA_data", help="GA output folder (default GA_data)")
     p.add_argument("--meg", help="folder with real_data_*.txt (default: meg_data, or meg_data/threshold for a run "
                         "with the threshold burst method)")
@@ -263,6 +268,12 @@ def main():
 
     if a.meg is None:
         a.meg = "meg_data" if a.meg_only else run_folders.meg_reference_dir(a.ga_data)
+
+    if a.stats is None:
+        in_fitness = "" if a.meg_only else run_folders.run_setting(a.ga_data, "fitness", "stats", "")
+        # a file suffix is the statistic's name in [fitness] stats, with "burst_" in front of most
+        a.stats = RAW_STATS + [key for key, (suffix, _) in STATS.items()
+                               if key not in RAW_STATS and f'"{suffix.removeprefix("burst_")}"' in in_fitness]
 
     # MEG groups: all regions together, the recording the run was fitted to, or one group per recording
     recording = a.recording if a.recording is not None else (0 if a.meg_only else run_folders.run_recording(a.ga_data))

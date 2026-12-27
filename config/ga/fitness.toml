@@ -5,6 +5,10 @@
 # Wasserstein distance is made unit-free before summing:
 # "meg_std" divides by the statistic's std across MEG regions,
 # "meg_mean" by its MEG mean, "none" keeps raw distances (ms dominate).
+# "duration_excess", "power_excess", "num_bursts_excess" and "interval_excess" are the same statistics
+# minus their value in noise with the signal's own spectrum, for the MEG and the model alike, so
+# a model gets no credit for what its spectrum alone explains. They need [bursts] method =
+# "threshold", can be mixed with the raw ones (one weight each), and are off by default.
 stats = ["duration", "power", "num_bursts"]
 scale = "meg_std"
 weights = [1.0, 1.0, 1.0]

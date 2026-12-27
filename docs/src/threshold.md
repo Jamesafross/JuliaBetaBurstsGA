@@ -93,6 +93,68 @@ trade off against each other, a steady rhythm still gets "bursts", and
 a silent network region is not noticed. The median rule has none of these
 problems, but finds very few bursts in a signal whose amplitude varies little.
 
+## Fitting the excess over noise
+
+Noise with the spectrum of the MEG has bursts too, by this method: at rest most of a
+region's burst rate and duration follows from its spectrum. A model can therefore
+score well on the raw statistics just by having the right spectrum. The excess statistics
+ask how much burstier a signal is than its own spectrum predicts:
+
+    excess = statistic(signal) - mean of statistic(noise with the signal's spectrum)
+
+The noise is the signal with its Fourier phases shuffled (`phase_shuffled`),
+`[bursts] n_surrogates` copies per signal. Every MEG region and every model trial gets copies
+from its own spectrum, each measured with its own threshold. The excess is about 0 for any
+Gaussian signal, whatever its spectrum.
+
+Choose them in `[fitness] stats`, alone or next to the raw ones, with one weight each (`weights`, `[1, 1, 1]` by default, must have as many entries):
+
+    ./run scripts/make_meg_reference.jl DATA_DIR --bursts.method=threshold       # once, also after an update from before the excess existed
+    ./run programs/main.jl --bursts.method=threshold --output.out_dir=GA_data_excess \
+        '--fitness.stats=["duration_excess", "power_excess", "num_bursts_excess"]'
+
+- They are off by default, and no noise is made for the model unless one is in `stats`.
+- They need the threshold method: with the HMM every copy would need its own HMM fit.
+- `make_meg_reference.jl` always saves the MEG's excess with the threshold method
+  (`real_data_*_excess.txt`) and prints how many regions are above their noise.
+- The width terms, early stopping, racing, NSGA-II, CMA-ES and ABC use the excess like any other
+  statistic. In tables it is `durx`, `powx`, `ratx`; the violin and fitness plots get a panel for each.
+- Network fits and `pipeline.jl`'s network stage read `[fitness]` from `config/ga` (or
+  `config.local.toml`), not from the command line, so set `stats` there for them.
+- Fitness values are not comparable with a run on the raw statistics.
+- The excess says nothing about the spectrum itself. A model can match it with the
+  wrong spectrum, so keep a raw statistic in `stats`, or check the spectrum of the result.
+
+### Checked on synthetic signals
+
+78 signals of 240 s with bursts planted in MEG-like noise (as in `burst_hit_test.jl`), 5 noise
+copies each. The median over signals, and the share with a positive excess:
+
+| strength | duration (ms) | excess | rate (/s) | excess | amplitude | excess |
+|---|---|---|---|---|---|---|
+| 0 (noise) | 190 | -0.5 (44%) | 1.15 | 0.000 (49%) | 0.447 | -0.001 (40%) |
+| 1 | 191 | 1.7 (59%) | 1.15 | -0.009 (38%) | 0.461 | 0.001 (63%) |
+| 2 | 207 | 16 (100%) | 1.09 | -0.060 (1%) | 0.503 | 0.008 (97%) |
+| 3 | 236 | 45 (100%) | 1.00 | -0.153 (0%) | 0.564 | 0.026 (100%) |
+
+Can a model without bursts score well? The strength 2 signals played the MEG, and Gaussian noise
+with a beta peak at 20 Hz played the model, 40 trials. The sum of the three distance terms, without width terms:
+
+| noise peak: size, width (SD, Hz) | duration, rate, amplitude | raw score | excess score |
+|---|---|---|---|
+| 0.6, 1 | 196, 1.12, 0.488 | 5.7 | 6.8 |
+| 0.8, 1 | 203, 1.09, 0.510 | 2.7 | 6.5 |
+| 1.0, 1 | 211, 1.05, 0.534 | 7.5 | 6.8 |
+
+(Target: 207, 1.09, 0.503.) Tuning the spectrum brings the raw score down, because the noise's rate and
+duration reach the target. The excess score stays where it is: no
+Gaussian signal can lower it, whatever its spectrum.
+
+Averaging over more copies steadies the excess. The chance spread they add to the duration excess is 4.9 ms
+with 1 copy, 2.9 with 3, 2.1 with 5 and 1.1 with 20, and the spread over signals is about 6 ms, so 5
+is enough. Five copies cost about 0.075 s of one core per 240 s trial, against 0.37 s to
+simulate it: a phenotype takes about 20% longer.
+
 ## How it compares with the HMM
 
 The first two tables were made with `envelope = "hilbert"`, the default before the

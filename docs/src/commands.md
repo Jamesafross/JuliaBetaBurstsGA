@@ -370,6 +370,11 @@ python scripts/plot_fitness.py GA_data_no_width
 ./run programs/main.jl --output.out_dir=GA_data_e_beta
 ./run programs/main.jl --fitness.e_beta_weight=0 --output.out_dir=GA_data_no_e_beta
 
+# fit how much burstier the MEG is than noise with its own spectrum, not the raw statistics (columns
+# durx, powx, ratx; threshold method only, see the threshold page). Make the MEG reference once first.
+./run scripts/make_meg_reference.jl --bursts.method=threshold
+./run programs/main.jl --bursts.method=threshold --output.out_dir=GA_data_excess '--fitness.stats=["duration_excess", "power_excess", "num_bursts_excess"]'
+
 # fit the network to the MEG burst statistics (CMA-ES), starting from GA generation 70
 julia -t auto programs/network_fit.jl --model.phenotype=GA_data/generations/Gen70
 julia -t auto programs/network_fit.jl --model.phenotype=GA_data/generations/Gen70 --fit.out_dir=Network_fit_G2 --fit.start_global_coupling=2

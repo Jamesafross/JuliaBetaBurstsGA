@@ -6,6 +6,10 @@
 # Each method has its own MEG reference: before the first run with a method, make it with
 #   ./run scripts/make_meg_reference.jl [DATA_DIR] --bursts.method=threshold
 method = "hmm"
+# Noise copies per signal for the excess statistics ([fitness] stats = ["duration_excess", ...],
+# docs/src/threshold.md); not made when no excess statistic is used. After changing it, rerun
+# scripts/make_meg_reference.jl.
+n_surrogates = 5
 
 [threshold]
 # Settings of the threshold method (the ThresholdBursts folder, docs/src/threshold.md).
