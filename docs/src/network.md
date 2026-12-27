@@ -442,8 +442,8 @@ the differences between regions.
   from the one in the config. It is ranked by the whole network's fitness. On
   `config/nodes/igaps_fc.json` it mostly sets how strong the FC is, not its match: from 0 to 1 the mean
   AEC fell from 0.68 to 0.28, while r stayed between 0.58 and 0.66 (highest around 0.4 to
-  0.75) and the bursts hardly changed. The fitness only sees r, so expect the fitted value to be
-  uncertain.
+  0.75) and the bursts hardly changed. r does not see that size, so with `fc_weight` alone
+  expect the fitted value to be uncertain; with `fc_ssim_weight` above 0 the size counts too.
 - **Which parameters.** Regions with different beta frequencies lose their FC, so
   the parameters should change the bursts and not the frequency. That depends on
   the node: `./run scripts/regional_parameter_check.jl` tries every parameter
