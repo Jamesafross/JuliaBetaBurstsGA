@@ -97,7 +97,8 @@ connectivity is saved (`[fit] save_fc`) and how much its match with the MEG
 counts (`[fit] fc_weight`, and `fc_pattern_weight` for the pattern without
 the regions' overall strengths, `fc_ssim_weight` for the SSIM), and what a rhythm outside beta costs
 (`beta_weight`, `beta_target`). `[fit] regional_parameters` are the parameters fitted
-region by region (regional_fit.jl); if there are any, nothing else is fitted.
+region by region (regional_fit.jl); if there are any, nothing else is fitted except, with
+`fit_to_inhibitory`, the long-range E-to-I strength, from `[coupling] to_inhibitory`.
 """
 function network_fit_settings_from_config(config::AbstractDict; project_root::AbstractString)
     fit = config["fit"]
@@ -108,7 +109,9 @@ function network_fit_settings_from_config(config::AbstractDict; project_root::Ab
                   beta_weight = fit["beta_weight"], beta_target = fit["beta_target"],
                   fixed_coupling = fit["fixed_coupling"],
                   regional_parameters = Symbol.(fit["regional_parameters"]),
-                  difference_weight = fit["difference_weight"]))
+                  difference_weight = fit["difference_weight"],
+                  fit_to_inhibitory = fit["fit_to_inhibitory"],
+                  start_to_inhibitory = config["coupling"]["to_inhibitory"]))
 end
 
 """True if global coupling and velocity are held at their starting values (`[fit] fixed_coupling`; the FC fit always fits them)."""
@@ -163,7 +166,8 @@ and the regional `spread` of each spread parameter (as a fraction of its
 GA range). `values` holds every fitted quantity by name, for reports, with
 the global coupling and velocity first even when they are held fixed.
 `region_params` holds each region's parameters in a fit region by region
-(regional_fit.jl), otherwise `nothing`.
+(regional_fit.jl), otherwise `nothing`. `to_inhibitory` is the long-range E-to-I
+strength if it is fitted; `nothing` leaves it at `[coupling] to_inhibitory`.
 """
 struct NetworkCandidate
     base_params::MassModelParameters
@@ -172,6 +176,7 @@ struct NetworkCandidate
     spread::Vector{Float64}
     values::Vector{Pair{String,Float64}}
     region_params::Union{Nothing,Vector{MassModelParameters}}
+    to_inhibitory::Union{Nothing,Float64}
 end
 
 """
@@ -195,7 +200,7 @@ function decode_candidate(x::AbstractVector{<:Real}, genes::Vector{FitGene},
                                       local_values...)
     spread = [lookup["spread_$(name)"] for name in settings.spread_parameters]
     return NetworkCandidate(base_params, lookup["global_coupling"], lookup["conduction_velocity"],
-                            spread, values, nothing)
+                            spread, values, nothing, nothing)
 end
 
 """
@@ -236,7 +241,9 @@ function simulate_candidate(candidate::NetworkCandidate, connectome::Connectome,
                             network_settings::NetworkSettings, settings; seed)
     params = candidate_region_parameters(candidate, number_of_regions(connectome), settings)
     run_settings = NetworkSettings(network_settings; global_coupling = candidate.global_coupling,
-                                   conduction_velocity = candidate.conduction_velocity)
+                                   conduction_velocity = candidate.conduction_velocity,
+                                   coupling_to_inhibitory = something(candidate.to_inhibitory,
+                                                                      network_settings.coupling_to_inhibitory))
     params, learned_parameter = apply_homeostatic_plasticity(
         params, candidate.base_params, connectome, run_settings, settings.inhibitory_plasticity;
         weights, seed = hash(seed))
@@ -581,7 +588,8 @@ function evaluate_network_generation(candidates_x::Vector{Vector{Float64}}, gen_
             region_shares = vec(mean(reshape(shares, n_regions, :); dims = 2))
             region_fitnesses[:, i] = region_fitness(burst_values, targets, aec, fc_settings === nothing ? nothing : fc_settings.meg_aec,
                                                     region_shares, setup.settings) .+
-                                     region_difference_term(candidates_x[i], length(setup.genes), setup.settings)
+                                     region_difference_term(region_genes(candidates_x[i], setup.settings), length(setup.genes),
+                                                            setup.settings)
             fitnesses[i] = mean(region_fitnesses[:, i])
             save_region_table(joinpath(candidate_dir, "regional_parameters.csv"), setup.connectome.labels,
                               candidates[i], setup.genes, burst_values, targets, region_fitnesses[:, i])
@@ -666,7 +674,9 @@ function resume_or_start_fit(setup, settings_id::AbstractDict; name::AbstractStr
         n_genes = length(setup.genes)
         regions = [initial_cmaes_state(start[region_gene_range(i, n_genes)], setup.settings.start_sigma)
                    for i in 1:length(start) ÷ n_genes]
-        return RegionalCMAESState(regions), 1
+        shared = fits_to_inhibitory(setup.settings) ?
+                 initial_cmaes_state([setup.settings.start_to_inhibitory], TO_INHIBITORY_START_SIGMA) : nothing
+        return RegionalCMAESState(regions, shared), 1
     end
     return initial_cmaes_state(starting_genes(setup.genes, setup.settings, setup.start_params),
                                setup.settings.start_sigma), 1
@@ -682,7 +692,9 @@ function load_fit_state(path::AbstractString)
     saved = JSON3.read(read(path, String))
     haskey(saved, :regions) || return load_cmaes_state(path)
     settings_id = Dict{String,Any}(String(key) => value for (key, value) in pairs(saved.settings_id))
-    return RegionalCMAESState([cmaes_state_from_dict(region) for region in saved.regions]), Int(saved.generation), settings_id
+    shared = haskey(saved, :to_inhibitory) ? cmaes_state_from_dict(saved.to_inhibitory) : nothing
+    return RegionalCMAESState([cmaes_state_from_dict(region) for region in saved.regions], shared),
+           Int(saved.generation), settings_id
 end
 
 """The genes at the centre of the search."""
@@ -798,6 +810,7 @@ function run_network_fit!(setup; io::IO = stdout)
     settings_id = fit_settings_id(genes)
     is_regional(settings) && (settings_id["region by region"] =
         "start file '$(settings.heterogeneity.region_file)', difference_weight $(settings.difference_weight)")
+    fits_to_inhibitory(settings) && (settings_id["to_inhibitory"] = "fitted, from $(settings.start_to_inhibitory)")
     # another FC weight is another fitness (left out when 0, so older runs still resume)
     fc_weight = get(settings, :fc_weight, 0.0)
     fc_weight > 0 && (settings_id["fc_weight"] = fc_weight)

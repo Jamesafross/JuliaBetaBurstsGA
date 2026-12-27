@@ -672,7 +672,7 @@ end
 
     # the regional pattern is the same in every candidate; only its size changes
     small = candidate_region_parameters(candidate, 40, settings)
-    bigger = NetworkCandidate(candidate.base_params, 1.0, 10.0, 2 .* candidate.spread, candidate.values, nothing)
+    bigger = NetworkCandidate(candidate.base_params, 1.0, 10.0, 2 .* candidate.spread, candidate.values, nothing, nothing)
     large = candidate_region_parameters(bigger, 40, settings)
     offsets(ps) = [p.η_0I - params.η_0I for p in ps]
     @test std(offsets(small)) > 0 && all(p -> p.η_0E == params.η_0E, small)
@@ -852,7 +852,7 @@ end
 
     # every region follows its own fitness: each finds its own optimum from the same candidates
     optimum = [0.2 0.7; 0.6 0.4; 0.5 0.5]'
-    state = RegionalCMAESState([initial_cmaes_state([0.5, 0.5], 0.1) for _ in 1:3])
+    state = RegionalCMAESState([initial_cmaes_state([0.5, 0.5], 0.1) for _ in 1:3], nothing)
     cmaes = fit_cmaes_parameters((population_size = 10,), 2)
     for gen in 1:40
         sampled = sample_candidates(state, 10, Xoshiro(gen))
@@ -884,6 +884,41 @@ end
     from_file = merge(settings, (heterogeneity = HeterogeneitySettings(region_file = region_file),))
     @test regional_starting_genes(genes, from_file, params, 3) ≈ Float64.(network.genes)
     @test_throws ErrorException regional_parameters(params, 4, HeterogeneitySettings(region_file = region_file))
+
+    # the long-range E-to-I strength fitted too: the last gene, one value for the network
+    @test_throws ConfigError load_network_config(NETWORK_CONFIG_DIR; args = ["--fit.fit_to_inhibitory=true"], use_local = false)
+    @test_throws ConfigError load_network_config(NETWORK_CONFIG_DIR; use_local = false,
+                                                 args = [args; "--fit.fit_to_inhibitory=true"; "--coupling.to_inhibitory=1.5"])
+    config = load_network_config(NETWORK_CONFIG_DIR; use_local = false,
+                                 args = [args; "--fit.fit_to_inhibitory=true"; "--coupling.to_inhibitory=0.4"])
+    shared_dir = mktempdir()
+    shared_settings = merge(network_fit_settings_from_config(config; project_root = shared_dir),
+                            (out_dir = shared_dir, num_generations = 1, population_size = 3))
+    with_e_to_i = decode_candidate([x; 0.7], genes, params, shared_settings)
+    @test with_e_to_i.to_inhibitory == 0.7 && Dict(with_e_to_i.values)["to_inhibitory"] == 0.7
+    @test [p.αII for p in with_e_to_i.region_params] == [p.αII for p in regions]
+    # the same network as with that value in the network settings
+    simulated(candidate, to_inhibitory) = simulate_candidate(
+        candidate, three_regions, three_regions.weights,
+        NetworkSettings(setup.network_settings; coupling_to_inhibitory = to_inhibitory), shared_settings; seed = 1).output
+    @test simulated(with_e_to_i, 0.0) == simulated(candidate, 0.7) != simulated(candidate, 0.0)
+    # it follows the network's fitness while the regions follow their own
+    state = RegionalCMAESState([initial_cmaes_state([0.5, 0.5], 0.1) for _ in 1:3], initial_cmaes_state([0.4], 0.05))
+    for gen in 1:40
+        sampled = sample_candidates(state, 10, Xoshiro(gen))
+        distances = [norm(sampled[region_gene_range(i, 2), c] .- optimum[:, i]) + abs(sampled[end, c] - 0.8) for i in 1:3, c in 1:10]
+        update_fit_distribution!(state, sampled, distances, cmaes; evaluate_mean = false)
+    end
+    @test distribution_mean(state)[end] ≈ 0.8 atol = 0.05
+    # a tiny fit saves it, and carries on from it
+    shared_setup = merge(setup, (settings = shared_settings,))
+    shared_state = run_network_fit!(shared_setup; io = log)
+    resumed, _, _ = load_fit_state(joinpath(shared_dir, "fit_state.json"))
+    @test length(distribution_mean(resumed)) == 7 && distribution_mean(resumed) == distribution_mean(shared_state)
+    network = JSON3.read(read(joinpath(shared_dir, "generations", "Gen1", "Phenotype1", "network1.json"), String))
+    @test network.values.to_inhibitory ≈ 0.4
+    run_network_fit!(merge(shared_setup, (settings = merge(shared_settings, (num_generations = 2,)),)); io = log)
+    @test isdir(joinpath(shared_dir, "generations", "Gen2"))
 end
 
 @testset "structure-function similarity" begin

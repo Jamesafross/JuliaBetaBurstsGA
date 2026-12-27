@@ -27,15 +27,35 @@
 # network (`region_fc_mismatch`), so a network's fitness, the mean over its regions,
 # has the same FC term as in the other network fits.
 #
-# G and v are held fixed: they belong to no region.
+# G and v are held fixed: they belong to no region. The long-range E-to-I strength
+# ([coupling] to_inhibitory) belongs to none either, but can be fitted along with the regions
+# ([fit] fit_to_inhibitory): one value for the whole network, with a CMA-ES of its own that ranks
+# the candidates by the network's fitness. It is the last gene of a candidate, coded
+# directly (0 to 1, as a share of the long-range input onto E).
 
-"""The search distributions of a fit region by region: one CMA-ES state per region, all with the same genes."""
+"""
+First step size of the long-range E-to-I strength. The FC and the bursts change slowly with
+it (0.25 to 0.75 made little difference in tests), so it takes larger steps than the regions' genes.
+"""
+const TO_INHIBITORY_START_SIGMA = 0.05
+
+"""
+The search distributions of a fit region by region: one CMA-ES state per region, all with the
+same genes, and one for the network's E-to-I strength (`nothing` when that is not fitted).
+"""
 struct RegionalCMAESState
     regions::Vector{CMAESState}
+    to_inhibitory::Union{Nothing,CMAESState}
 end
 
 """Whether a network fit gives each region its own parameters (`[fit] regional_parameters`)."""
 is_regional(settings) = !isempty(get(settings, :regional_parameters, Symbol[]))
+
+"""Whether a fit region by region also fits the network's long-range E-to-I strength (`[fit] fit_to_inhibitory`)."""
+fits_to_inhibitory(settings) = is_regional(settings) && get(settings, :fit_to_inhibitory, false)
+
+"""The genes of the regions in a candidate's gene vector: all, except the E-to-I strength at the end if that is fitted."""
+region_genes(x::AbstractVector, settings) = fits_to_inhibitory(settings) ? x[1:end-1] : x
 
 """Position of region `i`'s genes in a candidate's gene vector, with `n_genes` genes per region."""
 region_gene_range(i::Integer, n_genes::Integer) = (i - 1) * n_genes + 1:i * n_genes
@@ -56,25 +76,28 @@ end
     decode_regional_candidate(x, genes, start_params, settings) -> NetworkCandidate
 
 The network coded by `x`, which has the genes of each region one after the
-other. Its `region_params` are the regions' parameters, its `base_params` the
+other, then the E-to-I strength if that is fitted. Its `region_params` are the regions' parameters, its `base_params` the
 mean region, and its `values` the mean and standard deviation over regions of each
 fitted parameter.
 """
 function decode_regional_candidate(x::AbstractVector{<:Real}, genes::Vector{FitGene},
                                    start_params::MassModelParameters, settings)
-    n_regions = length(x) ÷ length(genes)
+    region_x = region_genes(x, settings)
+    to_inhibitory = fits_to_inhibitory(settings) ? Float64(x[end]) : nothing
+    n_regions = length(region_x) ÷ length(genes)
     names = Symbol.(getproperty.(genes, :name))
     start_regions = regional_parameters(start_params, n_regions, settings.heterogeneity)
-    fitted = [gene_to_value(genes[k], x[region_gene_range(i, length(genes))[k]]) for i in 1:n_regions, k in eachindex(genes)]
+    fitted = [gene_to_value(genes[k], region_x[region_gene_range(i, length(genes))[k]]) for i in 1:n_regions, k in eachindex(genes)]
     region_params = [MassModelParameters(start_regions[i]; (names .=> fitted[i, :])...) for i in 1:n_regions]
     base_params = MassModelParameters(start_params; (names .=> vec(mean(fitted; dims = 1)))...)
     values = ["global_coupling" => settings.start_global_coupling,
               "conduction_velocity" => settings.start_conduction_velocity]
+    to_inhibitory === nothing || push!(values, "to_inhibitory" => to_inhibitory)
     for (k, name) in enumerate(names)
         push!(values, "$(name)_mean" => mean(fitted[:, k]), "$(name)_sd" => std(fitted[:, k]))
     end
     return NetworkCandidate(base_params, settings.start_global_coupling, settings.start_conduction_velocity,
-                            Float64[], values, region_params)
+                            Float64[], values, region_params, to_inhibitory)
 end
 
 # ---------------------------------------------------------------------------
@@ -220,36 +243,50 @@ end
 # One CMA-ES per region: the same steps as for a single one
 # ---------------------------------------------------------------------------
 
-"""The genes at the centre of the search, all regions one after the other."""
-distribution_mean(state::RegionalCMAESState) = reduce(vcat, [region.mean for region in state.regions])
+"""The states of all searches, in the order of their genes in a candidate."""
+all_searches(state::RegionalCMAESState) =
+    state.to_inhibitory === nothing ? state.regions : [state.regions; state.to_inhibitory]
+
+"""The genes at the centre of the search, all regions one after the other (then the E-to-I strength, if fitted)."""
+distribution_mean(state::RegionalCMAESState) = reduce(vcat, [search.mean for search in all_searches(state)])
 
 """The step size: for a fit region by region, the median over the regions."""
 step_size(state::RegionalCMAESState) = median(region.sigma for region in state.regions)
 
 function sample_candidates(state::RegionalCMAESState, λ::Integer, rng::AbstractRNG)
-    return reduce(vcat, [sample_candidates(region, λ, rng) for region in state.regions])
+    return reduce(vcat, [sample_candidates(search, λ, rng) for search in all_searches(state)])
 end
 
 """
     update_fit_distribution!(state::RegionalCMAESState, sampled, region_fitnesses, params; evaluate_mean)
 
 As for a single CMA-ES, but every region moves its own distribution by its own ranking of
-the candidates (`region_fitnesses`: regions × candidates).
+the candidates (`region_fitnesses`: regions × candidates). The E-to-I strength, if fitted, goes
+by the mean over the regions, the fitness of the whole network.
 """
 function update_fit_distribution!(state::RegionalCMAESState, sampled::AbstractMatrix, region_fitnesses::AbstractMatrix,
                                   params::CMAESParameters; evaluate_mean::Bool)
     n_scored = [update_fit_distribution!(region, sampled[region_gene_range(i, params.n), :], region_fitnesses[i, :],
                                          params; evaluate_mean) for (i, region) in enumerate(state.regions)]
+    if state.to_inhibitory !== nothing
+        update_fit_distribution!(state.to_inhibitory, sampled[end:end, :], vec(mean(region_fitnesses; dims = 1)),
+                                 cmaes_parameters(1, params.λ); evaluate_mean)
+    end
     return minimum(n_scored)
 end
 
 function fmt_cmaes_state(state::RegionalCMAESState)
     sigmas = [region.sigma for region in state.regions]
     return "one search per region, sigma median $(fmt(median(sigmas))) " *
-           "(from $(fmt(minimum(sigmas))) to $(fmt(maximum(sigmas))), genes 0-1)"
+           "(from $(fmt(minimum(sigmas))) to $(fmt(maximum(sigmas))), genes 0-1)" *
+           (state.to_inhibitory === nothing ? "" : "; to_inhibitory sigma $(fmt(state.to_inhibitory.sigma))")
 end
 
 function cmaes_state_to_dict(state::RegionalCMAESState; generation::Integer, settings_id::AbstractDict)
     regions = [cmaes_state_to_dict(region; generation, settings_id = Dict{String,Any}()) for region in state.regions]
-    return Dict{String,Any}("generation" => generation, "settings_id" => settings_id, "regions" => regions)
+    saved = Dict{String,Any}("generation" => generation, "settings_id" => settings_id, "regions" => regions)
+    if state.to_inhibitory !== nothing
+        saved["to_inhibitory"] = cmaes_state_to_dict(state.to_inhibitory; generation, settings_id = Dict{String,Any}())
+    end
+    return saved
 end

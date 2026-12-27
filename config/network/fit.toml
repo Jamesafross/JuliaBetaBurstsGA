@@ -17,6 +17,8 @@ regional_parameters = []   # e.g. ["αII", "ΔE"]: every region gets its own val
                            # scripts/regional_parameter_check.jl. The MEG rows must be in [connectome] region_order.
 difference_weight = 0.1    # with regional_parameters: what a region pays for each parameter that is 0.01 (in genes) away from
                            # the mean region, growing with the square. Keeps noise from driving the regions apart
+fit_to_inhibitory = false  # with regional_parameters: also fit the strength of the long-range input onto I, one value
+                           # (0 to 1) for the whole network, starting from [coupling] to_inhibitory
 global_coupling_range = [0.0, 4.0]
 start_global_coupling = 0.0   # 0 = start from the GA's uncoupled region
 fixed_coupling = false     # true: hold G at start_global_coupling and the velocity at [coupling] conduction_velocity
