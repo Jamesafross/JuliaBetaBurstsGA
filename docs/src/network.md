@@ -72,6 +72,21 @@ the coherence (the AEC comparison works without).
 The MEG script and the sweep print how well the recordings' matrices agree with
 each other, and from that roughly the highest r a perfect model could reach.
 
+**Start and warm-up.** Every region starts from its own random state, and the first
+`[simulation] buffer_ms` (30 s) of every run are discarded. Until 27 Dec 2026 all regions started from rest,
+so they rang together, and only 2 s were discarded,
+which left part of that in the output: one shared jump in every region's envelope, enough
+to give a mean AEC of 0.4 and an r with the MEG above 0.6 at couplings where the regions are
+independent. **Model FC from before then, here and in saved runs, sweeps and fits, has to be computed
+again.** A run now warns if its first second stands out.
+
+**Does the network lock into one rhythm?** `scripts/synchrony_check.jl` measures how much the
+regions move together at each `[sweep]` global coupling and in the MEG recordings: the Kuramoto order parameter
+(synchrony, and metastability, its standard deviation over time), the share of the phase
+locking in one fixed pattern of phase differences, the PLV, and the share of the AEC in one mode. Compare the
+MEG with the model's `corrected` rows, which have had the MEG's leakage correction, and all of them with the
+`chance` rows, except where the network is locked: a rhythm that regular stays in step with itself after the time shift.
+
 ## Steps
 
     julia scripts/download_connectome.jl                       # once: data/connectome/
@@ -441,10 +456,8 @@ the differences between regions.
   bursts as they were. Raise it if the FC falls.
 - **E-to-I coupling.** `--fit.fit_to_inhibitory=true` also fits `[coupling] to_inhibitory`, the
   strength of the long-range input onto I: one value (0 to 1) for the whole network, starting
-  from the one in the config. It is ranked by the whole network's fitness. On
-  `config/nodes/igaps_fc.json` it mostly sets how strong the FC is, not its match: from 0 to 1 the mean
-  AEC fell from 0.68 to 0.28, while r stayed between 0.58 and 0.66 (highest around 0.4 to
-  0.75) and the bursts hardly changed. r does not see that size, so with `fc_weight` alone
+  from the one in the config. It is ranked by the whole network's fitness. r does not see how
+  strong the FC is, so with `fc_weight` alone
   expect the fitted value to be uncertain; with `fc_ssim_weight` above 0 the size counts too.
 - **Which parameters.** Regions with different beta frequencies lose their FC, so
   the parameters should change the bursts and not the frequency. That depends on

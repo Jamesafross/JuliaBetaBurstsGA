@@ -31,7 +31,8 @@ Settings of a network simulation. Times are in ms.
   long-range input reaches the excitatory and the inhibitory population.
 - `coupling_step_ms`: how often the long-range input is updated.
 - `dt`: integration step.
-- `buffer_ms`: simulated time discarded at the start (transients).
+- `buffer_ms`: simulated time discarded at the start, while the network settles. Anything the
+  regions do together in that time looks like connectivity if it is left in the output.
 - `duration_ms`: length of the output after the buffer.
 - `sampling_rate`: Hz of the output.
 """
@@ -42,7 +43,7 @@ Base.@kwdef struct NetworkSettings
     coupling_to_inhibitory::Float64 = 0.0
     coupling_step_ms::Float64 = 0.1
     dt::Float64 = 0.01
-    buffer_ms::Float64 = 2000.0
+    buffer_ms::Float64 = 30_000.0
     duration_ms::Float64 = 60_000.0
     sampling_rate::Float64 = 100.0
 end
@@ -165,8 +166,8 @@ end
 """
     start_network(params, connectome, settings; weights, seed, start_states = nothing) -> RunningNetwork
 
-A network at time 0. By default every region is at rest with random
-Ornstein-Uhlenbeck inputs, as in the single-region simulations; with
+A network at time 0. By default every region starts from its own random state
+(`random_start_states`); with
 `start_states` (regions × state variables) each region starts there, as if
 its rate had been constant before. Arguments as in `simulate_network`.
 """
@@ -185,10 +186,7 @@ function start_network(params, connectome::Connectome, settings::NetworkSettings
     connections = network_connections(weights, delays_ms, settings.coupling_step_ms)
 
     if start_states === nothing
-        states = zeros(n_regions, 14)
-        for i in 1:n_regions
-            states[i, 13], states[i, 14] = randn(rng), randn(rng)
-        end
+        states = random_start_states(region_params, settings.dt, rng)
     else
         size(start_states) == (n_regions, 14) ||
             throw(ArgumentError("start_states must be $n_regions regions × 14 state variables"))
@@ -198,6 +196,32 @@ function start_network(params, connectome::Connectome, settings::NetworkSettings
     return RunningNetwork(region_params, parameter_columns(region_params), connections, settings,
                           steps_per_coupling_update, states, rate_history,
                           (zeros(n_regions) for _ in 1:5)..., rng, 0)
+end
+
+"""
+    random_start_states(region_params, dt, rng) -> Matrix
+
+A different random state for every region (regions × state variables): each variable
+is 0.5 to 1.5 times its mean in that region without coupling, and the noise inputs are
+drawn as in the single-region simulations. If the regions all started from rest they would
+ring together, which looks like connectivity until it has died away.
+"""
+function random_start_states(region_params::AbstractVector, dt::Real, rng::AbstractRNG)
+    settled = Dict(params => settled_state(params, dt) for params in unique(region_params))
+    states = reduce(vcat, [permutedims(settled[params]) for params in region_params])
+    states .*= 0.5 .+ rand(rng, size(states)...)
+    states[:, 13:14] .= randn(rng, size(states, 1), 2)
+    return states
+end
+
+"""
+Mean state of one region without coupling, over the second half of 4 s started from rest
+(always the same noise). At rest, all zeros, if the region blows up.
+"""
+function settled_state(params, dt::Real)
+    _, states = run_mass_model_states(zeros(14), dt, 4000.0, params; rng = Xoshiro(0))
+    settled = vec(mean(view(states, size(states, 1) ÷ 2 + 1:size(states, 1), :); dims = 1))
+    return all(isfinite, settled) ? settled : zeros(14)
 end
 
 """
@@ -291,7 +315,7 @@ the simulation blows up.
 
 If `mean_rate_E` is a vector (one entry per region), it is filled with each
 region's excitatory rate rE (per ms) averaged over the output samples.
-`start_states` are the regions' states at time 0 (regions × state variables; default: at rest).
+`start_states` are the regions' states at time 0 (regions × state variables; default: random).
 """
 function simulate_network(params, connectome::Connectome, settings::NetworkSettings;
                           weights::AbstractMatrix = connectome.weights,
@@ -323,5 +347,25 @@ function simulate_network(params, connectome::Connectome, settings::NetworkSetti
             mean_rate_E === nothing || (mean_rate_E[i] += state[1] / n_samples)
         end
     end
-    return filter_output!(output, settings.sampling_rate)
+    filter_output!(output, settings.sampling_rate)
+    starts_with_transient(output, settings.sampling_rate) &&
+        println("WARNING: the network's output is much larger in its first second than at any later time, so its start-up may ",
+                "not have died away. That looks like connectivity: raise [simulation] buffer_ms (now $(settings.buffer_ms))")
+    return output
+end
+
+"""
+    starts_with_transient(output, fs) -> Bool
+
+Whether the first second of `output` (regions × time at `fs` Hz) is larger, averaged over
+regions, than every later second by a fifth or more: the sign of a start-up that has not
+died away. Always `false` for outputs under 20 s, too short to tell.
+"""
+function starts_with_transient(output::AbstractMatrix, fs::Real)
+    second = round(Int, fs)
+    n_seconds = size(output, 2) ÷ second
+    n_seconds >= 20 || return false
+    sizes = std(output; dims = 2)
+    size_in(k) = mean(sqrt.(mean(abs2, view(output, :, (k - 1) * second + 1:k * second); dims = 2)) ./ sizes)
+    return size_in(1) > 1.2 * maximum(size_in, 2:n_seconds)
 end
