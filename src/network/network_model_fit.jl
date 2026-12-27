@@ -106,7 +106,8 @@ function network_fit_settings_from_config(config::AbstractDict; project_root::Ab
                   fc_weight = fit["fc_weight"], fc_pattern_weight = fit["fc_pattern_weight"],
                   beta_weight = fit["beta_weight"], beta_target = fit["beta_target"],
                   fixed_coupling = fit["fixed_coupling"],
-                  regional_parameters = Symbol.(fit["regional_parameters"])))
+                  regional_parameters = Symbol.(fit["regional_parameters"]),
+                  difference_weight = fit["difference_weight"]))
 end
 
 """True if global coupling and velocity are held at their starting values (`[fit] fixed_coupling`; the FC fit always fits them)."""
@@ -574,7 +575,8 @@ function evaluate_network_generation(candidates_x::Vector{Vector{Float64}}, gen_
             burst_values = region_burst_values(result.stats, targets, n_regions)
             region_shares = vec(mean(reshape(shares, n_regions, :); dims = 2))
             region_fitnesses[:, i] = region_fitness(burst_values, targets, aec, fc_settings === nothing ? nothing : fc_settings.meg_aec,
-                                                    region_shares, setup.settings)
+                                                    region_shares, setup.settings) .+
+                                     region_difference_term(candidates_x[i], length(setup.genes), setup.settings)
             fitnesses[i] = mean(region_fitnesses[:, i])
             save_region_table(joinpath(candidate_dir, "regional_parameters.csv"), setup.connectome.labels,
                               candidates[i], setup.genes, burst_values, targets, region_fitnesses[:, i])
@@ -788,7 +790,8 @@ function run_network_fit!(setup; io::IO = stdout)
     settings, genes = setup.settings, setup.genes
     params = fit_cmaes_parameters(settings, length(genes))
     settings_id = fit_settings_id(genes)
-    is_regional(settings) && (settings_id["region by region"] = "start file '$(settings.heterogeneity.region_file)'")
+    is_regional(settings) && (settings_id["region by region"] =
+        "start file '$(settings.heterogeneity.region_file)', difference_weight $(settings.difference_weight)")
     # another FC weight is another fitness (left out when 0, so older runs still resume)
     fc_weight = get(settings, :fc_weight, 0.0)
     fc_weight > 0 && (settings_id["fc_weight"] = fc_weight)

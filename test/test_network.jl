@@ -814,6 +814,9 @@ end
     with_beta = region_fitness(burst_values, targets, nothing, nothing, [0.9, 0.57, 0.9], merge(no_extras, (beta_weight = 10.0,)))
     @test with_beta[1:2] ≈ [0, 1]
 
+    # a region pays for being away from the mean region (0.51 and 0.3 here), per gene
+    @test region_difference_term([0.50, 0.3, 0.51, 0.3, 0.52, 0.3], 2, (difference_weight = 0.2,)) ≈ [0.2, 0, 0.2] atol = 1e-12
+
     # settings: only at a fixed coupling
     args = ["--fit.regional_parameters=[\"αII\",\"η_0E\"]", "--fit.fixed_coupling=true", "--fit.start_global_coupling=0.5"]
     @test_throws ConfigError load_network_config(NETWORK_CONFIG_DIR; args = args[1:1], use_local = false)

@@ -91,6 +91,7 @@ const NETWORK_CONFIG_SCHEMA = Dict{String,Vector{ConfigKey}}(
         ConfigKey("regional_parameters", Vector{String}, String[];
                   check = v -> all(in(string.(GA_PARAM_ORDER)), v) && allunique(v),
                   rule = "distinct model parameter names ($(join(GA_PARAM_ORDER, ", ")))"),
+        ConfigKey("difference_weight", Float64, 0.1; check = >=(0), rule = "≥ 0"),
         ConfigKey("spread_parameters", Vector{String}, ["η_0E", "η_0I"];
                   check = v -> all(in(string.(GA_PARAM_ORDER)), v) && allunique(v),
                   rule = "distinct model parameter names ($(join(GA_PARAM_ORDER, ", ")))"),

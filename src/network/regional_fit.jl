@@ -16,6 +16,11 @@
 #   Σ_stats weight × |model - MEG| / scale      its own burst statistics
 #   + fc_weight × its share of 1 - r            its row of the beta FC
 #   + beta_weight × (beta_target - its beta share), if that is lower
+#   + difference_weight × Σ_genes ((its gene - the mean region's) / 0.01)²
+#
+# The last part keeps regions alike unless their bursts ask for a difference. One run's burst
+# statistics are noisy, and two parameters can do the same job, so without it the regions drift
+# apart in ways the bursts hardly show, and that costs the FC.
 #
 # The mean over the regions of the FC part is exactly fc_weight × (1 - r) of the whole
 # network (`region_fc_mismatch`), so a network's fitness, the mean over its regions,
@@ -158,6 +163,19 @@ function region_fitness(burst_values::AbstractMatrix, targets, aec, meg_aec, sha
                     region_fc_mismatch(without_region_strengths(aec), without_region_strengths(meg_aec))
     end
     return fitness .+ beta_term.(shares, Ref(settings))
+end
+
+"""
+    region_difference_term(x, n_genes, settings) -> Vector
+
+What each region's difference from the mean region costs: `difference_weight` × the sum
+over its genes of the squared difference in steps of 0.01 gene. `x` holds the genes of
+one region after the other.
+"""
+function region_difference_term(x::AbstractVector{<:Real}, n_genes::Integer, settings)
+    genes = reshape(x, n_genes, :)                  # genes × regions
+    steps = (genes .- mean(genes; dims = 2)) ./ 0.01
+    return settings.difference_weight .* vec(sum(abs2, steps; dims = 1))
 end
 
 """
