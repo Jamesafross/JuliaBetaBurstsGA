@@ -154,7 +154,8 @@ function fmt_fitness_options()
     factors = all(==(1), width_weights) ? "" : " (per stat: $(join(fmt.(width_weights), ", ")))"
     width = width_weight > 0 ? " + width terms (IQR) × $width_weight$factors" : ""
     e_beta_weight = get(fitness_options, :e_beta_weight, 0.0)
-    e_beta = e_beta_weight > 0 ? " + E-beta term × $e_beta_weight" : ""
+    e_beta = e_beta_weight > 0 ? " + E-beta term × $e_beta_weight" *
+             (get(fitness_options, :beta_share_target, 0.0) > 0 ? " (with a beta share of $(fitness_options.beta_share_target))" : "") : ""
     return "$(join(fitness_options_stats(), ", ")) scaled by $(get(fitness_options, :scale, :meg_std))$width$e_beta, against $against"
 end
 

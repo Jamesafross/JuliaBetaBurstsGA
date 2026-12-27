@@ -32,3 +32,9 @@ e_beta_weight = 1.0        # > 0 adds a term that asks the E population to take 
                            # 0: off (every run before 21 Dec 2026; restart.jl keeps the run's value).
                            # The ratios are saved either way, as pop_current_e_beta.txt.
 e_beta_band = [13.0, 30.0] # Hz, the beta band of the ratio
+beta_share_target = 0.5    # > 0: the E-beta term also asks for a main rhythm in beta: the output's power in
+                           # e_beta_band must be at least this share of all its power from 13 Hz up, measured
+                           # before the 1-48 Hz filter ([solver] output_band). A trial then counts with the
+                           # smaller of the ratio above and share / target. Without it a node that runs at
+                           # 70 Hz scores well, because the filter hides its rhythm from the burst statistics.
+                           # 0: not asked for (every run before 27 Dec 2026; restart.jl keeps the run's value).
