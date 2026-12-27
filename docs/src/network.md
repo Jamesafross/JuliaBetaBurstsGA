@@ -392,7 +392,9 @@ shows the matrices with each region's overall strength taken out: some regions
 have strong FC with everything, and that alone can give a high r, so the
 second r says how much of the finer pattern matches. `./run
 scripts/meg_fc_pattern.jl` prints the same comparison between the MEG
-recordings, to know how high that second r could go. The script saves
+recordings, to know how high that second r could go. `./run
+scripts/indirect_paths.jl` gives the same two numbers for the connectome
+itself: its direct connections, and paths through other regions. The script saves
 `beta_fc.png` in the phenotype's folder. It reads `region_labels.txt` and
 `meg_beta_aec.csv`, which `network_fit.jl` writes in its output folder when
 it starts. It finds `Network_fit/` or `Pipeline_network_fit/` (the
