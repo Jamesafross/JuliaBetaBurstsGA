@@ -65,7 +65,7 @@ import numpy as np
 import matplotlib.pyplot as plt
 
 import run_folders
-from fc_pattern import remove_region_strengths
+from fc_pattern import remove_region_strengths, structural_similarity
 
 
 def read_matrix(path):
@@ -274,6 +274,8 @@ def main():
         draw_matrix(axes[1], figure, reference, title, labels)
         r = draw_edge_scatter(axes[2], model_aec, reference, reference_name)
         print(f"model AEC vs {reference_name}: r = {r:.3f}")
+        if args.against == "meg":
+            print(f"  SSIM (also counts how strong the FC is): {structural_similarity(model_aec, reference):.3f}")
         model_pattern, model_strengths = remove_region_strengths(model_aec)
         reference_pattern, reference_strengths = remove_region_strengths(reference)
         draw_matrix(all_axes[1, 0], figure, model_pattern, "model, region strengths removed", labels)

@@ -17,6 +17,8 @@
 # bursts and functional connectivity are fitted together. That r is mostly about
 # which regions have strong FC with everything; --fit.fc_pattern_weight=P adds
 # P × (1 - pattern r), the match that is left without those region strengths.
+# --fit.fc_ssim_weight=S adds S × (1 - SSIM), which unlike r also falls when the
+# FC is too strong or too weak overall.
 #
 # With --fit.beta_weight=B (> 0) a network whose rhythm leaves beta for faster
 # frequencies is penalised (see [fit] beta_target). Nothing else asks for this:
@@ -84,8 +86,8 @@ setup = (
                                                meg_fc_path = project_path(config["analysis"]["meg_fc"])) : nothing,
 )
 
-if max(fit_settings.fc_weight, fit_settings.fc_pattern_weight) > 0 && setup.fc.meg_aec === nothing
-    error("[fit] fc_weight or fc_pattern_weight > 0 needs the MEG beta AEC for the same regions as the connectome " *
+if max(fit_settings.fc_weight, fit_settings.fc_pattern_weight, fit_settings.fc_ssim_weight) > 0 && setup.fc.meg_aec === nothing
+    error("[fit] fc_weight, fc_pattern_weight or fc_ssim_weight > 0 needs the MEG beta AEC for the same regions as the connectome " *
           "(run scripts/meg_functional_connectivity.jl, see [analysis] meg_fc)")
 end
 
@@ -109,6 +111,7 @@ println("  $(fit_settings.num_trials) × $(setup.network_settings.duration_ms / 
         "region order $(config["connectome"]["region_order"]), fitness $(fmt_fitness_options())",
         fit_settings.fc_weight > 0 ? " + $(fit_settings.fc_weight) × (1 - r of the beta AEC with the MEG's)" : "",
         fit_settings.fc_pattern_weight > 0 ? " + $(fit_settings.fc_pattern_weight) × (1 - r of its pattern without region strengths)" : "",
+        fit_settings.fc_ssim_weight > 0 ? " + $(fit_settings.fc_ssim_weight) × (1 - SSIM of the beta AEC with the MEG's)" : "",
         fit_settings.beta_weight > 0 ? " + $(fit_settings.beta_weight) × ($(fit_settings.beta_target) - beta share of the 13-48 Hz power, if lower)" : "")
 if setup.fc !== nothing
     println("  saving each candidate's beta AEC; ", setup.fc.meg_aec === nothing ?
