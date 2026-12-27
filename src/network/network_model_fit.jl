@@ -21,6 +21,9 @@
 #                            standard deviation of its regional spread as a
 #                            fraction of its GA range, between 0 and [fit] max_spread
 #
+# With [fit] regional_parameters each region instead has its own genes for those
+# parameters and its own fitness, at a fixed G and v: see regional_fit.jl.
+#
 # Every candidate's beta-band functional connectivity (amplitude envelope
 # correlation, computed as for the MEG) is saved too, with its correlation
 # with the MEG AEC. With [fit] fc_weight > 0 it is part of the fitness (see
@@ -93,7 +96,8 @@ Everything the network fit needs: the settings it shares with the FC fit
 connectivity is saved (`[fit] save_fc`) and how much its match with the MEG
 counts (`[fit] fc_weight`, and `fc_pattern_weight` for the pattern without
 the regions' overall strengths), and what a rhythm outside beta costs
-(`beta_weight`, `beta_target`).
+(`beta_weight`, `beta_target`). `[fit] regional_parameters` are the parameters fitted
+region by region (regional_fit.jl); if there are any, nothing else is fitted.
 """
 function network_fit_settings_from_config(config::AbstractDict; project_root::AbstractString)
     fit = config["fit"]
@@ -101,7 +105,9 @@ function network_fit_settings_from_config(config::AbstractDict; project_root::Ab
                  (start_global_coupling = fit["start_global_coupling"], save_fc = fit["save_fc"],
                   fc_weight = fit["fc_weight"], fc_pattern_weight = fit["fc_pattern_weight"],
                   beta_weight = fit["beta_weight"], beta_target = fit["beta_target"],
-                  fixed_coupling = fit["fixed_coupling"]))
+                  fixed_coupling = fit["fixed_coupling"],
+                  regional_parameters = Symbol.(fit["regional_parameters"]),
+                  difference_weight = fit["difference_weight"]))
 end
 
 """True if global coupling and velocity are held at their starting values (`[fit] fixed_coupling`; the FC fit always fits them)."""
@@ -112,8 +118,11 @@ has_fixed_coupling(settings) = get(settings, :fixed_coupling, false)
 
 The fitted quantities, in gene order: global coupling and conduction velocity
 (unless `[fit] fixed_coupling` holds them), the local model parameters, then one spread per spread parameter.
+With `[fit] regional_parameters`, only those: the genes that every region has.
 """
 function fit_genes(settings)
+    is_regional(settings) && return [FitGene(string(name), PARAM_BOUNDS[name]..., is_log_scaled(name))
+                                     for name in settings.regional_parameters]
     genes = FitGene[]
     if !has_fixed_coupling(settings)
         push!(genes, FitGene("global_coupling", settings.global_coupling_range..., false),
@@ -152,6 +161,8 @@ A decoded candidate: the model parameters shared by every region
 and the regional `spread` of each spread parameter (as a fraction of its
 GA range). `values` holds every fitted quantity by name, for reports, with
 the global coupling and velocity first even when they are held fixed.
+`region_params` holds each region's parameters in a fit region by region
+(regional_fit.jl), otherwise `nothing`.
 """
 struct NetworkCandidate
     base_params::MassModelParameters
@@ -159,6 +170,7 @@ struct NetworkCandidate
     conduction_velocity::Float64
     spread::Vector{Float64}
     values::Vector{Pair{String,Float64}}
+    region_params::Union{Nothing,Vector{MassModelParameters}}
 end
 
 """
@@ -170,6 +182,7 @@ the global coupling and velocity are the starting ones in `settings`.
 """
 function decode_candidate(x::AbstractVector{<:Real}, genes::Vector{FitGene},
                           start_params::MassModelParameters, settings)
+    is_regional(settings) && return decode_regional_candidate(x, genes, start_params, settings)
     values = [gene.name => gene_to_value(gene, xi) for (gene, xi) in zip(genes, x)]
     if has_fixed_coupling(settings)
         pushfirst!(values, "global_coupling" => settings.start_global_coupling,
@@ -181,7 +194,7 @@ function decode_candidate(x::AbstractVector{<:Real}, genes::Vector{FitGene},
                                       local_values...)
     spread = [lookup["spread_$(name)"] for name in settings.spread_parameters]
     return NetworkCandidate(base_params, lookup["global_coupling"], lookup["conduction_velocity"],
-                            spread, values)
+                            spread, values, nothing)
 end
 
 """
@@ -190,14 +203,17 @@ end
 One parameter set per region: the candidate's parameters with its regional
 spread added. The random pattern of the spread comes from [heterogeneity]
 seed, so it is the same in every candidate (only its size is fitted), and a
-regional map from [heterogeneity] is applied too if one is set.
+regional map from [heterogeneity] is applied too if one is set. In a fit region
+by region the candidate already has them.
 """
 function candidate_region_parameters(candidate::NetworkCandidate, n_regions::Integer, settings)
+    candidate.region_params === nothing || return candidate.region_params
     h = settings.heterogeneity
     heterogeneity = HeterogeneitySettings(spread_parameters = settings.spread_parameters,
                                           spread = candidate.spread, map_file = h.map_file,
                                           map_parameters = h.map_parameters,
-                                          map_scaling = h.map_scaling, seed = h.seed)
+                                          map_scaling = h.map_scaling, seed = h.seed,
+                                          region_file = h.region_file)
     return regional_parameters(candidate.base_params, n_regions, heterogeneity)
 end
 
@@ -240,23 +256,24 @@ Burst statistics of every region of every trial (found as in the
 GA, with silent regions given a rate of 0: see
 `silent_rows_as_zero_rate`), written to `candidate_dir` as
 `pop_current_burst_*.txt`, and their fitness against the MEG. Returns
-`(fitness, terms, n_without_bursts, err)`; on failure the fitness is `PENALTY_FITNESS` and `err` says why.
+`(fitness, terms, n_without_bursts, err, stats)`; on failure the fitness is `PENALTY_FITNESS` and `err` says why.
 """
 function score_candidate(output, candidate_dir::AbstractString, sampling_rate::Real,
                          meg_data_dir::AbstractString)
     mkpath(candidate_dir)
     output === nothing && return (fitness = PENALTY_FITNESS, terms = nothing,
-                                  n_without_bursts = 0, err = "simulation blew up")
+                                  n_without_bursts = 0, err = "simulation blew up", stats = nothing)
     stats = silent_rows_as_zero_rate(burst_stats(output, sampling_rate, burst_options))
     write_burst_stats(candidate_dir, stats)
     log_burst_problems(candidate_dir, stats)
     n_without_bursts = count(!isfinite, stats.duration)
     try
         terms = fitness_terms(meg_data_dir, candidate_dir; fitness_options...)
-        return (fitness = sum(terms), terms, n_without_bursts, err = nothing)
+        return (fitness = sum(terms), terms, n_without_bursts, err = nothing, stats)
     catch e
         is_no_bursts_error(e) || rethrow()
-        return (fitness = PENALTY_FITNESS, terms = nothing, n_without_bursts, err = "no bursts in any region")
+        return (fitness = PENALTY_FITNESS, terms = nothing, n_without_bursts, err = "no bursts in any region",
+                stats = nothing)
     end
 end
 
@@ -344,20 +361,20 @@ end
 """
     candidate_fc(output, candidate_dir, n_regions, sampling_rate, fc_settings) -> NamedTuple
 
-Compute and save a candidate's beta AEC; returns its `match_with_meg`
-(`NO_FC_MATCH` when the simulation failed). Any error is logged, not thrown: the connectivity is a record and
+Compute and save a candidate's beta AEC; returns it (`aec`) and its `match_with_meg` as
+`fc_match` (`nothing` and `NO_FC_MATCH` when the simulation failed). Any error is logged, not thrown: the connectivity is a record and
 must not stop the fit.
 """
 function candidate_fc(output, candidate_dir::AbstractString, n_regions::Integer, sampling_rate::Real, fc_settings)
-    output === nothing && return NO_FC_MATCH
+    output === nothing && return (aec = nothing, fc_match = NO_FC_MATCH)
     try
         aec = candidate_beta_aec(output, n_regions, sampling_rate, fc_settings)
         fc_match = match_with_meg(aec, fc_settings.meg_aec)
         save_candidate_fc(candidate_dir, aec, fc_match, fc_settings)
-        return fc_match
+        return (; aec, fc_match)
     catch e
         log_info("$candidate_dir: functional connectivity FAILED: $(sprint(showerror, e))")
-        return NO_FC_MATCH
+        return (aec = nothing, fc_match = NO_FC_MATCH)
     end
 end
 
@@ -392,15 +409,14 @@ function describe_fc_match(fc_match::NamedTuple, fc_terms::NamedTuple)
 end
 
 """
-    beta_share(output, fs) -> Float64
+    beta_shares(output, fs) -> Vector
 
-Power at 13-30 Hz as a share of the power at 13-48 Hz, averaged over the rows
+Power at 13-30 Hz as a share of the power at 13-48 Hz, for each row
 of `output`: near 1 when the main rhythm is beta, low when it is faster. The
 beta burst statistics and the beta FC can look right beside a faster rhythm,
-which they do not see. In the MEG it is about 0.67. NaN without output.
+which they do not see. In the MEG it is about 0.67.
 """
-function beta_share(output, fs::Real)
-    output === nothing && return NaN
+function beta_shares(output::AbstractMatrix, fs::Real)
     window = round(Int, 2 * fs)
     shares = zeros(size(output, 1))
     Threads.@threads for row in axes(output, 1)
@@ -409,8 +425,11 @@ function beta_share(output, fs::Real)
         power_between(low, high) = sum(spectrum.power[low .<= spectrum.freq .< high])
         shares[row] = power_between(13, 30) / power_between(13, 48)
     end
-    return mean(shares)
+    return shares
 end
+
+"""The mean of `beta_shares` over the rows of `output`, NaN without output."""
+beta_share(output, fs::Real) = output === nothing ? NaN : mean(beta_shares(output, fs))
 
 """
     beta_term(share, settings) -> Float64
@@ -486,7 +505,8 @@ function save_network_violins(gen, gen_dir, fitnesses, meg_data_dir; n_top::Inte
 end
 
 """
-    evaluate_network_generation(candidates_x, gen_dir, setup; seed, io) -> (fitnesses, fc_matches, beta_shares)
+    evaluate_network_generation(candidates_x, gen_dir, setup; seed, io)
+        -> (; fitnesses, fc_matches, beta_shares, region_fitnesses)
 
 Evaluate the candidates (one gene vector each) of one generation. All
 network simulations run first, in parallel on the Julia threads (each one
@@ -494,7 +514,10 @@ is single-threaded); then each candidate's regions go through the HMM (which
 is threaded over regions), the fitness and, if `setup.fc` is given (see
 `fc_settings_from_config`), the beta AEC. Candidate `i` is saved in
 `gen_dir/Phenotype<i>/`. Returns the fitnesses (`PENALTY_FITNESS` for
-failures) and each candidate's `match_with_meg` and `beta_share`.
+failures) and each candidate's `match_with_meg` and `beta_share`. In a fit region by
+region a candidate's fitness is the mean of its regions' (`region_fitness`), which are returned as
+`region_fitnesses` (regions × candidates; otherwise `nothing`), and each candidate folder gets a
+`regional_parameters.csv`.
 """
 function evaluate_network_generation(candidates_x::Vector{Vector{Float64}}, gen_dir::AbstractString,
                                      setup; seed, gen::Integer, io::IO = stdout)
@@ -520,7 +543,10 @@ function evaluate_network_generation(candidates_x::Vector{Vector{Float64}}, gen_
 
     fitnesses = fill(PENALTY_FITNESS, n)
     fc_matches = fill(NO_FC_MATCH, n)
-    beta_shares = fill(NaN, n)
+    mean_beta_shares = fill(NaN, n)
+    n_regions = number_of_regions(setup.connectome)
+    targets = is_regional(setup.settings) ? region_targets(setup.meg_data_dir, n_regions; fitness_options...) : nothing
+    region_fitnesses = targets === nothing ? nothing : fill(PENALTY_FITNESS, n_regions, n)
     fc_settings = get(setup, :fc, nothing)
     stats = fitness_options_term_names()
     for i in 1:n
@@ -531,17 +557,32 @@ function evaluate_network_generation(candidates_x::Vector{Vector{Float64}}, gen_
         catch e
             log_info("Gen $gen candidate $i: bursts/fitness FAILED: $(sprint(showerror, e))")
             (fitness = PENALTY_FITNESS, terms = nothing, n_without_bursts = 0,
-             err = "burst detection failed: $(first(sprint(showerror, e), 100))")
+             err = "burst detection failed: $(first(sprint(showerror, e), 100))", stats = nothing)
         end
+        aec = nothing
         if fc_settings !== nothing
-            fc_matches[i] = candidate_fc(outputs[i], candidate_dir, number_of_regions(setup.connectome),
-                                         setup.network_settings.sampling_rate, fc_settings)
+            aec, fc_matches[i] = candidate_fc(outputs[i], candidate_dir, n_regions,
+                                              setup.network_settings.sampling_rate, fc_settings)
         end
-        beta_shares[i] = beta_share(outputs[i], setup.network_settings.sampling_rate)
+        shares = outputs[i] === nothing ? [NaN] : beta_shares(outputs[i], setup.network_settings.sampling_rate)
+        mean_beta_shares[i] = mean(shares)
         outputs[i] = nothing     # free the memory
         fc_terms = fc_fitness_terms(fc_matches[i], setup.settings)
-        beta = (share = beta_shares[i], term = beta_term(beta_shares[i], setup.settings))
+        beta = (share = mean_beta_shares[i], term = beta_term(mean_beta_shares[i], setup.settings))
         fitnesses[i] = min(result.fitness + sum(fc_terms) + beta.term, PENALTY_FITNESS)
+        regions_text = ""
+        if targets !== nothing && fitnesses[i] < PENALTY_FITNESS
+            burst_values = region_burst_values(result.stats, targets, n_regions)
+            region_shares = vec(mean(reshape(shares, n_regions, :); dims = 2))
+            region_fitnesses[:, i] = region_fitness(burst_values, targets, aec, fc_settings === nothing ? nothing : fc_settings.meg_aec,
+                                                    region_shares, setup.settings) .+
+                                     region_difference_term(candidates_x[i], length(setup.genes), setup.settings)
+            fitnesses[i] = mean(region_fitnesses[:, i])
+            save_region_table(joinpath(candidate_dir, "regional_parameters.csv"), setup.connectome.labels,
+                              candidates[i], setup.genes, burst_values, targets, region_fitnesses[:, i])
+            regions_text = "\n       regions vs their MEG region: " *
+                           join(("$name r $(fmt(r))" for (name, r) in match_of_regions(burst_values, targets)), ", ")
+        end
         save_candidate(candidate_dir, i, candidates[i], candidates_x[i], fitnesses[i], gen;
                        fc_match = fc_matches[i], beta)
         if learned_parameter[i] !== nothing
@@ -556,11 +597,11 @@ function evaluate_network_generation(candidates_x::Vector{Vector{Float64}}, gen_
         fc_text = describe_fc_match(fc_matches[i], fc_terms) *
                   (isfinite(beta.share) ? "  beta share $(fmt(beta.share))" * (beta.term > 0 ? " (term $(fmt(beta.term)))" : "") : "")
         line = "  $(lpad(i, 3))  fitness $(rpad(fmt(fitnesses[i]), 8)) $terms$fc_text  " *
-               "($(round(time() - start_time; digits = 0)) s)$problem\n       $(fmt_candidate(candidates[i]))"
+               "($(round(time() - start_time; digits = 0)) s)$problem\n       $(fmt_candidate(candidates[i]))$regions_text"
         println(io, line); flush(io)
         log_info("Gen $gen candidate $i: $line")
     end
-    return (; fitnesses, fc_matches, beta_shares)
+    return (; fitnesses, fc_matches, beta_shares = mean_beta_shares, region_fitnesses)
 end
 
 """
@@ -609,15 +650,41 @@ function resume_or_start_fit(setup, settings_id::AbstractDict; name::AbstractStr
                              other_settings_message::AbstractString)
     path = joinpath(setup.settings.out_dir, "fit_state.json")
     if isfile(path)
-        state, generation, saved_settings_id = load_cmaes_state(path)
+        state, generation, saved_settings_id = load_fit_state(path)
         saved_settings_id == settings_id ||
             throw(ArgumentError("$path $other_settings_message (saved with $(saved_settings_id))"))
         log_info("Resuming the $name from $path (generation $generation)")
         return state, generation + 1
     end
+    if is_regional(setup.settings)
+        start = regional_starting_genes(setup.genes, setup.settings, setup.start_params, number_of_regions(setup.connectome))
+        n_genes = length(setup.genes)
+        regions = [initial_cmaes_state(start[region_gene_range(i, n_genes)], setup.settings.start_sigma)
+                   for i in 1:length(start) ÷ n_genes]
+        return RegionalCMAESState(regions), 1
+    end
     return initial_cmaes_state(starting_genes(setup.genes, setup.settings, setup.start_params),
                                setup.settings.start_sigma), 1
 end
+
+"""
+    load_fit_state(path) -> (state, generation, settings_id)
+
+Read the saved state of a network fit: a single CMA-ES, or one per region
+(`RegionalCMAESState`).
+"""
+function load_fit_state(path::AbstractString)
+    saved = JSON3.read(read(path, String))
+    haskey(saved, :regions) || return load_cmaes_state(path)
+    settings_id = Dict{String,Any}(String(key) => value for (key, value) in pairs(saved.settings_id))
+    return RegionalCMAESState([cmaes_state_from_dict(region) for region in saved.regions]), Int(saved.generation), settings_id
+end
+
+"""The genes at the centre of the search."""
+distribution_mean(state::CMAESState) = state.mean
+
+"""The step size of the search."""
+step_size(state::CMAESState) = state.sigma
 
 """
     keep_start_params_of_fit(setup, first_gen; name) -> setup
@@ -633,7 +700,7 @@ function keep_start_params_of_fit(setup, first_gen::Integer; name::AbstractStrin
     saved = joinpath(generation_dir(setup.settings.out_dir, 1), "Phenotype1", "phenotype1.json")
     isfile(saved) || return setup
     start_params, _ = load_phenotype_parameters(saved)
-    fitted = setup.settings.local_parameters
+    fitted = is_regional(setup.settings) ? setup.settings.regional_parameters : setup.settings.local_parameters
     changed = [parameter for parameter in GA_PARAM_ORDER if !(parameter in fitted) &&
                !isapprox(getfield(start_params, parameter), getfield(setup.start_params, parameter); rtol = 1e-6)]
     isempty(changed) && return setup
@@ -653,12 +720,12 @@ needs; `candidates_x` holds the gene vectors that are evaluated: each draw
 reflected into [0, 1], with the distribution mean first when
 `settings.evaluate_mean`.
 """
-function draw_fit_candidates(state::CMAESState, params::CMAESParameters, settings, gen::Integer,
+function draw_fit_candidates(state, params::CMAESParameters, settings, gen::Integer,
                              label::AbstractString)
     rng = Xoshiro(hash((settings.seed, gen, label)))
     sampled = sample_candidates(state, params.λ, rng)
     candidates_x = [reflect_into_unit.(column) for column in eachcol(sampled)]
-    settings.evaluate_mean && pushfirst!(candidates_x, reflect_into_unit.(state.mean))
+    settings.evaluate_mean && pushfirst!(candidates_x, reflect_into_unit.(distribution_mean(state)))
     return sampled, candidates_x
 end
 
@@ -723,6 +790,8 @@ function run_network_fit!(setup; io::IO = stdout)
     settings, genes = setup.settings, setup.genes
     params = fit_cmaes_parameters(settings, length(genes))
     settings_id = fit_settings_id(genes)
+    is_regional(settings) && (settings_id["region by region"] =
+        "start file '$(settings.heterogeneity.region_file)', difference_weight $(settings.difference_weight)")
     # another FC weight is another fitness (left out when 0, so older runs still resume)
     fc_weight = get(settings, :fc_weight, 0.0)
     fc_weight > 0 && (settings_id["fc_weight"] = fc_weight)
@@ -748,14 +817,14 @@ function run_network_fit!(setup; io::IO = stdout)
         start_time = time()
 
         sampled, candidates_x = draw_fit_candidates(state, params, settings, gen, "network fit candidates")
-        fitnesses, fc_matches, beta_shares = evaluate_network_generation(candidates_x, gen_dir, setup;
-                                                            seed = generation_seed(settings.seed, gen), gen, io)
-        n_scored = update_fit_distribution!(state, sampled, fitnesses, params;
+        (; fitnesses, fc_matches, beta_shares, region_fitnesses) =
+            evaluate_network_generation(candidates_x, gen_dir, setup; seed = generation_seed(settings.seed, gen), gen, io)
+        n_scored = update_fit_distribution!(state, sampled, something(region_fitnesses, fitnesses), params;
                                             evaluate_mean = settings.evaluate_mean)
 
         best = argmin(fitnesses)
         mean_fitness = settings.evaluate_mean ? fitnesses[1] : NaN
-        mean_candidate = decode_candidate(reflect_into_unit.(state.mean), genes, setup.start_params, settings)
+        mean_candidate = decode_candidate(reflect_into_unit.(distribution_mean(state)), genes, setup.start_params, settings)
         elapsed = time() - start_time
         summary = """
             Network fit, generation $gen ($(round(elapsed / 60; digits = 1)) min)
@@ -784,7 +853,7 @@ function run_network_fit!(setup; io::IO = stdout)
             aec_vs_meg_best = fc_matches[best].aec_vs_meg,
             aec_vs_meg_mean = settings.evaluate_mean ? fc_matches[1].aec_vs_meg : NaN,
             aec_vs_meg_highest = highest_finite(getproperty.(fc_matches, :aec_vs_meg)),
-            sigma = state.sigma,
+            sigma = step_size(state),
             minutes = round(elapsed / 60; digits = 2),
             # new columns go last, so that the rows of a run started before them stay right
             pattern_vs_meg_best = fc_matches[best].pattern_vs_meg,

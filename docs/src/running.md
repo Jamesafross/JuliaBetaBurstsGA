@@ -42,6 +42,20 @@ win). For example:
 
 `config/network` works the same way with `network.local.toml`.
 
+## Fitting the typical region
+
+    ./run programs/main.jl --fitness.match=typical --output.out_dir=GA_data_typical
+
+By default each burst statistic is compared with the whole MEG distribution over 78
+regions × 3 recordings. The trials of one parameter set differ only by noise, so they
+can't spread that widely: the distance never gets near 0, and the GA is
+rewarded for anything that makes the trials differ. `[fitness] match = "typical"` compares
+only the medians, |median(model) - median(MEG)| / the MEG's standard deviation, and
+drops the width terms. The E-beta, beta share and near-Hopf terms stay. The
+differences between regions are then left to the network fit
+([region by region](network.md)). Its scores are not comparable with those of
+the default fitness.
+
 ## Restarting a run
 
 ```
@@ -52,7 +66,7 @@ re-evaluates the phenotypes saved in `GA_data/generations/Gen<GEN-1>` as generat
 `GEN` and carries on from there. Config overrides work here too.
 
 A run that is carried on keeps the settings its scores depend on, as saved in its
-`config_latest.toml`: the MEG recording, statistics, scale and weights of
+`config_latest.toml`: the MEG recording, match, statistics, scale and weights of
 `[fitness]`, its width and E-beta settings, and `[solver] output_currents` and
 `output_band` (the 1-48 Hz filter of the output, off for runs started before 23
 December 2026). An override on the command line still wins. CMA-ES, ABC, sweep and

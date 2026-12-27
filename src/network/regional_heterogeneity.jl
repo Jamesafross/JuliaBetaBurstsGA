@@ -1,7 +1,11 @@
 # Different model parameters for different regions.
 #
 # By default every region of the network uses the same GA-fitted parameters.
-# Two optional ways to make them differ, which can be combined:
+# Optional ways to make them differ, which can be combined:
+#
+# 0. Each region's own values of some parameters, read from the
+#    regional_parameters.csv of a network fit region by region (regional_fit.jl).
+#    The two below are added to these.
 #
 # 1. Random spread: each chosen parameter gets an independent random offset
 #    per region, p_i = p0 + spread * (high - low) * z_i with z_i ~ N(0, 1),
@@ -27,6 +31,7 @@ are empty).
   the connectome); `""` for none.
 - `map_parameters`, `map_scaling`: parameters scaled by the map, and how
   strongly (`p = p0 * (1 + scaling * map)`).
+- `region_file`: a `regional_parameters.csv` with each region's own parameters; `""` for none.
 - `seed`: for the random spread (a fixed seed keeps the same regional
   pattern across simulations, e.g. throughout a sweep).
 """
@@ -37,6 +42,21 @@ Base.@kwdef struct HeterogeneitySettings
     map_parameters::Vector{Symbol} = Symbol[]
     map_scaling::Vector{Float64} = Float64[]
     seed::Int = 1
+    region_file::String = ""
+end
+
+"""
+    load_region_file(path, n_regions) -> Dict
+
+The parameters in a `regional_parameters.csv` (`save_region_table`): name =>
+one value per region. Its other columns are left out.
+"""
+function load_region_file(path::AbstractString, n_regions::Integer)
+    table, header = readdlm(path, ',', Any; header = true)
+    size(table, 1) == n_regions || error("$path has $(size(table, 1)) regions, the network $n_regions")
+    columns = [(Symbol(name), k) for (k, name) in enumerate(vec(header)) if Symbol(name) in GA_PARAM_ORDER]
+    isempty(columns) && error("$path has no model parameters")
+    return Dict(name => Float64.(table[:, k]) for (name, k) in columns)
 end
 
 """
@@ -57,7 +77,7 @@ end
 """
     regional_parameters(base, n_regions, heterogeneity) -> Vector{MassModelParameters}
 
-One parameter set per region: `base` everywhere, then the random spread and
+One parameter set per region: `base` everywhere (or the region's own values in `region_file`), then the random spread and
 the map scaling of `heterogeneity` applied.
 """
 function regional_parameters(base::MassModelParameters, n_regions::Integer,
@@ -72,6 +92,7 @@ function regional_parameters(base::MassModelParameters, n_regions::Integer,
     end
 
     values = Dict(name => fill(getfield(base, name), n_regions) for name in GA_PARAM_ORDER)
+    isempty(h.region_file) || merge!(values, load_region_file(h.region_file, n_regions))
 
     rng = Xoshiro(h.seed)
     for (name, spread) in zip(h.spread_parameters, h.spread)
@@ -92,4 +113,5 @@ function regional_parameters(base::MassModelParameters, n_regions::Integer,
 end
 
 """Whether any heterogeneity is switched on."""
-is_heterogeneous(h::HeterogeneitySettings) = !isempty(h.spread_parameters) || !isempty(h.map_parameters)
+is_heterogeneous(h::HeterogeneitySettings) =
+    !isempty(h.spread_parameters) || !isempty(h.map_parameters) || !isempty(h.region_file)

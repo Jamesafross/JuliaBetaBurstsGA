@@ -169,7 +169,7 @@ on, takes over a minute more.
   Sweep it with `"--sweep.homotopic_boost=[0,0.1,0.2]"`: the maps and matrices
   of each boost get `_h<boost>` in their names.
 - `[heterogeneity]` (off by default): regional differences in the
-  parameters, either a random spread of chosen parameters (as a fraction of
+  parameters: each region's own values from a fit region by region (`region_file`), a random spread of chosen parameters (as a fraction of
   their GA range) or a scaling by a regional map from a file
   (`p = p0 * (1 + scaling * map)`, map rescaled to [0, 1]), to let the spread
   of burst statistics across regions match the MEG.
@@ -395,7 +395,63 @@ pipeline's network fit) by itself; other folders with `--fit-dir`. The GA's viol
 script reads it: `python scripts/plot_violins.py 5 --ga-data Network_fit`.
 
 The region order (`connectome.region_order`) does not matter for the pooled
-burst statistics; it only matters for comparing connectivity with the MEG.
+burst statistics; it matters for comparing connectivity with the MEG, and for
+the fit region by region below.
+
+### Region by region
+
+    ./run programs/network_fit.jl --fit.regional_parameters='["αII","ΔE"]' --fit.fixed_coupling=true \
+        --fit.start_global_coupling=1 --coupling.conduction_velocity=8 --fit.fc_weight=2 \
+        --fit.start_sigma=0.007 --fit.population_size=12 --fit.num_trials=2 --fit.out_dir=Network_fit_regional
+
+One parameter set can't give burst statistics that spread like the MEG's. With
+`[fit] regional_parameters` every region gets its own value of these parameters,
+fitted to its own MEG region. It is the second of two stages: first a GA for the
+typical region (`[fitness] match = "typical"`, see [Running the GA](running.md)), then this fit for
+the differences between regions.
+
+- **Target.** Each region's MEG burst statistics, the mean over the recordings
+  (or one recording, `[fitness] recording`). A region's fitness is the sum over
+  the statistics of |model - MEG| / the MEG's standard deviation, plus
+  its share of the FC term and its own beta term. The shares average to
+  `fc_weight × (1 - r)`, so the network's fitness, the mean over its regions, has
+  the same FC term as the other network fits. It has no width terms, so do not
+  compare its burst part with theirs.
+- **Search.** Every region has its own small CMA-ES, and all of them share the
+  network runs: candidate network 5 is made of draw 5 of every region, and each
+  region ranks the draws by its own fitness. A generation therefore costs as much
+  as before, however many regions there are. Keep `start_sigma` small (0.007): the random
+  draws of the regions are themselves regional differences, and the default 0.03 removes
+  the FC of every candidate at once.
+- **Noise.** One region in one run is a noisy measurement: its median duration moves by
+  about 14 ms between 240 s runs, against a spread of about 25 ms over the MEG regions.
+  Average 2 or 3 runs per candidate (`num_trials`). Noise would also push the regions
+  apart a little every generation, until the FC goes, so a region pays
+  `difference_weight` (0.1) × (distance from the mean region / 0.01)² for each parameter.
+  Raise it if the FC falls over the generations; 0 turns it off.
+- **FC weight.** Start at 2. The regional parameters also change how strongly each region
+  is connected, so with a large weight (10) the search can use them for the FC and leave the
+  bursts as they were. Raise it if the FC falls.
+- **Which parameters.** Regions with different beta frequencies lose their FC, so
+  the parameters should change the bursts and not the frequency. That depends on
+  the node: `./run scripts/regional_parameter_check.jl` tries every parameter
+  and shows what a small regional difference in it does to the FC and the bursts.
+  On a rebuilt copy of an earlier fit, αII and ΔE were good choices, while the same
+  size of difference in η_0E, κSEE or κSEI removed the FC.
+- **What to look at.** `violins.png` and the duration, rate and amplitude terms in the
+  log compare the pooled distributions, as before. The line "regions vs their MEG
+  region" gives the correlation over regions: whether the right regions have the long
+  bursts. Judge a fit by Phenotype1, the centre of the search. The other candidates have
+  random regional differences on top, which lower their FC.
+- **Output.** Each phenotype folder also has `regional_parameters.csv`: every region's
+  parameters, burst statistics next to the MEG's, and fitness. To run that network, or start
+  another fit from it, give the file as `--heterogeneity.region_file=...`, with the same
+  `--model.phenotype`.
+
+The MEG rows must be in the network's region order, otherwise every region is fitted
+to another region's bursts (`scripts/check_meg_region_order.jl`).
+
+Code: `src/network/regional_fit.jl`.
 
 Code: `src/network/network_model_fit.jl`.
 

@@ -10,6 +10,10 @@
 # a model gets no credit for what its spectrum alone explains. They need [bursts] method =
 # "threshold", can be mixed with the raw ones (one weight each), and are off by default.
 stats = ["duration", "power", "num_bursts"]
+match = "distribution"     # what is compared: "distribution" (Wasserstein distance: the trials must also spread like the
+                           # MEG's regions, which one parameter set can't do) or "typical" (the distance between
+                           # the medians, without width terms: fit the typical region, and leave the
+                           # differences between regions to network_fit.jl). restart.jl keeps the run's value.
 scale = "meg_std"
 weights = [1.0, 1.0, 1.0]
 recording = 0              # 0: all MEG recordings pooled; k: recording k only (row k of

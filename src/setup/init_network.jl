@@ -28,6 +28,10 @@ const burst_args = [filter(arg -> any(section -> startswith(arg, "--$section."),
 const burst_config = load_config(; args = burst_args)
 const burst_options = burst_options_from_config(burst_config)
 
+# A network's regions should differ like the MEG's, so their pooled burst statistics are compared with
+# the whole MEG distribution, even if the GA was asked for the typical region only
+burst_config["fitness"]["match"] = "distribution"
+
 # the MEG reference made with the same burst method
 const meg_data_dir = meg_reference_dir(project_root, burst_config)
 check_reference_settings(meg_data_dir, burst_config)

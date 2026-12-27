@@ -158,7 +158,8 @@ function fmt_fitness_options()
              (get(fitness_options, :beta_share_target, 0.0) > 0 ? " (with a beta share of $(fitness_options.beta_share_target))" : "") : ""
     near_hopf_weight = get(fitness_options, :near_hopf_weight, 0.0)
     near_hopf = near_hopf_weight > 0 ? " + near-Hopf term × $near_hopf_weight" : ""
-    return "$(join(fitness_options_stats(), ", ")) scaled by $(get(fitness_options, :scale, :meg_std))$width$e_beta$near_hopf, against $against"
+    typical = get(fitness_options, :match, :distribution) === :typical ? " (medians only)" : ""
+    return "$(join(fitness_options_stats(), ", "))$typical scaled by $(get(fitness_options, :scale, :meg_std))$width$e_beta$near_hopf, against $against"
 end
 
 """

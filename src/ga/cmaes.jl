@@ -255,7 +255,7 @@ end
 Write the CMA-ES state after `generation` to `path` as JSON, so a stopped
 run can carry on from it (see `load_cmaes_state`).
 """
-function save_cmaes_state(path::AbstractString, state::CMAESState; generation::Integer,
+function save_cmaes_state(path::AbstractString, state; generation::Integer,
                           settings_id::AbstractDict)
     mkpath(dirname(path))
     data = cmaes_state_to_dict(state; generation, settings_id)
@@ -272,11 +272,15 @@ Read a state saved by `save_cmaes_state`.
 """
 function load_cmaes_state(path::AbstractString)
     saved = JSON3.read(read(path, String))
-    covariance = permutedims(reduce(hcat, [Float64.(row) for row in saved.covariance]))
-    state = CMAESState(Float64.(saved.mean), Float64(saved.sigma), covariance,
-                       Float64.(saved.path_sigma), Float64.(saved.path_c), Int(saved.updates))
     settings_id = Dict{String,Any}(String(key) => value for (key, value) in pairs(saved.settings_id))
-    return state, Int(saved.generation), settings_id
+    return cmaes_state_from_dict(saved), Int(saved.generation), settings_id
+end
+
+"""The state in the JSON object made by `cmaes_state_to_dict`."""
+function cmaes_state_from_dict(saved)
+    covariance = permutedims(reduce(hcat, [Float64.(row) for row in saved.covariance]))
+    return CMAESState(Float64.(saved.mean), Float64(saved.sigma), covariance,
+                      Float64.(saved.path_sigma), Float64.(saved.path_c), Int(saved.updates))
 end
 
 """
@@ -287,7 +291,7 @@ Save the state after `generation` twice: in the generation folder
 folder (`out_dir/filename`, the latest state, which a rerun carries on from).
 """
 function save_cmaes_state_files(filename::AbstractString, out_dir::AbstractString, gen_dir::AbstractString,
-                                state::CMAESState; generation::Integer, settings_id::AbstractDict)
+                                state; generation::Integer, settings_id::AbstractDict)
     save_cmaes_state(joinpath(gen_dir, filename), state; generation, settings_id)
     save_cmaes_state(joinpath(out_dir, filename), state; generation, settings_id)
     return nothing

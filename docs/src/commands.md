@@ -379,6 +379,13 @@ python scripts/plot_fitness.py GA_data_no_width
 ./run scripts/make_meg_reference.jl --bursts.method=threshold
 ./run programs/main.jl --bursts.method=threshold --output.out_dir=GA_data_excess '--fitness.stats=["duration_excess", "power_excess", "num_bursts_excess"]'
 
+# fit one node to the typical region: medians only, no width terms (then fit the differences between regions, below)
+./run programs/main.jl --fitness.match=typical --output.out_dir=GA_data_typical
+
+# fit the network region by region, at a fixed coupling: first see which parameters leave the FC alone, then fit them
+./run scripts/regional_parameter_check.jl --model.phenotype=GA_data_typical --coupling.global_coupling=1 --coupling.conduction_velocity=8 --sweep.duration_ms=120000 --sweep.num_trials=2
+./run programs/network_fit.jl --model.phenotype=GA_data_typical --fit.regional_parameters='["αII","ΔE"]' --fit.fixed_coupling=true --fit.start_global_coupling=1 --coupling.conduction_velocity=8 --fit.fc_weight=10 --fit.start_sigma=0.007 --fit.population_size=14 --fit.out_dir=Network_fit_regional
+
 # fit the network to the MEG burst statistics (CMA-ES), starting from GA generation 70
 julia -t auto programs/network_fit.jl --model.phenotype=GA_data/generations/Gen70
 julia -t auto programs/network_fit.jl --model.phenotype=GA_data/generations/Gen70 --fit.out_dir=Network_fit_G2 --fit.start_global_coupling=2

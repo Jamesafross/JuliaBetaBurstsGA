@@ -34,7 +34,8 @@ println("  global coupling $(settings.global_coupling), conduction velocity $(se
         "$(settings.duration_ms / 1000) s simulated")
 if is_heterogeneous(heterogeneity)
     println("  regional heterogeneity: random spread of $(heterogeneity.spread_parameters) = $(heterogeneity.spread), ",
-            "map scaling of $(heterogeneity.map_parameters) = $(heterogeneity.map_scaling)")
+            "map scaling of $(heterogeneity.map_parameters) = $(heterogeneity.map_scaling)",
+            isempty(heterogeneity.region_file) ? "" : ", each region's own values from $(heterogeneity.region_file)")
 end
 
 seed = config["simulation"]["seed"]
