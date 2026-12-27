@@ -1055,12 +1055,14 @@ end
     o = fitness_options_from_config(Dict{String,Any}())
     @test o == (stats = (:duration, :power, :num_bursts), scale = :meg_std, weights = (1.0, 1.0, 1.0),
                 recording = 0, width_weight = 0.0, width_weights = (1.0, 1.0, 1.0),
-                e_beta_weight = 0.0, e_beta_band = (13.0, 30.0), beta_share_target = 0.0)
+                e_beta_weight = 0.0, e_beta_band = (13.0, 30.0), beta_share_target = 0.0,
+                near_hopf_weight = 0.0, near_hopf_decay_rate = 3.0)
     o = fitness_options_from_config(Dict("fitness" => Dict("stats" => ["duration", "interval"],
                                                             "scale" => "none", "weights" => [2, 1],
                                                             "recording" => 2, "width_weight" => 0.5)))
     @test o == (stats = (:duration, :interval), scale = :none, weights = (2.0, 1.0), recording = 2,
-                width_weight = 0.5, width_weights = (1.0, 1.0), e_beta_weight = 0.0, e_beta_band = (13.0, 30.0), beta_share_target = 0.0)
+                width_weight = 0.5, width_weights = (1.0, 1.0), e_beta_weight = 0.0, e_beta_band = (13.0, 30.0), beta_share_target = 0.0,
+                near_hopf_weight = 0.0, near_hopf_decay_rate = 3.0)
     o = fitness_options_from_config(Dict("fitness" => Dict("width_weight" => 1.0, "width_weights" => [1, 0, 1])))
     @test o.width_weights == (1.0, 0.0, 1.0)
     cfg = load_config(GA_CONFIG_DIR; use_local = false)
@@ -1111,9 +1113,11 @@ end
     @test fitness_options_from_config(cfg).e_beta_weight == 1.0
     @test fitness_options_from_config(cfg).e_beta_band == (13.0, 30.0)
     @test fitness_options_from_config(cfg).beta_share_target == 0.5
+    @test fitness_options_from_config(cfg).near_hopf_weight == 1.0
     write(joinpath(run_dir, "config_latest.toml"), "[fitness]\nwidth_weight = 1.0\n")
     keep_e_beta_of_run!(cfg, run_dir)
     @test cfg["fitness"]["e_beta_weight"] == 0.0 && cfg["fitness"]["beta_share_target"] == 0.0
+    @test cfg["fitness"]["near_hopf_weight"] == 0.0
     write(joinpath(run_dir, "config_latest.toml"), "[fitness]\ne_beta_weight = 0.5\ne_beta_band = [15.0, 25.0]\n")
     keep_e_beta_of_run!(cfg, run_dir)
     @test cfg["fitness"]["e_beta_weight"] == 0.5 && cfg["fitness"]["e_beta_band"] == [15.0, 25.0]
@@ -1312,14 +1316,14 @@ end
     write_burst_stats(model, stats)
     chosen = fitness_options_from_config(cfg)
     @test check_meg_reference(meg; stats = chosen.stats) === nothing
-    terms = fitness_terms(meg, model; chosen..., e_beta_weight = 0.0)
+    terms = fitness_terms(meg, model; chosen..., e_beta_weight = 0.0, near_hopf_weight = 0.0)
     @test keys(terms) == (:duration_excess, :power_excess, :num_bursts,
                           :duration_excess_width, :power_excess_width, :num_bursts_width)
     @test sum(terms) ≈ 0 atol = 1e-10
     write_burst_stats(model, map(values -> values isa Vector{Float64} ? values .+ 1 : values, stats))
-    reference = meg_reference(meg; chosen..., e_beta_weight = 0.0)
+    reference = meg_reference(meg; chosen..., e_beta_weight = 0.0, near_hopf_weight = 0.0)
     @test fitness_of_trials(reference, map(values -> values isa Vector{Float64} ? values .+ 1 : values, stats), 1:8) ≈
-          calculate_fitness(meg, model; chosen..., e_beta_weight = 0.0)
+          calculate_fitness(meg, model; chosen..., e_beta_weight = 0.0, near_hopf_weight = 0.0)
     @test short_stat(:duration_excess) == "durx" && short_stat(:num_bursts_excess_width) == "ratx_w"
 
     # the reference must be made with as many noises as the model's, but only when the excess is used
@@ -1953,6 +1957,64 @@ end
     state2b = run_cmaes!(cm; restart_gen = 2, io = out)
     @test state2b.mean ≈ state2.mean && state2b.sigma ≈ state2.sigma
 end
+end
+
+@testset "near-Hopf term" begin
+    # a node fitted to the MEG's beta connectivity: close to the onset, at about 26 Hz
+    node = (σE = 0.00507, σI = 0.0363, τxE = 21.5, τxI = 37.3, κSEE = 4.34, κSIE = 11.6, κSEI = 2.79, κSII = 7.75,
+            αEE = 0.702, αIE = 0.482, αEI = 0.307, αII = 0.247, κVEE = 0.294, κVEI = 0.115, κVII = 0.0705,
+            VsynEE = 13.2, VsynIE = 11.7, VsynEI = -11.7, VsynII = -11.8, ΔE = 0.239, ΔI = 1.4,
+            η_0E = 3.29, η_0I = 3.82, τE = 19.7, τI = 9.76)
+    params(; changes...) = MassModelParameters(; node..., changes...)
+    points = find_fixed_points(params())
+    @test length(points) == 1
+    @test maximum(abs, mass_model_drift(settled_state(points[1], params()), params())) < 1e-6
+    mode = leading_mode(params(), points[1])
+    @test 24 < mode.frequency < 28 && 0 < mode.decay_rate < 3
+    @test near_hopf_penalty(params()) == 0
+    # farther from the onset without the E-E gap junctions; back near it with other parameters changed
+    far = near_hopf_penalty(params(κVEE = 0.0, κVEI = 0.0))
+    @test 0.3 < far < 0.7
+    @test near_hopf_penalty(params(κVEE = 0.0, κVEI = 0.0, ΔE = 0.072, κSEE = 3.7)) == 0
+    @test near_hopf_penalty(params(κVEE = 0.0, κVEI = 0.0); max_decay_rate = 20.0) == 0
+    # the noise-free model agrees: a small push dies away at the decay rate
+    p = params(κVEE = 0.0, κVEI = 0.0)
+    rest = settled_state(find_fixed_points(p)[1], p)
+    swing = let u = rest + 1e-4 * setindex(zero(rest), 1.0, 3), dt = 0.01, peaks = zeros(2)
+        for step in 1:60_000                      # 600 ms, Runge-Kutta 4
+            k1 = mass_model_drift(u, p); k2 = mass_model_drift(u + dt / 2 * k1, p)
+            k3 = mass_model_drift(u + dt / 2 * k2, p); k4 = mass_model_drift(u + dt * k3, p)
+            u += dt / 6 * (k1 + 2k2 + 2k3 + k4)
+            time_ms = step * dt
+            200 < time_ms <= 300 && (peaks[1] = max(peaks[1], abs(u[3] - rest[3])))
+            500 < time_ms <= 600 && (peaks[2] = max(peaks[2], abs(u[3] - rest[3])))
+        end
+        peaks
+    end
+    @test log(swing[1] / swing[2]) / 0.3 ≈ leading_mode(p, find_fixed_points(p)[1]).decay_rate rtol = 0.15
+    # always between 0 and the worst value, and the same every time
+    rng = MersenneTwister(5)
+    penalties = [near_hopf_penalty(random_mass_model_parameters(rng)) for _ in 1:50]
+    @test all(x -> 0 <= x <= WORST_NEAR_HOPF_PENALTY, penalties) && length(unique(penalties)) > 10
+    @test near_hopf_penalty(params(ΔE = 0.5)) == near_hopf_penalty(params(ΔE = 0.5))
+    # in the fitness: read from the saved penalty; off by default; racing agrees
+    @test fitness_term_names((:duration,), 0.0, 1.0, 1.0) == (:duration, :e_beta, :near_hopf)
+    d = mktempdir()
+    for suffix in ("burst_duration", "burst_power", "num_bursts")
+        writedlm(joinpath(d, "real_data_$suffix.txt"), rand(rng, 2, 6), ' ')
+    end
+    stats = (duration = rand(rng, 4), power = rand(rng, 4), num_bursts = rand(rng, 4), interval = fill(1.0, 4),
+             near_hopf = fill(0.4, 4))
+    write_burst_stats(d, stats)
+    @test :near_hopf ∉ keys(fitness_terms(d, d))
+    @test fitness_terms(d, d; near_hopf_weight = 2.0).near_hopf ≈ 0.8
+    @test fitness_of_trials(meg_reference(d; near_hopf_weight = 2.0), stats, 1:4) ≈
+          calculate_fitness(d, d; near_hopf_weight = 2.0)
+    # with the term on, random phenotypes start closer to the onset
+    options = (near_hopf_weight = 1.0, near_hopf_decay_rate = 3.0, e_beta_band = (13.0, 30.0))
+    Random.seed!(1)
+    drawn = mean(near_hopf_of(drawn_phenotype(0); options) for _ in 1:40)
+    @test mean(near_hopf_of(random_phenotype(; options); options) for _ in 1:10) < drawn - 0.3
 end
 
 end

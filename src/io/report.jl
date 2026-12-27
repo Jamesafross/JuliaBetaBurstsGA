@@ -156,7 +156,9 @@ function fmt_fitness_options()
     e_beta_weight = get(fitness_options, :e_beta_weight, 0.0)
     e_beta = e_beta_weight > 0 ? " + E-beta term × $e_beta_weight" *
              (get(fitness_options, :beta_share_target, 0.0) > 0 ? " (with a beta share of $(fitness_options.beta_share_target))" : "") : ""
-    return "$(join(fitness_options_stats(), ", ")) scaled by $(get(fitness_options, :scale, :meg_std))$width$e_beta, against $against"
+    near_hopf_weight = get(fitness_options, :near_hopf_weight, 0.0)
+    near_hopf = near_hopf_weight > 0 ? " + near-Hopf term × $near_hopf_weight" : ""
+    return "$(join(fitness_options_stats(), ", ")) scaled by $(get(fitness_options, :scale, :meg_std))$width$e_beta$near_hopf, against $against"
 end
 
 """
@@ -165,7 +167,7 @@ width term `:duration_width` -> "dur_w" and the excess `:duration_excess` -> "du
 for the rate, so that "ratx_w" still fits its column).
 """
 function short_stat(name::Symbol)
-    labels = (duration = "dur", power = "pow", num_bursts = "rate", interval = "int", e_beta = "Ebeta")
+    labels = (duration = "dur", power = "pow", num_bursts = "rate", interval = "int", e_beta = "Ebeta", near_hopf = "Hopf")
     text = string(name)
     endswith(text, "_width") && return short_stat(Symbol(chopsuffix(text, "_width"))) * "_w"
     endswith(text, "_excess") && return first(short_stat(Symbol(chopsuffix(text, "_excess"))), 3) * "x"
@@ -284,11 +286,12 @@ fitness_options_stats() = Tuple(get(fitness_options, :stats, (:duration, :power,
 """
 The names of the separate fitness terms (from the global `fitness_options`):
 the statistics, then their width terms if `[fitness] width_weight > 0`, then
-the E-beta term if `[fitness] e_beta_weight > 0`.
+the E-beta term if `[fitness] e_beta_weight > 0` and the near-Hopf term if
+`near_hopf_weight > 0`.
 """
 fitness_options_term_names() =
     fitness_term_names(fitness_options_stats(), get(fitness_options, :width_weight, 0.0),
-                       get(fitness_options, :e_beta_weight, 0.0))
+                       get(fitness_options, :e_beta_weight, 0.0), get(fitness_options, :near_hopf_weight, 0.0))
 
 """
     append_progress_csv(path, row::NamedTuple)

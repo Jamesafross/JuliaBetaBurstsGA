@@ -38,3 +38,11 @@ beta_share_target = 0.5    # > 0: the E-beta term also asks for a main rhythm in
                            # smaller of the ratio above and share / target. Without it a node that runs at
                            # 70 Hz scores well, because the filter hides its rhythm from the burst statistics.
                            # 0: not asked for (every run before 27 Dec 2026; restart.jl keeps the run's value).
+near_hopf_weight = 1.0     # > 0 adds a term (column Hopf) for a node close to starting a beta oscillation by itself
+                           # (a Hopf bifurcation), where noise makes strong bursts and other regions can shift their
+                           # timing. Worked out from the equations, without simulating: how fast the node's slowest
+                           # oscillation dies away with the noise off. Graded: 0 up to near_hopf_decay_rate, 1 at ten
+                           # times it, plus up to 1 for a frequency outside e_beta_band. Random phenotypes are then
+                           # also the closest of 30 draws. 0: off (every run before 27 Dec 2026; restart.jl keeps the
+                           # run's value).
+near_hopf_decay_rate = 3.0 # per second (3 = a push dies to a third in 0.33 s); as close on the growing side

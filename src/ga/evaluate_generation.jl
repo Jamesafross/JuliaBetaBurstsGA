@@ -61,21 +61,35 @@ function simulate_trials(phenotype::Phenotype, solver::SolverParameters, trials:
 end
 
 """
-    burst_stats_of_trials(signals, sampling_rate, trials; e_beta = nothing) -> NamedTuple
+    near_hopf_of(phenotype; options = fitness_options) -> Float64
+
+The phenotype's `near_hopf_penalty` with the `[fitness]` settings of this run, 0 if
+`near_hopf_weight` is 0.
+"""
+function near_hopf_of(phenotype::Phenotype; options = fitness_options)
+    get(options, :near_hopf_weight, 0.0) > 0 || return 0.0
+    return near_hopf_penalty(phenotype.params; max_decay_rate = options.near_hopf_decay_rate,
+                             band = options.e_beta_band)
+end
+
+"""
+    burst_stats_of_trials(signals, sampling_rate, trials; e_beta = nothing, near_hopf = nothing) -> NamedTuple
 
 Find the bursts (`burst_stats`) in the simulated `signals` of the trials
 numbered `trials` (one row each), in parallel if `threaded`. Trial
 `j` always gets the same HMM seed, whichever batch it is run in. A trial
 whose HMM collapsed (no bursts) gets a rate of 0 (`silent_rows_as_zero_rate`).
 The trials' `e_beta` ratios (from `simulate_trials`), if given, are kept with
-the statistics as `e_beta`.
+the statistics as `e_beta`, and the phenotype's `near_hopf` penalty
+(`near_hopf_of`) as `near_hopf`, the same value for every trial.
 """
 function burst_stats_of_trials(signals::AbstractMatrix, sampling_rate, trials::AbstractUnitRange;
-                               threaded::Bool = true, e_beta = nothing)
+                               threaded::Bool = true, e_beta = nothing, near_hopf = nothing)
     # HMMMAR seeds row r with seed + r: offset it so trial j keeps its seed
     stats = silent_rows_as_zero_rate(
         burst_stats(signals, sampling_rate, burst_options; threaded, seed_offset = first(trials) - 1))
-    return e_beta === nothing ? stats : merge(stats, (; e_beta = collect(Float64, e_beta)))
+    e_beta === nothing || (stats = merge(stats, (; e_beta = collect(Float64, e_beta))))
+    return near_hopf === nothing ? stats : merge(stats, (; near_hopf = fill(Float64(near_hopf), length(trials))))
 end
 
 """
@@ -107,6 +121,7 @@ function evaluate_phenotype(phenotype::Phenotype, phenotype_dir::AbstractString,
     batches = 0 < first_trials < n_trials ? [1:first_trials, (first_trials + 1):n_trials] : [1:n_trials]
     stage = "simulation"   # for the error message if something fails
     partial = NaN
+    near_hopf = near_hopf_of(phenotype)
     result(fitness, terms, err; stopped = false) = (; fitness, terms, err, partial, stopped)
     try
         simulations = Matrix{Float64}[]
@@ -122,7 +137,7 @@ function evaluate_phenotype(phenotype::Phenotype, phenotype_dir::AbstractString,
             end
             push!(simulations, signals)
             stage = "burst detection"
-            batch_stats = burst_stats_of_trials(signals, sampling_rate, trials; e_beta)
+            batch_stats = burst_stats_of_trials(signals, sampling_rate, trials; e_beta, near_hopf)
             stats = stats === nothing ? batch_stats : map(vcat, stats, batch_stats)
             write_burst_stats(phenotype_dir, stats)
             if batch == 1 && length(batches) > 1
