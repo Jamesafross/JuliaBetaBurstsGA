@@ -15,6 +15,7 @@
 #
 #   Σ_stats weight × |model - MEG| / scale      its own burst statistics
 #   + fc_weight × its share of 1 - r            its row of the beta FC
+#   + fc_ssim_weight × (1 - SSIM)               of the whole network, the same for every region
 #   + beta_weight × (beta_target - its beta share), if that is lower
 #   + difference_weight × Σ_genes ((its gene - the mean region's) / 0.01)²
 #
@@ -184,6 +185,9 @@ function region_fitness(burst_values::AbstractMatrix, targets, aec, meg_aec, sha
     if settings.fc_pattern_weight > 0
         fitness .+= settings.fc_pattern_weight .*
                     region_fc_mismatch(without_region_strengths(aec), without_region_strengths(meg_aec))
+    end
+    if settings.fc_ssim_weight > 0
+        fitness .+= fc_term(settings.fc_ssim_weight, structural_similarity(aec, meg_aec))
     end
     return fitness .+ beta_term.(shares, Ref(settings))
 end

@@ -126,6 +126,10 @@ function describe_meg_match(rows, measure::Symbol, recordings; label::AbstractSt
             push!(lines, "    $part_label: best $(shown(best_part["$(part)_vs_meg_$measure"])) $(at(best_part)); " *
                          "$(shown(best["$(part)_vs_meg_$measure"])) at the point above")
     end
+    best_ssim = best_row(rows, "ssim_vs_meg_$measure")
+    best_ssim === nothing ||
+        push!(lines, "    SSIM (also counts how strong the FC is): best $(shown(best_ssim["ssim_vs_meg_$measure"])) $(at(best_ssim)); " *
+                     "$(shown(get(best, "ssim_vs_meg_$measure", NaN))) at the point above")
     fcs = [fc[measure] for fc in recordings.fcs if haskey(fc, measure)]
     if length(fcs) == length(recordings.names) > 1
         for (k, name) in enumerate(recordings.names)
@@ -157,7 +161,7 @@ Maps over the grid of the results in `rows`, a few per figure, in `maps/`:
 - `meg_match.png`: r of the model's connectivity `measure` with the averaged
   MEG, with each recording and the mean of those, on one colour scale, the best point starred;
 - `meg_match_parts.png`: the match with the averaged MEG, split into the regions' overall
-  strengths and the pattern without them, each on its own colour scale, its best point starred;
+  strengths and the pattern without them, and the SSIM, each on its own colour scale, its best point starred;
 - `fc.png`: its mean, r with the structure, and between trials;
 - `burst_fitness.png`: the fitness against the MEG bursts and each of its terms;
 - `bursts.png`: the burst measures and silent regions;
@@ -174,14 +178,16 @@ function draw_sweep_maps(sweep_dir::AbstractString, rows; couplings, velocities,
     titles = Dict(match => "average of the recordings", "$(match)_recordings_mean" => "mean over the recordings",
                   "strength_vs_meg_$measure" => "regions' overall strengths only",
                   "pattern_vs_meg_$measure" => "pattern without the strengths",
+                  "ssim_vs_meg_$measure" => "SSIM (also counts how strong)",
                   ("$(match)_rec$k" => "recording $k\n$name" for (k, name) in enumerate(recording_names))...)
     learned = [chopsuffix(name, "_drift") for name in columns if endswith(name, "_drift")]
     label = FC_MEASURE_NAMES[string(measure)]
     figures = [
         ("meg_match", "r of the model's $label with the MEG's",
          [match; ["$(match)_rec$k" for k in eachindex(recording_names)]; "$(match)_recordings_mean"]),
-        ("meg_match_parts", "r with the average MEG $label, and its two parts",
-         ["strength_vs_meg_$measure" in columns ? match : "", "strength_vs_meg_$measure", "pattern_vs_meg_$measure"]),
+        ("meg_match_parts", "r with the average MEG $label, its two parts, and the SSIM",
+         ["strength_vs_meg_$measure" in columns ? match : "", "strength_vs_meg_$measure", "pattern_vs_meg_$measure",
+          "ssim_vs_meg_$measure"]),
         ("fc", "Model $label", ["mean_$measure", "model_vs_structure_$measure", "$(measure)_between_trials"]),
         ("burst_fitness", "Fitness against the MEG burst statistics (lower is better)",
          ["burst_fitness"; sort(filter(startswith("fitness_"), columns))]),

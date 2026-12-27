@@ -378,6 +378,12 @@ end
 
     @test upper_triangle([1 2 3; 2 1 4; 3 4 1]) == [2, 3, 4]
     @test connectivity_similarity(pairwise, pairwise) ≈ 1
+    # the SSIM also sees a wrong overall level, which the correlation does not
+    @test structural_similarity(pairwise, pairwise) ≈ 1
+    @test connectivity_similarity(2 .* pairwise, pairwise) ≈ 1 && structural_similarity(2 .* pairwise, pairwise) < 0.85
+    @test connectivity_similarity(pairwise .+ 0.3, pairwise) ≈ 1 && structural_similarity(pairwise .+ 0.3, pairwise) < 0.95
+    @test structural_similarity(fill(0.2, 4, 4), fill(0.2, 4, 4)) ≈ 1
+    @test isnan(structural_similarity(fill(NaN, 4, 4), pairwise))
 end
 
 @testset "analysis of a simulation" begin
@@ -389,6 +395,7 @@ end
     @test all(f -> 0 < f < 1, filter(isfinite, result.burst_stats.fraction_bursting))
     comparison = compare_with_meg(result.fc, Dict(:aec => result.fc.aec), three_regions.weights)
     @test comparison["model_vs_meg_aec"] ≈ 1 && comparison["strength_vs_meg_aec"] ≈ 1
+    @test comparison["ssim_vs_meg_aec"] ≈ 1
     by_threshold = analyse_recording(output, settings.sampling_rate;
                                      burst_options = merge(burst_options, (method = :threshold,)))
     @test by_threshold.fc.aec == result.fc.aec      # the burst method only changes the bursts
@@ -735,6 +742,7 @@ end
     run_network_fit!(with_fc; io = log)
     network_fc = JSON3.read(read(joinpath(fc_dir, "generations", "Gen1", "Phenotype2", "network2.json"), String))
     @test network_fc.aec_vs_meg ≈ network.aec_vs_meg
+    @test network_fc.ssim_vs_meg ≈ structural_similarity(aec, setup.fc.meg_aec)
     @test network_fc.fitness ≈ network.fitness + 2 * (1 - network.aec_vs_meg)
     @test_throws ArgumentError run_network_fit!(merge(with_fc, (settings = merge(with_fc.settings, (fc_weight = 1.0,)),)); io = log)
     # the pattern term: a high r from the regions' strengths alone does not satisfy it
@@ -742,7 +750,10 @@ end
     pattern = 0.03 .* [0 1 -1 0 0; 1 0 0 -1 0; -1 0 0 1 0; 0 -1 1 0 0; 0 0 0 0 0]
     fc_match = match_with_meg(five_strengths .* five_strengths' .- pattern ./ 5, five_strengths .* five_strengths' .+ pattern)
     @test fc_match.aec_vs_meg > 0.8 && fc_match.pattern_vs_meg < -0.8
-    @test fc_fitness_terms(fc_match, (fc_weight = 0.0, fc_pattern_weight = 3.0)) == (fc = 0.0, pattern = fc_term(3.0, fc_match.pattern_vs_meg))
+    @test fc_fitness_terms(fc_match, (fc_weight = 0.0, fc_pattern_weight = 3.0)) ==
+          (fc = 0.0, pattern = fc_term(3.0, fc_match.pattern_vs_meg), ssim = 0.0)
+    @test fc_fitness_terms(fc_match, (fc_ssim_weight = 2.0,)).ssim ≈ 2 * (1 - fc_match.ssim_vs_meg)
+    @test_throws ArgumentError run_network_fit!(merge(with_fc, (settings = merge(with_fc.settings, (fc_ssim_weight = 1.0,)),)); io = log)
     @test sum(fc_fitness_terms(NO_FC_MATCH, (fc_pattern_weight = 3.0,))) == PENALTY_FITNESS
     @test_throws ArgumentError run_network_fit!(merge(with_fc, (settings = merge(with_fc.settings, (fc_pattern_weight = 1.0,)),)); io = log)
     @test_throws ConfigError load_network_config(NETWORK_CONFIG_DIR; args = ["--fit.fc_pattern_weight=1", "--fit.save_fc=false"])
@@ -809,10 +820,14 @@ end
     stats = (duration = [200.0, 310, NaN, 220, 290, NaN], num_bursts = [210.0, 300, 0, 210, 300, 0])
     burst_values = region_burst_values(stats, targets, 3)
     @test burst_values == [210 210; 300 300; 0 0]
-    no_extras = (fc_weight = 0.0, fc_pattern_weight = 0.0, beta_weight = 0.0, beta_target = 0.67)
+    no_extras = (fc_weight = 0.0, fc_pattern_weight = 0.0, fc_ssim_weight = 0.0, beta_weight = 0.0, beta_target = 0.67)
     @test region_fitness(burst_values, targets, nothing, nothing, ones(3), no_extras) ≈ [0, 0, 3 * 260 / targets.scales[1]]
     with_beta = region_fitness(burst_values, targets, nothing, nothing, [0.9, 0.57, 0.9], merge(no_extras, (beta_weight = 10.0,)))
     @test with_beta[1:2] ≈ [0, 1]
+    # the SSIM is one number for the network, so it costs every region the same
+    aec, meg_aec = [0 0.4 0.2; 0.4 0 0.6; 0.2 0.6 0], [0 0.2 0.1; 0.2 0 0.3; 0.1 0.3 0]
+    with_ssim = region_fitness(burst_values, targets, aec, meg_aec, ones(3), merge(no_extras, (fc_ssim_weight = 10.0,)))
+    @test with_ssim[1:2] ≈ fill(10 * (1 - structural_similarity(aec, meg_aec)), 2)
 
     # a region pays for being away from the mean region (0.51 and 0.3 here), per gene
     @test region_difference_term([0.50, 0.3, 0.51, 0.3, 0.52, 0.3], 2, (difference_weight = 0.2,)) ≈ [0.2, 0, 0.2] atol = 1e-12

@@ -112,6 +112,7 @@ const NETWORK_CONFIG_SCHEMA = Dict{String,Vector{ConfigKey}}(
         ConfigKey("save_fc", Bool, true),
         ConfigKey("fc_weight", Float64, 0.0; check = >=(0), rule = "≥ 0"),
         ConfigKey("fc_pattern_weight", Float64, 0.0; check = >=(0), rule = "≥ 0"),
+        ConfigKey("fc_ssim_weight", Float64, 0.0; check = >=(0), rule = "≥ 0"),
         ConfigKey("beta_weight", Float64, 0.0; check = >=(0), rule = "≥ 0"),
         ConfigKey("beta_target", Float64, 0.67; check = x -> 0 < x <= 1, rule = "in (0, 1]"),
         ConfigKey("seed", Int, 1),
@@ -216,7 +217,7 @@ function check_network_config(raw::AbstractDict)
             push!(problems, "heterogeneity: map_parameters are set but map_file is empty")
         f = checked["fit"]
         f["start_spread"] <= f["max_spread"] || push!(problems, "fit: start_spread must be ≤ max_spread")
-        for weight in ("fc_weight", "fc_pattern_weight")
+        for weight in ("fc_weight", "fc_pattern_weight", "fc_ssim_weight")
             f[weight] == 0 || f["save_fc"] || push!(problems, "fit: $weight > 0 needs save_fc = true")
         end
         if f["fixed_coupling"]

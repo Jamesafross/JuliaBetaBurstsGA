@@ -28,7 +28,8 @@ over trials), which needs no MEG data. A network fit has two other panels
 instead: the FC term, fc_weight x (1 - r) ([fit] fc_weight), and r itself, the
 correlation of the network's beta AEC with the MEG's (higher is better).
 Dash-dotted in both: the same for the FC pattern without the regions' overall
-strengths ([fit] fc_pattern_weight).
+strengths ([fit] fc_pattern_weight). Dotted: the SSIM, which also counts how
+strong the FC is ([fit] fc_ssim_weight).
 
 Options add:
   --elite-means  the best long-run mean fitness among phenotypes scored more
@@ -63,7 +64,7 @@ import matplotlib.ticker
 import numpy as np
 
 import run_folders
-from fc_pattern import pattern_in_fitness, pattern_vs_meg
+from fc_pattern import pattern_in_fitness, pattern_vs_meg, ssim_vs_meg
 
 try:
     import tomllib  # Python 3.11+
@@ -172,14 +173,14 @@ def read_fc_match(run_dir, folder, number):
     GA run, or when it was not computed)."""
     path = os.path.join(folder, f"network{number}.json")
     if not os.path.isfile(path):
-        return dict.fromkeys(("aec_vs_meg", "pattern_vs_meg", "pattern_in_fitness"), math.nan)
+        return dict.fromkeys(("aec_vs_meg", "pattern_vs_meg", "pattern_in_fitness", "ssim_vs_meg"), math.nan)
     with open(path) as f:
         saved = json.load(f)
     r = saved.get("aec_vs_meg")
     if r is None:
-        return dict.fromkeys(("aec_vs_meg", "pattern_vs_meg", "pattern_in_fitness"), math.nan)
+        return dict.fromkeys(("aec_vs_meg", "pattern_vs_meg", "pattern_in_fitness", "ssim_vs_meg"), math.nan)
     return {"aec_vs_meg": float(r), "pattern_vs_meg": pattern_vs_meg(run_dir, folder, saved),
-            "pattern_in_fitness": pattern_in_fitness(saved)}
+            "pattern_in_fitness": pattern_in_fitness(saved), "ssim_vs_meg": ssim_vs_meg(run_dir, folder, saved)}
 
 
 def finite_median(values):
@@ -353,6 +354,8 @@ def summarise_run(run_dir, meg, rank_by, top, first_gen, last_gen):
             "pattern_median": finite_median(p["pattern_vs_meg"] for p in scored),
             "scored_pattern_best": scored[0]["pattern_in_fitness"],
             "scored_pattern_median": finite_median(p["pattern_in_fitness"] for p in scored),
+            "ssim_best": scored[0]["ssim_vs_meg"],
+            "ssim_median": finite_median(p["ssim_vs_meg"] for p in scored),
             "n_trials": read_values(os.path.join(scored[0]["folder"], "pop_current_burst_duration.txt")).size,
         })
     if not rows:
@@ -377,8 +380,11 @@ def summarise_run(run_dir, meg, rank_by, top, first_gen, last_gen):
         "pattern_median": np.array([r["pattern_median"] for r in rows]),
         "scored_pattern_best": np.array([r["scored_pattern_best"] for r in rows]),
         "scored_pattern_median": np.array([r["scored_pattern_median"] for r in rows]),
+        "ssim_best": np.array([r["ssim_best"] for r in rows]),
+        "ssim_median": np.array([r["ssim_median"] for r in rows]),
         "fc_weight": float(run_folders.network_fit_settings(run_dir).get("fc_weight", 0)),
         "fc_pattern_weight": float(run_folders.network_fit_settings(run_dir).get("fc_pattern_weight", 0)),
+        "fc_ssim_weight": float(run_folders.network_fit_settings(run_dir).get("fc_ssim_weight", 0)),
         "n_trials": max(r["n_trials"] for r in rows),
         "medians_only": medians_only,
     }
@@ -430,23 +436,28 @@ def draw_e_beta(ax, x, run, colour, e_beta_weight):
 
 
 def draw_fc_term(ax, x, run, colour):
-    """FC terms of a network fit, fc_weight x (1 - r) and, dash-dotted, fc_pattern_weight x (1 - pattern r):
-    the best phenotype's (bold) and the median (thin)."""
+    """FC terms of a network fit, fc_weight x (1 - r) and, dash-dotted, fc_pattern_weight x (1 - pattern r),
+    and, dotted, fc_ssim_weight x (1 - SSIM): the best phenotype's (bold) and the median (thin)."""
     if run["fc_weight"] > 0:
         ax.plot(x, run["fc_weight"] * (1 - run["aec_median"]), color=colour, lw=1, alpha=0.5)
         ax.plot(x, run["fc_weight"] * (1 - run["aec_best"]), color=colour, lw=2)
     if run["fc_pattern_weight"] > 0:
         ax.plot(x, run["fc_pattern_weight"] * (1 - run["scored_pattern_median"]), "-.", color=colour, lw=1, alpha=0.5)
         ax.plot(x, run["fc_pattern_weight"] * (1 - run["scored_pattern_best"]), "-.", color=colour, lw=2)
+    if run["fc_ssim_weight"] > 0:
+        ax.plot(x, run["fc_ssim_weight"] * (1 - run["ssim_median"]), ":", color=colour, lw=1, alpha=0.5)
+        ax.plot(x, run["fc_ssim_weight"] * (1 - run["ssim_best"]), ":", color=colour, lw=2)
 
 
 def draw_aec_vs_meg(ax, x, run, colour):
     """r of the beta AEC with the MEG's and, dash-dotted, of its pattern without the regions' overall
-    strengths: the best phenotype's (bold) and the median (thin)."""
+    strengths, and dotted the SSIM: the best phenotype's (bold) and the median (thin)."""
     ax.plot(x, run["aec_median"], color=colour, lw=1, alpha=0.5)
     ax.plot(x, run["aec_best"], color=colour, lw=2)
     ax.plot(x, run["pattern_median"], "-.", color=colour, lw=1, alpha=0.5)
     ax.plot(x, run["pattern_best"], "-.", color=colour, lw=2)
+    ax.plot(x, run["ssim_median"], ":", color=colour, lw=1, alpha=0.5)
+    ax.plot(x, run["ssim_best"], ":", color=colour, lw=2)
 
 
 def style_term_axis(ax, title, x_label):
@@ -605,18 +616,18 @@ def main():
                 x = summary["gen"] if args.x == "gen" else summary["evals"]
                 draw_fc_term(fc_ax, x, summary, colour)
                 draw_aec_vs_meg(r_ax, x, summary, colour)
-            fc_weights = sorted({(summary["fc_weight"], summary["fc_pattern_weight"]) for _, _, summary, *_ in runs
-                                 if summary["fc_weight"] > 0 or summary["fc_pattern_weight"] > 0})
-            formula = " + ".join(f"{weight:g} × (1 - {r})" for weight, r in zip(fc_weights[0], ("r", "pattern r"))
+            fc_weights = sorted({weights for _, _, summary, *_ in runs
+                                 if any(weights := (summary["fc_weight"], summary["fc_pattern_weight"], summary["fc_ssim_weight"]))})
+            formula = " + ".join(f"{weight:g} × (1 - {r})" for weight, r in zip(fc_weights[0], ("r", "pattern r", "SSIM"))
                                  if weight > 0) if len(fc_weights) == 1 else ""
             style_term_axis(fc_ax, "FC term" + (f"\n{formula}" if formula else ""), x_label)
-            style_term_axis(r_ax, "FC: r with the MEG\n(higher is better)", x_label)
+            style_term_axis(r_ax, "FC: r and SSIM with the MEG\n(higher is better)", x_label)
             if not fc_weights:
                 mark_empty(fc_ax, "not in fitness\n(fc_weight = 0)")
 
         note = "small panels: the best phenotype's fitness term (bold) and the generation's median term (thin)"
         if has_fc:
-            note += "; dash-dotted: the FC pattern without the regions' overall strengths"
+            note += "; dash-dotted: the FC pattern without the regions' overall strengths; dotted: SSIM"
         if any_width:
             note += "; the best phenotype's width term (dashed)"
         fig.text(0.5, 0.01, note, ha="center", va="bottom", fontsize=8, color="0.4")

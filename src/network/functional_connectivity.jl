@@ -282,6 +282,33 @@ function connectivity_similarity(a::AbstractMatrix, b::AbstractMatrix)
 end
 
 """
+    structural_similarity(a, b) -> Float64
+
+Structural similarity index (SSIM) between the upper triangles of two
+connectivity matrices, over the same pairs as `connectivity_similarity`: 1 only
+if they are equal. The correlation ignores how strong the FC is
+overall; this also falls when the means or the spreads differ, e.g. when the
+model's AEC is twice the MEG's.
+
+One value for the whole matrix, not the average over small windows used for photos:
+windows would depend on the order of the regions. The two constants that
+keep it defined for flat matrices are the usual ones for values up to 1.
+
+A matrix with only the right region strengths still scores high, as it does
+in the correlation: `without_region_strengths` is what shows the finer pattern.
+"""
+function structural_similarity(a::AbstractMatrix, b::AbstractMatrix)
+    x, y = upper_triangle((a .+ a') ./ 2), upper_triangle((b .+ b') ./ 2)
+    usable = isfinite.(x) .& isfinite.(y)
+    count(usable) < 3 && return NaN
+    x, y = x[usable], y[usable]
+    c1, c2 = 0.01^2, 0.03^2
+    same_mean = (2 * mean(x) * mean(y) + c1) / (mean(x)^2 + mean(y)^2 + c1)
+    same_shape_and_spread = (2 * cov(x, y) + c2) / (var(x) + var(y) + c2)
+    return same_mean * same_shape_and_spread
+end
+
+"""
     region_strengths(matrix; max_steps = 1000) -> Vector
 
 Each region's overall connection strength: the values for which
