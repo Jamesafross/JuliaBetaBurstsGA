@@ -965,6 +965,29 @@ end
     @test isdir(joinpath(shared_dir, "generations", "Gen2"))
 end
 
+@testset "FC by band" begin
+    rng, fs, n_regions, n_samples = MersenneTwister(5), 100, 12, 100 * 200
+    slow_wave() = repeat(randn(rng, n_samples ÷ 200); inner = 200)      # a new amplitude every 2 s
+    # two groups of regions with amplitudes in common, split differently in alpha and beta
+    beta_group(region) = region <= n_regions ÷ 2 ? 1 : 2
+    alpha_group(region) = isodd(region) ? 1 : 2
+    function rhythms(group, band)
+        amplitudes = [exp.(0.5 .* slow_wave()) for _ in 1:2]
+        carriers = bandpass(randn(rng, n_regions, n_samples), fs; band)
+        return reduce(vcat, [(amplitudes[group(r)] .* carriers[r, :] ./ std(carriers[r, :]))' for r in 1:n_regions])
+    end
+    recording(alpha) = band_aecs(rhythms(alpha, (9, 12)) .+ rhythms(beta_group, (15, 28)) .+ 0.1 .* randn(rng, n_regions, n_samples), fs)
+    band_index = [findfirst(==(name), first.(FC_BANDS)) for name in ("alpha", "beta")]
+    alpha_and_beta(recordings) = [[r[band] for r in recordings] for band in band_index]
+
+    same = similarity_between_bands(alpha_and_beta([recording(beta_group) for _ in 1:3])...)
+    different = similarity_between_bands(alpha_and_beta([recording(alpha_group) for _ in 1:3])...)
+    @test 0.85 < same.corrected < 1.15
+    @test different.corrected < 0.3
+    one_recording = [randn(rng, 5, 5)]
+    @test isnan(similarity_between_bands(one_recording, one_recording).corrected)
+end
+
 @testset "indirect structural paths" begin
     # a chain 1 - 2 - 3 and a weak direct connection 1 - 3
     weights = [0 4 1; 4 0 4; 1 4 0.0]

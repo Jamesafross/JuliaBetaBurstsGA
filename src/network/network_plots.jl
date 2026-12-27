@@ -4,14 +4,15 @@
 using CairoMakie
 
 """
-    plot_connectivity(path, matrices; title = "")
+    plot_connectivity(path, matrices; title = "", colormap = :viridis)
 
 Heatmaps of several regions × regions matrices in one row, e.g.
 `["Structure" => weights, "Model AEC" => aec, "MEG AEC" => meg_aec]`. Each
 has its own colour scale (from its 2nd to 98th percentile off the
 diagonal). Saved to `path`.
 """
-function plot_connectivity(path::AbstractString, matrices::AbstractVector{<:Pair}; title::AbstractString = "")
+function plot_connectivity(path::AbstractString, matrices::AbstractVector{<:Pair}; title::AbstractString = "",
+                           colormap = :viridis)
     figure = Figure(size = (380 * length(matrices), 420), fontsize = 13)
     for (column, (name, matrix)) in enumerate(matrices)
         off_diagonal = filter(isfinite, upper_triangle(matrix))
@@ -21,7 +22,7 @@ function plot_connectivity(path::AbstractString, matrices::AbstractVector{<:Pair
         shown[diagind(shown)] .= NaN
         axis = Axis(figure[1, 2column - 1]; title = name, aspect = DataAspect(), yreversed = true,
                     xlabel = "region", ylabel = "region")
-        image = heatmap!(axis, shown; colorrange = limits, colormap = :viridis, nan_color = :white)
+        image = heatmap!(axis, shown; colorrange = limits, colormap, nan_color = :white)
         Colorbar(figure[1, 2column], image; height = Relative(0.7))
     end
     isempty(title) || Label(figure[0, :], title; fontsize = 15)
