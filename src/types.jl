@@ -14,6 +14,18 @@ from population Y onto X, e.g. κSEI is the synaptic coupling from I to E).
 - `ΔE`, `ΔI`: widths of the excitability distributions
 - `η_0E`, `η_0I`: centres of the excitability distributions
 - `τE`, `τI`: membrane time constants (ms)
+
+The rest describes an optional third population S, slow inhibition as from
+somatostatin (SOM) cells, which E excites and which inhibits E and I (I then
+stands for the fast, parvalbumin (PV) cells). It is absent while
+`κSSE`, `κSES` and `κSIS` are 0, the default:
+
+- `σS`, `τxS`: its noise input
+- `κSSE`, `κSES`, `κSIS`: synaptic coupling from E to S, S to E and S to I
+- `αSE`: rate constant of the synapses from E onto S; `αS`: of those S makes, onto E and I
+- `VsynSE`: reversal potential of the synapses from E onto S. Those of S reverse
+  where the ones of I do, at `VsynEI` on E and `VsynII` on I: both are GABA-A synapses
+- `ΔS`, `η_0S`, `τS`: as for E and I
 """
 @with_kw struct MassModelParameters
     σE::Float64
@@ -41,9 +53,27 @@ from population Y onto X, e.g. κSEI is the synaptic coupling from I to E).
     η_0I::Float64
     τE::Float64
     τI::Float64
+    σS::Float64 = 0.0
+    τxS::Float64 = 20.0
+    κSSE::Float64 = 0.0
+    κSES::Float64 = 0.0
+    κSIS::Float64 = 0.0
+    αSE::Float64 = 0.4
+    αS::Float64 = 0.1
+    VsynSE::Float64 = 10.0
+    ΔS::Float64 = 1.0
+    η_0S::Float64 = 0.0
+    τS::Float64 = 20.0
 end
 
-"""The order of the parameters in `param_vec`, and in a chromosome (which leaves out any held fixed; see `fitted_params`)."""
+"""Whether the node has the third population S: whether S is connected to anything."""
+has_third_population(params) = params.κSSE != 0 || params.κSES != 0 || params.κSIS != 0
+
+"""
+The parameters of the two-population model, in the order they have in `param_vec` and in a
+chromosome (which leaves out any held fixed; see `fitted_params`). With three populations
+the ones in `THIRD_POPULATION_PARAMS` follow (`param_order`).
+"""
 const GA_PARAM_ORDER = (
     :σE, :σI, :τxE, :τxI,
     :κSEE, :κSIE, :κSEI, :κSII,
@@ -53,7 +83,14 @@ const GA_PARAM_ORDER = (
     :ΔE, :ΔI, :η_0E, :η_0I, :τE, :τI,
 )
 
-"""(lowest, highest) allowed value of each parameter."""
+"""The parameters of the third population S, in order (see `GA_PARAM_ORDER`)."""
+const THIRD_POPULATION_PARAMS = (:σS, :τxS, :κSSE, :κSES, :κSIS, :αSE, :αS, :VsynSE, :ΔS, :η_0S, :τS)
+
+"""
+(lowest, highest) allowed value of each parameter, for the number of populations in use:
+these are the two-population model's, and `set_populations!` puts in
+`THREE_POPULATION_BOUNDS` when there are three.
+"""
 const PARAM_BOUNDS = Dict{Symbol,Tuple{Float64,Float64}}(
     # noise inputs
     :σE     => (0.0001, 0.1),
@@ -95,18 +132,74 @@ const PARAM_BOUNDS = Dict{Symbol,Tuple{Float64,Float64}}(
     :τI     => (5.0, 20.0),
 )
 
+"""The two-population model's bounds, to go back to (`set_populations!`)."""
+const TWO_POPULATION_BOUNDS = copy(PARAM_BOUNDS)
+
+"""
+The bounds that differ with three populations. With two, I stands for all inhibition and
+its time constants may be anything from fast to slow. With three, each population must keep
+its own time scale, or the GA can swap their roles (a slow I and a fast S). The ranges are
+around measured values, and no overlap is allowed where the order matters: I has the fastest
+membrane, and every synapse of I is faster than every synapse of S.
+
+Membrane time constants (rat cortex, Karagiannis et al. 2009, J Neurosci 29:3642): pyramidal
+35 ± 10 ms, fast-spiking PV 16 ± 6, Martinotti-like SOM 24 ± 9; basket cells 11 ± 2 elsewhere
+(PMC4753277). They are shorter in vivo, where synaptic input makes the membrane leakier, so the
+ranges reach below them.
+
+Synapses are measured by their decay time constant, but here each follows
+α² t exp(-αt), which falls from its peak to 1/e of it in 2.15 / α. So α = 2.15 / decay:
+
+| synapse | measured decay | range here |
+| --- | --- | --- |
+| E to E | AMPA, about as onto SOM cells | 2.9-8.6 ms |
+| E to I | 2.9 ms (basket cells, PMC4753277) | 1.4-5.4 ms |
+| E to S | 5.1 ms (Martinotti cells, same) | 2.9-10.8 ms |
+| I to E | 5.0-8.7 ms (PV, hippocampus, Schulz et al. 2018, Nat Commun 9:3576) | 4.8-11.9 ms |
+| I to I | taken as no slower than I to E | 2.2-8.6 ms |
+| S to E and I | 10-21 ms (SOM, same) | 12.6-30.7 ms |
+"""
+const THREE_POPULATION_BOUNDS = Dict{Symbol,Tuple{Float64,Float64}}(
+    # membrane time constants (ms)
+    :τE     => (15.0, 35.0),
+    :τI     => (5.0, 15.0),
+    :τS     => (15.0, 30.0),
+
+    # synaptic rate constants (1/ms)
+    :αEE    => (0.25, 0.75),
+    :αIE    => (0.4, 1.5),
+    :αSE    => (0.2, 0.75),
+    :αEI    => (0.18, 0.45),
+    :αII    => (0.25, 1.0),
+    :αS     => (0.07, 0.17),
+
+    # the rest of S has the ranges of E and I
+    :σS     => (0.0001, 0.1),
+    :τxS    => (10.0, 60.0),
+    :κSSE   => (0.0, 20.0),
+    :κSES   => (0.0, 20.0),
+    :κSIS   => (0.0, 20.0),
+    :VsynSE => (0.0, 20.0),
+    :ΔS     => (1.0, 2.0),      # as ΔI: with less spread S rings at its own firing rate, connected or not
+    :η_0S   => (-5.0, 10.0),
+)
+
 """
 Parameters coded as genes on a log10 scale by default (they span more than
 a decade from a positive lower bound); see src/ga/genotype_coding.jl and
-`[genotype] log_scale` in config/ga/ga.toml.
+`[genotype] log_scale` in config/ga/ga.toml. With three populations, S's
+(`THIRD_POPULATION_LOG_SCALED`) are too, whenever E's are.
 """
 const DEFAULT_LOG_SCALED = (:σE, :σI, :αEE, :αIE, :αEI, :αII, :ΔE, :ΔI)
+
+"""S's parameters coded on a log10 scale, each with the E parameter whose choice it follows."""
+const THIRD_POPULATION_LOG_SCALED = Dict(:σS => :σE, :αSE => :αEE, :αS => :αEI, :ΔS => :ΔE)
 
 """
 One candidate in the GA.
 
 - `params`: the model parameters
-- `param_vec`: the same values as a vector, in `GA_PARAM_ORDER`
+- `param_vec`: the same values as a vector, in `param_order()`
 - `chromosome`: the fitted parameters coded as genes in [0, 1]
 - `fitness_history`: its fitness in every generation it was evaluated
 - `generations`: generation counter saved with the phenotype (not updated

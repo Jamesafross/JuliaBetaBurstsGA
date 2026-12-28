@@ -230,7 +230,7 @@ end
 """Epsilon for display: `none (prior)` in the first generation, where it is infinite."""
 fmt_epsilon(epsilon::Real) = isfinite(epsilon) ? fmt(epsilon) : "none (prior)"
 
-"""The decoded parameter values of a chromosome, in `GA_PARAM_ORDER`."""
+"""The decoded parameter values of a chromosome, in `param_order()`."""
 chromosome_values(chromosome) = params_to_vector(decode_params(chromosome))
 
 """The parameter values of a particle given in the coordinates of `prior`."""
@@ -246,7 +246,7 @@ parameter values.
 function write_proposals_csv(path::AbstractString, proposals::Vector{ABCProposal}, epsilon::Real, term_names)
     open(path, "w") do io
         println(io, join(["batch", "index", "accepted", "distance", string.(term_names)...,
-                          string.(GA_PARAM_ORDER)..., "error"], ","))
+                          string.(param_order())..., "error"], ","))
         for p in proposals
             terms = isempty(p.terms) ? fill(NaN, length(term_names)) : p.terms
             println(io, join([p.batch, p.index, is_accepted(p.distance, epsilon), p.distance, terms...,
@@ -264,7 +264,7 @@ parameter values.
 """
 function write_particles_csv(path::AbstractString, population::ABCPopulation, term_names, prior::AbstractString)
     open(path, "w") do io
-        println(io, join(["particle", "weight", "distance", string.(term_names)..., string.(GA_PARAM_ORDER)...], ","))
+        println(io, join(["particle", "weight", "distance", string.(term_names)..., string.(param_order())...], ","))
         for i in 1:length(population)
             println(io, join([i, population.weights[i], population.distances[i], population.terms[i]...,
                               particle_values(population.particles[:, i], prior)...], ","))
@@ -297,7 +297,7 @@ function abc_summary(population::ABCPopulation, gen::Integer, n_proposed::Intege
     end
     push!(lines, "Parameters, weighted median (5% - 95%) over the particles:")
     values = reduce(hcat, [particle_values(particle, prior) for particle in eachcol(population.particles)])
-    for (k, name) in enumerate(GA_PARAM_ORDER)
+    for (k, name) in enumerate(param_order())
         haskey(FIXED_PARAMS, name) && continue
         low, middle, high = quantile(values[k, :], weights, [0.05, 0.5, 0.95])
         low_bound, high_bound = PARAM_BOUNDS[name]

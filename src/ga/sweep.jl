@@ -203,7 +203,7 @@ function run_sweep!(settings; io::IO = stdout)
     csv = joinpath(out_dir, "sweep_results.csv")
     stat_names = keys(BURST_STAT_SUFFIXES)
     if !isfile(csv)
-        header = ["index", "status", "n_valid", "fitness", string.(stat_names)..., string.(GA_PARAM_ORDER)...]
+        header = ["index", "status", "n_valid", "fitness", string.(stat_names)..., string.(param_order())...]
         open(file -> println(file, join(header, ",")), csv, "w")
     end
 

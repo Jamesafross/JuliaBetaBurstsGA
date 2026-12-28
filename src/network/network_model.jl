@@ -118,10 +118,12 @@ end
     parameter_columns(region_params) -> NamedTuple
 
 The parameters of all regions as one vector per parameter (`κSEE[i]` is region
-`i`'s), the layout the integration loop reads them in.
+`i`'s), the layout the integration loop reads them in. Only the two-population
+ones (`GA_PARAM_ORDER`): the network has no third population, and reading more
+than 32 parameters a region makes each step many times slower.
 """
 parameter_columns(region_params::Vector{MassModelParameters}) =
-    NamedTuple(name => [getfield(params, name) for params in region_params] for name in fieldnames(MassModelParameters))
+    NamedTuple(name => [getfield(params, name) for params in region_params] for name in GA_PARAM_ORDER)
 
 """Region `i`'s parameters from `parameter_columns`."""
 @inline region_parameters(columns::NamedTuple, i::Integer) = map(column -> @inbounds(column[i]), columns)

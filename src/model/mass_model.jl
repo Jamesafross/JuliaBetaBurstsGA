@@ -7,6 +7,15 @@
 #   pXY, gXY         synaptic variables (four pairs: EE, IE, EI, II)
 #   xE, xI           Ornstein-Uhlenbeck noise inputs
 #
+# With the optional third population S (slow, somatostatin-like inhibition; see
+# `MassModelParameters`) there are 7 more, after those 14 so their positions stay the same:
+#   rS, vS           its firing rate and mean membrane potential
+#   pSE, gSE         synapses from E onto S
+#   pS, gS           synapses S makes. They have the same time course on E and I, so one pair
+#                    does for both: the conductances are κSES * gS on E and κSIS * gS on I
+#   xS               its noise input
+# The length of the state says which model it is: `mass_model_drift` has a method for each.
+#
 # It is integrated with Euler-Maruyama: the same scheme as StochasticDiffEq's
 # EM() with a fixed step (additive noise on xE and xI only), but on a
 # stack-allocated state and without the solver's per-step overhead.
@@ -39,15 +48,65 @@ equals the E-to-I one (κVIE = κVEI).
 end
 
 """
+    mass_model_drift(u::SVector{21}, p) -> SVector{21}
+
+The same with the third population S: the two-population equations, plus the synapses of S on E
+and I, plus S's own equations.
+"""
+@inline function mass_model_drift(u::SVector{21,Float64}, p)
+    @unpack τxS, κSSE, κSES, κSIS, αSE, αS, VsynSE, VsynEI, VsynII, ΔS, η_0S, τS, τE, τI = p
+    du = mass_model_drift(SVector{14,Float64}(ntuple(i -> @inbounds(u[i]), Val(14))), p)
+    rE, rI, vE, vI = u[1], u[2], u[3], u[4]
+    rS, vS, pSE, gSE, pS, gS, xS = u[15], u[16], u[17], u[18], u[19], u[20], u[21]
+    gES, gIS = κSES * gS, κSIS * gS
+    return SVector{21,Float64}(
+        du[1] - gES * rE / τE,
+        du[2] - gIS * rI / τI,
+        du[3] + gES * (VsynEI - vE) / τE,
+        du[4] + gIS * (VsynII - vI) / τI,
+        du[5], du[6], du[7], du[8], du[9], du[10], du[11], du[12], du[13], du[14],
+        (1 / τS) * (-gSE * rS + 2 * rS * vS + ΔS / (τS * π)),
+        (1 / τS) * (gSE * (VsynSE - vS) - τS^2 * π^2 * rS^2 + vS^2 + η_0S + xS),
+        αSE * (-pSE + κSSE * rE), αSE * (-gSE + pSE),
+        αS * (-pS + rS), αS * (-gS + pS),
+        -xS / τxS)
+end
+
+"""How many state variables a node with parameters `p` has: 21 with the third population, 14 without."""
+number_of_states(p) = has_third_population(p) ? 21 : 14
+
+"""
+    noisy_rest_state(p, rng) -> Vector
+
+The start of a trial: everything at rest (0) except the noise inputs, which are drawn at random.
+"""
+function noisy_rest_state(p, rng::AbstractRNG)
+    state = zeros(number_of_states(p))
+    state[13] = randn(rng)
+    state[14] = randn(rng)
+    has_third_population(p) && (state[21] = randn(rng))
+    return state
+end
+
+"""One step's noise on a state of 14 or 21 variables: on xE and xI, and on xS if there is one."""
+@inline noise_step(::Type{SVector{14,Float64}}, p, sqrt_dt, rng) =
+    SVector{14,Float64}(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, p.σE * sqrt_dt * randn(rng), p.σI * sqrt_dt * randn(rng))
+@inline noise_step(::Type{SVector{21,Float64}}, p, sqrt_dt, rng) =
+    SVector{21,Float64}(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, p.σE * sqrt_dt * randn(rng), p.σI * sqrt_dt * randn(rng),
+                        0, 0, 0, 0, 0, 0, p.σS * sqrt_dt * randn(rng))
+
+"""
 Which synaptic currents make up the model's output signal (the signal the
 burst statistics are measured on), set from `[solver] output_currents` with
 `set_output_currents!`:
 
 - `:excitatory`: only the currents onto the E population,
-  gEE(VsynEE - vE) + gEI(VsynEI - vE). MEG mostly records the currents in
+  gEE(VsynEE - vE) + gEI(VsynEI - vE), and with a third population also
+  κSES gS(VsynEI - vE). MEG mostly records the currents in
   pyramidal (excitatory) cells, so this is the closer match.
 - `:all`: the currents onto both populations, the E ones plus
-  gIE(VsynIE - vI) + gII(VsynII - vI). Every run before 21 Dec 2026 used this.
+  gIE(VsynIE - vI) + gII(VsynII - vI) (and κSIS gS(VsynII - vI)). S's own
+  currents are left out. Every run before 21 Dec 2026 used this.
 """
 const OUTPUT_CURRENTS = Ref(:all)
 
@@ -78,13 +137,21 @@ the E population only, or onto both populations, as `OUTPUT_CURRENTS` says.
     return current_onto_E + gIE * (p.VsynIE - vI) + gII * (p.VsynII - vI)
 end
 
+@inline function mass_model_current(u::SVector{21,Float64}, p)
+    vE, vI, gS = u[3], u[4], u[20]
+    current = mass_model_current(SVector{14,Float64}(ntuple(i -> @inbounds(u[i]), Val(14))), p) +
+              p.κSES * gS * (p.VsynEI - vE)
+    OUTPUT_CURRENTS[] === :excitatory && return current
+    return current + p.κSIS * gS * (p.VsynII - vI)
+end
+
 """
     run_mass_model(u0, dt, time_range, p, time_span; rng, rate_E = nothing) -> Vector{Float64}
 
 Euler-Maruyama integration of the neural mass model from `time_span[1]`
 with step `dt` (ms), returning the output signal (`mass_model_current`) at
 the times in `time_range` (which must lie on the step grid). Returns NaNs if
-the state becomes non-finite.
+the state becomes non-finite. `u0` has `number_of_states(p)` values.
 
 If `rate_E` is a vector (as long as `time_range`), it is filled with the E
 firing rate rE at the same times, for `e_beta_ratio`.
@@ -92,6 +159,17 @@ firing rate rE at the same times, for `e_beta_ratio`.
 function run_mass_model(u0, dt::Real, time_range::AbstractVector, p, time_span;
                            rng::AbstractRNG = Random.default_rng(),
                            rate_E::Union{Nothing,AbstractVector} = nothing)
+    check_state_length(u0, p)
+    return run_mass_model(SVector{length(u0),Float64}(u0), dt, time_range, p, time_span, rng, rate_E)
+end
+
+"""Stop if a state does not have as many variables as a node with parameters `p`."""
+check_state_length(u0, p) = length(u0) == number_of_states(p) ||
+    throw(ArgumentError("a state of $(length(u0)) variables for a node that has $(number_of_states(p))"))
+
+# the integration itself, compiled for each length of the state
+function run_mass_model(u::State, dt::Real, time_range::AbstractVector, p, time_span, rng::AbstractRNG,
+                        rate_E::Union{Nothing,AbstractVector}) where {State<:SVector}
     start_time = Float64(time_span[1])
     # The step number at which each output time is reached.
     output_steps = round.(Int, (time_range .- start_time) ./ dt)
@@ -100,9 +178,7 @@ function run_mass_model(u0, dt::Real, time_range::AbstractVector, p, time_span;
     all(on_grid, output_steps) || throw(ArgumentError("time_range is not on the dt grid"))
 
     current = Vector{Float64}(undef, length(time_range))
-    u = SVector{14,Float64}(u0)
-    noise_scale_E = p.σE * sqrt(dt)
-    noise_scale_I = p.σI * sqrt(dt)
+    sqrt_dt = sqrt(dt)
     next_output = 1
     if output_steps[1] == 0
         current[1] = mass_model_current(u, p)
@@ -110,9 +186,7 @@ function run_mass_model(u0, dt::Real, time_range::AbstractVector, p, time_span;
         next_output = 2
     end
     for step in 1:output_steps[end]
-        noise = SVector{14,Float64}(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-                                    noise_scale_E * randn(rng), noise_scale_I * randn(rng))
-        u = u + dt * mass_model_drift(u, p) + noise
+        u = u + dt * mass_model_drift(u, p) + noise_step(State, p, sqrt_dt, rng)
         if step == output_steps[next_output]
             value = mass_model_current(u, p)
             if !isfinite(value)
@@ -128,9 +202,13 @@ function run_mass_model(u0, dt::Real, time_range::AbstractVector, p, time_span;
     return current
 end
 
-"""Names of the 14 state variables, in the order of the state vector."""
+"""Names of the state variables of the two-population model, in the order of the state vector."""
 const MASS_MODEL_STATE_NAMES = (:rE, :rI, :vE, :vI, :pEE, :gEE, :pIE, :gIE,
                                 :pEI, :gEI, :pII, :gII, :xE, :xI)
+
+"""Names of the state variables of a node with parameters `p`, in the order of the state vector."""
+state_names(p) = has_third_population(p) ?
+    (MASS_MODEL_STATE_NAMES..., :rS, :vS, :pSE, :gSE, :pS, :gS, :xS) : MASS_MODEL_STATE_NAMES
 
 """
     run_mass_model_states(u0, dt, duration_ms, p; sample_every_ms = 1.0, rng)
@@ -139,7 +217,7 @@ const MASS_MODEL_STATE_NAMES = (:rE, :rI, :vE, :vI, :pEE, :gEE, :pIE, :gIE,
 The same Euler-Maruyama integration as `run_mass_model`, but keeping every
 state variable instead of only the summed synaptic current. Runs from time 0
 to `duration_ms` and saves the state every `sample_every_ms` (a multiple of
-`dt`). `states` is time × 14, columns in `MASS_MODEL_STATE_NAMES` order.
+`dt`). `states` is time × state variables, columns in `state_names(p)` order.
 Used to look at what the populations do (scripts/plot_local_node.jl), not
 by the fitting.
 """
@@ -149,22 +227,24 @@ function run_mass_model_states(u0, dt::Real, duration_ms::Real, p;
     steps_per_sample = round(Int, sample_every_ms / dt)
     isapprox(steps_per_sample * dt, sample_every_ms; rtol = 1e-9) ||
         throw(ArgumentError("sample_every_ms must be a multiple of dt"))
+    check_state_length(u0, p)
     n_samples = floor(Int, duration_ms / sample_every_ms) + 1
     times_ms = collect(0:n_samples - 1) .* sample_every_ms
-    states = fill(NaN, n_samples, 14)
+    states = fill(NaN, n_samples, length(u0))
+    fill_states!(states, SVector{length(u0),Float64}(u0), dt, steps_per_sample, p, rng)
+    return times_ms, states
+end
 
-    u = SVector{14,Float64}(u0)
+"""The integration of `run_mass_model_states`, compiled for each length of the state `u`."""
+function fill_states!(states, u::State, dt::Real, steps_per_sample::Integer, p, rng::AbstractRNG) where {State<:SVector}
     states[1, :] .= u
-    noise_scale_E = p.σE * sqrt(dt)
-    noise_scale_I = p.σI * sqrt(dt)
-    for sample in 2:n_samples
+    sqrt_dt = sqrt(dt)
+    for sample in 2:size(states, 1)
         for _ in 1:steps_per_sample
-            noise = SVector{14,Float64}(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-                                        noise_scale_E * randn(rng), noise_scale_I * randn(rng))
-            u = u + dt * mass_model_drift(u, p) + noise
+            u = u + dt * mass_model_drift(u, p) + noise_step(State, p, sqrt_dt, rng)
         end
         all(isfinite, u) || break       # blew up: the rest stays NaN
         states[sample, :] .= u
     end
-    return times_ms, states
+    return states
 end

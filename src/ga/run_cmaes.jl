@@ -297,4 +297,4 @@ end
 
 """Parameters as `name=value` pairs to 4 significant digits, on one line."""
 fmt_params(params::MassModelParameters) =
-    join(("$name=$(round(getfield(params, name); sigdigits = 4))" for name in GA_PARAM_ORDER), " ")
+    join(("$name=$(round(getfield(params, name); sigdigits = 4))" for name in param_order()), " ")

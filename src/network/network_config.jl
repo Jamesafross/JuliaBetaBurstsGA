@@ -288,10 +288,11 @@ end
     load_phenotype_parameters(path) -> (params, description)
 
 Model parameters from a `phenotype<i>.json` file, or, for a `Gen<g>` folder,
-from its phenotype with the best (lowest) mean fitness. A run folder (e.g.
+from its phenotype with the best (lowest) mean fitness. A node with a third population is only
+accepted with `max_populations = 3`: the network runs two. A run folder (e.g.
 `GA_data_pooled`) means its latest finished generation.
 """
-function load_phenotype_parameters(path::AbstractString)
+function load_phenotype_parameters(path::AbstractString; max_populations::Integer = 2)
     path = find_generation_path(path)   # GA_data/Gen70 also finds GA_data/generations/Gen70
     ispath(path) || error("no phenotype at $path (a phenotype<i>.json file, a Gen<g> folder or a run folder such as GA_data_pooled)")
     if isdir(path) && !occursin(r"^Gen\d+$", basename(normpath(path)))
@@ -316,7 +317,13 @@ function load_phenotype_parameters(path::AbstractString)
         path = json_files[argmin(mean_fitness.(json_files))]
     end
     phenotype = JSON3.read(read(path, String))
-    params = MassModelParameters(; (name => Float64(phenotype.params[name]) for name in GA_PARAM_ORDER)...)
+    # S's parameters are not in files from before it existed
+    params = MassModelParameters(; (name => Float64(phenotype.params[name])
+                                    for name in (GA_PARAM_ORDER..., THIRD_POPULATION_PARAMS...)
+                                    if name in GA_PARAM_ORDER || haskey(phenotype.params, name))...)
+    has_third_population(params) && max_populations < 3 &&
+        error("$path is a node with three populations. Only the single node (the GA, cmaes, abc, sweep and " *
+              "scripts/plot_local_node.jl) has the third one so far, not the network or the dynamics analysis")
     return params, path
 end
 
