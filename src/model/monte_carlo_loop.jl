@@ -31,9 +31,7 @@ function monte_carlo_loop(phenotype, dt, time_range, time_span, mc_trials;
         trial = first_trial + row - 1
         rng = seed === nothing ? Random.default_rng() : Xoshiro(hash((seed, trial)))
         # Start from rest, with random values of the two noise inputs.
-        initial_state = zeros(14)
-        initial_state[13] = randn(rng)
-        initial_state[14] = randn(rng)
+        initial_state = noisy_rest_state(params, rng)
         rate_E = e_beta === nothing ? nothing : zeros(length(time_range))
         pop_current[row, :] .= run_mass_model(initial_state, dt, time_range, params, time_span; rng, rate_E)
         if e_beta !== nothing

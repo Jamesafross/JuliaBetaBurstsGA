@@ -70,6 +70,8 @@ const CONFIG_SCHEMA = Dict{String,Vector{ConfigKey}}(
         # which gap junctions are fitted: "all", or "inhibitory" (κVEE and κVEI held at 0, no gene)
         ConfigKey("gap_junctions", String, "all"; check = in(("all", "inhibitory")),
                   rule = "\"all\" or \"inhibitory\""),
+        # 2: E and I; 3: also S, slow inhibition (set_populations!)
+        ConfigKey("populations", Int, 2; check = in((2, 3)), rule = "2 or 3"),
     ],
     "ga" => [
         ConfigKey("num_generations", Int, REQUIRED; check = >=(1), rule = "≥ 1"),
@@ -95,7 +97,7 @@ const CONFIG_SCHEMA = Dict{String,Vector{ConfigKey}}(
         ConfigKey("stagnation_hard", Int, DEFAULT_MUTATION_SETTINGS.stagnation_hard; check = >=(1), rule = "≥ 1"),
         ConfigKey("improvement_tol", Float64, DEFAULT_MUTATION_SETTINGS.improvement_tol; check = >=(0), rule = "≥ 0"),
         ConfigKey("min_genes_mutated", Int, DEFAULT_MUTATION_SETTINGS.min_genes_mutated;
-                  check = x -> 0 <= x <= length(GA_PARAM_ORDER), rule = "between 0 and the number of genes"),
+                  check = x -> 0 <= x <= length(GA_PARAM_ORDER) + length(THIRD_POPULATION_PARAMS), rule = "between 0 and the number of genes"),
         ConfigKey("crossover_probability", Float64, DEFAULT_MUTATION_SETTINGS.crossover_probability;
                   check = x -> 0 <= x <= 1, rule = "between 0 and 1"),
         ConfigKey("tournament_size", Int, DEFAULT_MUTATION_SETTINGS.tournament_size; check = >=(1), rule = "≥ 1"),
@@ -411,7 +413,9 @@ function cross_checks(cfg)
         "sweep.trial_duration_ms is shorter than two HMM dummy trials " *
         "(hmm.trial_length = $(hmm["trial_length"]) s)")
     for name in sweep["vary"]
-        name in string.(GA_PARAM_ORDER) || push!(problems, "sweep.vary: unknown parameter \"$name\"")
+        name in string.((GA_PARAM_ORDER..., THIRD_POPULATION_PARAMS...)) || push!(problems, "sweep.vary: unknown parameter \"$name\"")
+        Symbol(name) in THIRD_POPULATION_PARAMS && cfg["genotype"]["populations"] == 2 && push!(problems,
+            "sweep.vary: \"$name\" belongs to the third population, which genotype.populations = 2 leaves out")
         Symbol(name) in GAP_JUNCTION_CHOICES[cfg["genotype"]["gap_junctions"]] && push!(problems,
             "sweep.vary: \"$name\" is held at 0 by genotype.gap_junctions = \"$(cfg["genotype"]["gap_junctions"])\"")
     end
@@ -768,6 +772,26 @@ function keep_gap_junctions_of_run!(cfg::AbstractDict, run_dir::AbstractString; 
     any(arg -> startswith(arg, "--genotype.gap_junctions="), args) && return cfg
     saved_genotype = get(TOML.parsefile(saved_path), "genotype", Dict{String,Any}())
     cfg["genotype"]["gap_junctions"] = get(saved_genotype, "gap_junctions", "all")
+    return cfg
+end
+
+"""
+    keep_populations_of_run!(cfg, run_dir; args = String[]) -> cfg
+
+When a run is carried on, keep the `[genotype] populations` it started with: the
+one in `run_dir/config_latest.toml`, or 2 for a run saved before there was a
+choice. Its phenotypes have no genes for another number, so a different
+`--genotype.populations=...` in `args` is an error. Nothing changes if `run_dir` holds no
+saved config (a new run).
+"""
+function keep_populations_of_run!(cfg::AbstractDict, run_dir::AbstractString; args = String[])
+    saved_path = joinpath(run_dir, "config_latest.toml")
+    isfile(saved_path) || return cfg
+    populations = Int(get(get(TOML.parsefile(saved_path), "genotype", Dict{String,Any}()), "populations", 2))
+    any(arg -> startswith(arg, "--genotype.populations="), args) && cfg["genotype"]["populations"] != populations &&
+        throw(ArgumentError("the run in $run_dir has $populations populations: start a new one, with another " *
+                            "output.out_dir, for $(cfg["genotype"]["populations"])"))
+    cfg["genotype"]["populations"] = populations
     return cfg
 end
 

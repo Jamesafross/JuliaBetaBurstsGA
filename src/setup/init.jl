@@ -35,7 +35,8 @@ const cfg = load_config(; args = ARGS)
 # [solver] output_currents, the burst method and the gap junctions it started
 # with (width_weight 0, e_beta_weight 0, "all", "hmm" and "all" for runs started before these existed; see
 # keep_width_weight_of_run!, keep_e_beta_of_run!, keep_output_currents_of_run!,
-# keep_bursts_of_run! and keep_gap_junctions_of_run!).
+# keep_bursts_of_run! and keep_gap_junctions_of_run!), and always its number of
+# populations (keep_populations_of_run!).
 if basename(PROGRAM_FILE) in ("restart.jl", "pipeline.jl")
     keep_fitness_target_of_run!(cfg, joinpath(project_root, cfg["output"]["out_dir"]); args = ARGS)
     keep_width_weight_of_run!(cfg, joinpath(project_root, cfg["output"]["out_dir"]); args = ARGS)
@@ -43,6 +44,7 @@ if basename(PROGRAM_FILE) in ("restart.jl", "pipeline.jl")
     keep_output_currents_of_run!(cfg, joinpath(project_root, cfg["output"]["out_dir"]); args = ARGS)
     keep_bursts_of_run!(cfg, joinpath(project_root, cfg["output"]["out_dir"]); args = ARGS)
     keep_gap_junctions_of_run!(cfg, joinpath(project_root, cfg["output"]["out_dir"]); args = ARGS)
+    keep_populations_of_run!(cfg, joinpath(project_root, cfg["output"]["out_dir"]); args = ARGS)
 end
 
 # These carry on by themselves when their output folder already holds a run,
@@ -64,7 +66,11 @@ const burst_options   = burst_options_from_config(cfg)
 const SAVE_TIMESERIES = get(get(cfg, "output", Dict()), "save_timeseries", false)
 const fitness_options = fitness_options_from_config(cfg)
 
-# which parameters are coded on a log10 scale, and which gap junctions are fitted ([genotype])
+# how many populations a node has, which parameters are coded on a log10 scale, and which gap
+# junctions are fitted ([genotype])
+basename(PROGRAM_FILE) == "pipeline.jl" && cfg["genotype"]["populations"] == 3 &&
+    error("pipeline.jl goes on to the network, which has no third population: use main.jl with genotype.populations = 3")
+set_populations!(cfg["genotype"]["populations"])
 set_log_scaled!(cfg["genotype"]["log_scale"])
 set_gap_junctions!(cfg["genotype"]["gap_junctions"])
 

@@ -60,7 +60,7 @@ rates (Hz), vE and vI, each conductance on its own axis (gEE, gEI, gIE, gII:
 their sizes differ a lot), and the noise inputs (xE, xI).
 """
 function plot_local_node(path, times_s, states, signal, params; title)
-    column(name) = states[:, findfirst(==(name), MASS_MODEL_STATE_NAMES)]
+    column(name) = states[:, findfirst(==(name), state_names(params))]
     beta, envelope = beta_band(signal, 1000 / SAMPLE_EVERY_MS)
     e_colour, i_colour = Makie.wong_colors()[1], Makie.wong_colors()[2]
     # The output signal is the sum of the first two ([solver] output_currents =
@@ -71,6 +71,14 @@ function plot_local_node(path, times_s, states, signal, params; title)
                 (current(:gIE, :VsynIE, :vI), "gIE(VsynIE-vI)", Makie.wong_colors()[3]),
                 (current(:gII, :VsynII, :vI), "gII(VsynII-vI)", Makie.wong_colors()[4])]
 
+    # the third population, if there is one
+    s_colour = Makie.wong_colors()[5]
+    third = has_third_population(params)
+    if third
+        push!(currents, (params.κSES .* current(:gS, :VsynEI, :vE), "gES(VsynEI-vE)", s_colour))
+        push!(currents, (params.κSIS .* current(:gS, :VsynII, :vI), "gIS(VsynII-vI)", Makie.wong_colors()[6]))
+    end
+
     # Rates are per ms in the model (time is in ms), so ×1000 gives Hz.
     rows = [
         (OUTPUT_CURRENTS[] === :excitatory ? "output signal\n(currents onto E)" : "output signal\n(all currents)",
@@ -79,13 +87,25 @@ function plot_local_node(path, times_s, states, signal, params; title)
         ("synaptic\ncurrents", currents),
         ("rE (Hz)", [(1000 .* column(:rE), "rE", e_colour)]),
         ("rI (Hz)", [(1000 .* column(:rI), "rI", i_colour)]),
-        ("membrane\npotential", [(column(:vE), "vE", e_colour), (column(:vI), "vI", i_colour)]),
+    ]
+    third && push!(rows, ("rS (Hz)", [(1000 .* column(:rS), "rS", s_colour)]))
+    voltages = [(column(:vE), "vE", e_colour), (column(:vI), "vI", i_colour)]
+    noises = [(column(:xE), "xE", e_colour), (column(:xI), "xI", i_colour)]
+    if third
+        push!(voltages, (column(:vS), "vS", s_colour))
+        push!(noises, (column(:xS), "xS", s_colour))
+    end
+    append!(rows, [
+        ("membrane\npotential", voltages),
         ("gEE\n(E → E)", [(column(:gEE), "gEE", e_colour)]),
         ("gEI\n(I → E)", [(column(:gEI), "gEI", i_colour)]),
         ("gIE\n(E → I)", [(column(:gIE), "gIE", e_colour)]),
         ("gII\n(I → I)", [(column(:gII), "gII", i_colour)]),
-        ("noise input", [(column(:xE), "xE", e_colour), (column(:xI), "xI", i_colour)]),
-    ]
+    ])
+    third && append!(rows, [("gSE\n(E → S)", [(column(:gSE), "gSE", s_colour)]),
+                            ("gES\n(S → E)", [(params.κSES .* column(:gS), "gES", s_colour)]),
+                            ("gIS\n(S → I)", [(params.κSIS .* column(:gS), "gIS", s_colour)])])
+    push!(rows, ("noise input", noises))
 
     fig = Figure(size = (1400, 150 * length(rows) + 80), fontsize = 14)
     Label(fig[0, 1], title; fontsize = 15, tellwidth = false, halign = :left)
@@ -113,7 +133,7 @@ where   = get(args, 1, default_run)
 seconds = parse(Float64, get(args, 2, "5"))
 seed    = parse(Int, get(args, 3, "1"))
 
-params, json_path = load_phenotype_parameters(phenotype_location(where))
+params, json_path = load_phenotype_parameters(phenotype_location(where); max_populations = 3)
 saved = JSON3.read(read(json_path, String))
 fitness_history = Float64.(saved.fitness_history)
 fitness_text = isempty(fitness_history) ? "not scored" :
@@ -124,22 +144,19 @@ println("Phenotype: $json_path ($fitness_text)")
 solver = cfg["solver"]
 buffer_ms = solver["buffer_period"]
 rng = Xoshiro(seed)
-initial_state = zeros(14)
-initial_state[13] = randn(rng)
-initial_state[14] = randn(rng)
-times_ms, states = run_mass_model_states(initial_state, solver["dt"], buffer_ms + 1000 * seconds, params;
+times_ms, states = run_mass_model_states(noisy_rest_state(params, rng), solver["dt"], buffer_ms + 1000 * seconds, params;
                                          sample_every_ms = SAMPLE_EVERY_MS, rng)
 shown = times_ms .>= buffer_ms
 times_s = (times_ms[shown] .- buffer_ms) ./ 1000
 states = states[shown, :]
-signal = [mass_model_current(SVector{14,Float64}(states[k, :]), params) for k in axes(states, 1)]
+signal = [mass_model_current(SVector{number_of_states(params),Float64}(states[k, :]), params) for k in axes(states, 1)]
 any(isnan, signal) && @warn "The simulation blew up (non-finite state); the plot stops there."
 
 # --- save ---------------------------------------------------------------------
 out_dir = dirname(json_path)
 stem = joinpath(out_dir, "local_node_$(round(seconds; digits = 3))s_seed$(seed)")
 open("$stem.csv", "w") do io
-    println(io, join(["time_s"; string.(MASS_MODEL_STATE_NAMES); "signal"], ","))
+    println(io, join(["time_s"; string.(state_names(params))...; "signal"], ","))
     writedlm(io, hcat(times_s, states, signal), ',')
 end
 phenotype_name = join(splitpath(json_path)[max(1, end - 2):end - 1], "/")   # e.g. Gen40/Phenotype3

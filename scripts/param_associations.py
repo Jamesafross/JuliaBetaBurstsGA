@@ -58,7 +58,9 @@ from matplotlib.colors import LinearSegmentedColormap
 # Same order as GA_PARAM_ORDER in src/structures.jl
 PARAMS = ["σE", "σI", "τxE", "τxI", "κSEE", "κSIE", "κSEI", "κSII",
           "αEE", "αIE", "αEI", "αII", "κVEE", "κVEI", "κVII",
-          "VsynEE", "VsynIE", "VsynEI", "VsynII", "ΔE", "ΔI", "η_0E", "η_0I", "τE", "τI"]
+          "VsynEE", "VsynIE", "VsynEI", "VsynII", "ΔE", "ΔI", "η_0E", "η_0I", "τE", "τI",
+          # the third population's (THIRD_POPULATION_PARAMS), left out below for files that lack them
+          "σS", "τxS", "κSSE", "κSES", "κSIS", "αSE", "αS", "VsynSE", "ΔS", "η_0S", "τS"]
 
 # statistic -> file suffix (BURST_STAT_SUFFIXES in src/bursts/hmm_bursts.jl)
 STATS = {"duration": "burst_duration", "power": "burst_power",
@@ -95,7 +97,7 @@ def load_phenotype(json_path):
     with open(json_path) as f:
         d = json.load(f)
     ph_dir = os.path.dirname(json_path)
-    row = {k: float(d["params"][k]) for k in PARAMS}
+    row = {k: float(d["params"].get(k, 0)) for k in PARAMS}
     m = re.search(r"Gen(\d+)", ph_dir)
     row["generation"] = int(m.group(1)) if m else -1
     row["path"] = ph_dir

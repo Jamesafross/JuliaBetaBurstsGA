@@ -24,3 +24,17 @@ the MEG files have had (symmetric), the model's AEC there falls to 0.
 
 Until 27 Dec 2026 this file reported r 0.60-0.62 at G 1. That was the network's start-up, all regions
 ringing together from rest, which the 2 s warm-up of the time left in the output, not connectivity.
+
+`three_populations.json`: a node with the third population, S (`[genotype] populations = 3`), I-I gap
+junctions only. For the single node, not the network. Not a GA result either: a short search on
+28 Dec 2026 (about 1100 nodes) within `THREE_POPULATION_BOUNDS`, asking for a beta rhythm near its onset and bursts like the
+MEG's typical region (210 ms, amplitude 0.52, 1.1 per second with the threshold method). On fresh noise (3 x 240 s):
+
+| | bursts | main peak above 8 Hz |
+| --- | --- | --- |
+| as it is | 228 ms, 0.55, 1.0/s | 18 Hz |
+| S's synapses cut | 183 ms, 0.37, 1.2/s | 34 Hz |
+
+So its beta needs S: without it the same E and I run at gamma. Mean rates E 20, I 14, S 34 Hz.
+To fit from it, run CMA-ES: `./run programs/cmaes.jl --cmaes.start=config/nodes/three_populations.json
+--genotype.populations=3 --genotype.gap_junctions=inhibitory --bursts.method=threshold --cmaes.out_dir=CMAES_three`.

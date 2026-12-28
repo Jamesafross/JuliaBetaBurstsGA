@@ -79,3 +79,7 @@ log_scale = ["σE", "σI", "αEE", "αIE", "αEI", "αII", "ΔE", "ΔI"]
 gap_junctions = "all"      # "all": E-E, E-I and I-I gap junctions are fitted; "inhibitory": I-I only (κVEE and
                            # κVEI are 0 and not fitted), as in adult cortex, where gap junctions are mainly
                            # between interneurons. A run that is carried on keeps the value it started with.
+populations = 2            # 2: E and I; 3: also S, slow inhibition as from somatostatin cells (I is then the fast
+                           # PV cells). Each population then has bounds of its own, around measured time constants
+                           # (THREE_POPULATION_BOUNDS in src/types.jl). Only for the single node: the network
+                           # has no S. A run that is carried on keeps the value it started with.

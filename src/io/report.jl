@@ -110,7 +110,7 @@ function run_header(settings, generations)
     return """
     JuliaBetaBurstsGA  ·  generations $(first(generations))-$(last(generations))  ·  population $(settings.pop_size)  ·  $(Threads.nthreads()) threads
     trials $(sp.num_trials) × $(fmt(trial_seconds(sp))) s at $(settings.sampling_rate) Hz  ·  seed $(settings.seed)  ·  fitness $(fmt_fitness_options())
-    $(fmt_trial_saving(settings))  ·  log10-coded: $(fmt_log_scaled())  ·  gap junctions: $(fmt_gap_junctions())  ·  $(fmt_selection_mode(settings))
+    $(fmt_trial_saving(settings))  ·  log10-coded: $(fmt_log_scaled())  ·  populations: $(fmt_populations())  ·  gap junctions: $(fmt_gap_junctions())  ·  $(fmt_selection_mode(settings))
     output $(settings.ga_data_dir)  ·  details in $(something(LOGFILE[], "ga_log.txt"))"""
 end
 
@@ -139,7 +139,10 @@ end
 
 """The log10-coded parameters, in chromosome order."""
 fmt_log_scaled() = isempty(LOG_SCALED) ? "none" :
-    join(filter(in(LOG_SCALED), collect(GA_PARAM_ORDER)), ", ")
+    join(filter(is_log_scaled, collect(param_order())), ", ")
+
+"""The populations of a node, for the run header."""
+fmt_populations() = POPULATIONS[] == 3 ? "E, I and S (slow inhibition)" : "E and I"
 
 """The gap junctions that are fitted, for the run header."""
 fmt_gap_junctions() = join([label for (name, label) in (:κVEE => "E-E", :κVEI => "E-I", :κVII => "I-I")
@@ -273,7 +276,7 @@ function generation_report(gen::Integer, gen_dir::AbstractString, population::Ve
 
     println(io, "\nParameters of the best phenotype (#$(top[1])):")
     best_params = population[top[1]].params
-    for names in Iterators.partition(GA_PARAM_ORDER, 7)
+    for names in Iterators.partition(param_order(), 7)
         println(io, "  ", join((rpad("$name=$(round(getfield(best_params, name); sigdigits = 4))", 14)
                                 for name in names)))
     end

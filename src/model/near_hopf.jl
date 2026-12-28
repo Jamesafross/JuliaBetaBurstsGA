@@ -15,33 +15,47 @@
 """The largest `near_hopf_penalty`: 1 for the decay rate plus 1 for the frequency."""
 const WORST_NEAR_HOPF_PENALTY = 2.0
 
-"""The full state (14 variables) in which each synapse has settled for the rates and voltages `z = (rE, rI, vE, vI)`."""
-settled_state(z, p) = SVector{14,Float64}(z[1], z[2], z[3], z[4], p.κSEE * z[1], p.κSEE * z[1],
-                                          p.κSIE * z[1], p.κSIE * z[1], p.κSEI * z[2], p.κSEI * z[2],
-                                          p.κSII * z[2], p.κSII * z[2], 0.0, 0.0)
+"""
+The full state in which each synapse has settled for the rates and voltages
+`z = (rE, rI, vE, vI)`, or `(rE, rI, vE, vI, rS, vS)` for a node with three populations.
+"""
+settled_state(z::SVector{4}, p) = SVector{14,Float64}(z[1], z[2], z[3], z[4], p.κSEE * z[1], p.κSEE * z[1],
+                                                      p.κSIE * z[1], p.κSIE * z[1], p.κSEI * z[2], p.κSEI * z[2],
+                                                      p.κSII * z[2], p.κSII * z[2], 0.0, 0.0)
+settled_state(z::SVector{6}, p) = vcat(settled_state(z[SVector(1, 2, 3, 4)], p),
+                                       SVector{7,Float64}(z[5], z[6], p.κSSE * z[1], p.κSSE * z[1], z[5], z[5], 0.0))
 
 """
-    find_fixed_points(params) -> Vector{SVector{4,Float64}}
+    find_fixed_points(params) -> Vector of SVectors
 
-The fixed points (rE, rI, vE, vI) of the model without noise: Newton's method
+The fixed points (rE, rI, vE, vI) of the model without noise, with (rS, vS) at the end if
+there are three populations: Newton's method
 from a fixed set of starting points, so the same `params` always give the same
 answer. Fixed points no start leads to are missed.
 """
 function find_fixed_points(params)
-    drift(z) = mass_model_drift(settled_state(z, params), params)[SVector(1, 2, 3, 4)]
-    found = SVector{4,Float64}[]
-    for rate_E in (0.003, 0.03, 0.2), rate_I in (0.003, 0.03, 0.2), v in (-1.0, 0.5)     # rates per ms
-        z = SVector(rate_E, rate_I, v, v)
+    starts = [SVector(rate_E, rate_I, v, v)
+              for rate_E in (0.003, 0.03, 0.2) for rate_I in (0.003, 0.03, 0.2) for v in (-1.0, 0.5)]    # rates per ms
+    has_third_population(params) || return find_fixed_points(params, starts, SVector(1, 2, 3, 4), SVector(1, 2))
+    starts = [SVector(start..., rate_S, start[3]) for start in starts for rate_S in (0.003, 0.03)]
+    return find_fixed_points(params, starts, SVector(1, 2, 3, 4, 15, 16), SVector(1, 2, 5))
+end
+
+# From `starts`, points made of the state variables `variables`, in which the firing rates are at positions `rates`
+function find_fixed_points(params, starts::Vector{SVector{N,Float64}}, variables, rates) where {N}
+    drift(z) = mass_model_drift(settled_state(z, params), params)[variables]
+    found = SVector{N,Float64}[]
+    for z in starts
         for _ in 1:60
             value = drift(z)
-            jacobian = hcat(ntuple(4) do j
+            jacobian = hcat(ntuple(Val(N)) do j
                 h = 1e-7 * max(1e-2, abs(z[j]))
                 (drift(setindex(z, z[j] + h, j)) - value) / h
             end...)
             step = all(isfinite, jacobian) && abs(det(jacobian)) > 1e-300 ? jacobian \ value : z * NaN
             all(isfinite, step) || break
             # no more than half a rate at a time, which keeps the rates positive
-            z -= min(1.0, 0.5 * z[1] / abs(step[1]), 0.5 * z[2] / abs(step[2])) * step
+            z -= min(1.0, minimum(0.5 * z[k] / abs(step[k]) for k in rates)) * step
             maximum(abs, step) < 1e-11 && break
         end
         (all(isfinite, z) && maximum(abs, drift(z)) < 1e-8) || continue
@@ -60,12 +74,13 @@ fixed point without oscillating, so it never stays there.
 """
 function leading_mode(params, fixed_point)
     state = settled_state(fixed_point, params)
-    jacobian = zeros(12, 12)      # without the two noise variables, which only decay
-    for j in 1:12
+    kept = length(state) == 21 ? SVector{18}([1:12; 15:20]) : SVector{12}(1:12)     # not the noise, which only decays
+    jacobian = zeros(length(kept), length(kept))
+    for (column, j) in enumerate(kept)
         h = 1e-6 * max(1.0, abs(state[j]))
         change = mass_model_drift(setindex(state, state[j] + h, j), params) -
                  mass_model_drift(setindex(state, state[j] - h, j), params)
-        jacobian[:, j] = change[SVector{12}(1:12)] / 2h
+        jacobian[:, column] = change[kept] / 2h
     end
     all(isfinite, jacobian) || return nothing
     eigenvalues = eigvals(jacobian)

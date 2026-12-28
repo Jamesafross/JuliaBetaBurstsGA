@@ -379,6 +379,10 @@ python scripts/plot_fitness.py GA_data_no_width
 ./run scripts/make_meg_reference.jl --bursts.method=threshold
 ./run programs/main.jl --bursts.method=threshold --output.out_dir=GA_data_excess '--fitness.stats=["duration_excess", "power_excess", "num_bursts_excess"]'
 
+# a third population of slow, somatostatin-like inhibition, each population with bounds around its measured
+# time constants (docs/src/running.md, "Three populations"). Single node only, not the network
+./run programs/main.jl --genotype.populations=3 --genotype.gap_junctions=inhibitory --bursts.method=threshold --output.out_dir=GA_data_three
+
 # fit one node to the typical region: medians only, no width terms (then fit the differences between regions, below)
 ./run programs/main.jl --fitness.match=typical --output.out_dir=GA_data_typical
 

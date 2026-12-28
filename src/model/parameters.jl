@@ -4,20 +4,22 @@
 """
     vector_to_params(values) -> MassModelParameters
 
-Parameters from a vector of values in `GA_PARAM_ORDER`.
+Parameters from a vector of values in `param_order()`.
 """
 function vector_to_params(values::AbstractVector{<:Real})
-    @assert length(values) == length(GA_PARAM_ORDER)
+    length(values) == length(param_order()) || throw(ArgumentError(
+        "$(length(values)) parameter values for a node of $(POPULATIONS[]) populations, which has $(length(param_order())). " *
+        "Is it from a run with another [genotype] populations?"))
     return MassModelParameters(; (name => Float64(values[i])
-                                  for (i, name) in enumerate(GA_PARAM_ORDER))...)
+                                  for (i, name) in enumerate(param_order()))...)
 end
 
 """
     params_to_vector(params) -> Vector{Float64}
 
-The parameter values as a vector, in `GA_PARAM_ORDER`.
+The parameter values as a vector, in `param_order()`.
 """
-params_to_vector(params::MassModelParameters) = [getfield(params, name) for name in GA_PARAM_ORDER]
+params_to_vector(params::MassModelParameters) = [getfield(params, name) for name in param_order()]
 
 """
     random_mass_model_parameters(rng) -> MassModelParameters
@@ -29,9 +31,9 @@ Parameters in `FIXED_PARAMS` get their fixed value.
 """
 function random_mass_model_parameters(rng::AbstractRNG = Random.default_rng())
     values = Dict{Symbol,Float64}()
-    for name in GA_PARAM_ORDER
+    for name in param_order()
         low, high = PARAM_BOUNDS[name]
         values[name] = get(FIXED_PARAMS, name, low + (high - low) * rand(rng))
     end
-    return MassModelParameters(; (name => values[name] for name in GA_PARAM_ORDER)...)
+    return MassModelParameters(; (name => values[name] for name in param_order())...)
 end

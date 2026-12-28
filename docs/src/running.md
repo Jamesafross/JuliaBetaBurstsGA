@@ -290,3 +290,31 @@ generation saved with another coding restarts with the same parameters.
 between inhibitory cells: κVEE and κVEI are held at 0 and have no gene, so
 nothing is spent on searching them, and κVII is fitted as usual. The default,
 `"all"`, fits all three. `restart.jl` and `pipeline.jl` keep the run's choice.
+
+## Three populations
+
+`[genotype] populations = 3` adds a third population S to the node, slow inhibition as
+from somatostatin (SOM) cells: E excites S, and S inhibits E and I. I is then the
+fast, parvalbumin (PV) inhibition. S has 11 parameters (`THIRD_POPULATION_PARAMS`), so there are 36 genes, or
+34 with `gap_junctions = "inhibitory"`.
+
+    ./run programs/main.jl --genotype.populations=3 --genotype.gap_junctions=inhibitory \
+        --bursts.method=threshold --output.out_dir=GA_data_three
+
+The bounds are then not the two-population ones (`THREE_POPULATION_BOUNDS` in
+`src/types.jl`, with the sources). With two populations I stands for all inhibition, so its time constants
+may be anything from fast to slow. With three, each population must keep its
+own time scale, or the GA could turn I into the slow one and S into the fast one:
+
+| | membrane (ms) | synapses it makes, decay (ms) |
+| --- | --- | --- |
+| E | 15-35 | 1.4-5.4 onto I, 2.9-8.6 onto E, 2.9-10.8 onto S |
+| I (PV) | 5-15 | 4.8-11.9 onto E, 2.2-8.6 onto I |
+| S (SOM) | 15-30 | 12.6-30.7 onto E and I |
+
+ΔS starts at 1, as ΔI does: with less spread S rings at its own firing rate, and
+the near-Hopf term would count that as beta even with S disconnected.
+
+A run keeps its number of populations: phenotypes of one cannot be read by the other. Only the single node has
+S so far (the GA, CMA-ES, ABC, the sweep and `scripts/plot_local_node.jl`). The network
+programs, `pipeline.jl` and the drive-plane analysis stop with an error rather than leave S out.

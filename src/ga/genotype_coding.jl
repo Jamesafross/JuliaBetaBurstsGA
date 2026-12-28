@@ -44,11 +44,32 @@ function set_log_scaled!(names)
     return LOG_SCALED
 end
 
-"""True if parameter `name` is coded on a log10 scale."""
-is_log_scaled(name::Symbol) = name in LOG_SCALED
+"""True if parameter `name` is coded on a log10 scale (one of S's: if its counterpart in E or I is)."""
+is_log_scaled(name::Symbol) = get(THIRD_POPULATION_LOG_SCALED, name, name) in LOG_SCALED
 
 """The parameters held at a fixed value, which have no gene (set with `set_gap_junctions!`)."""
 const FIXED_PARAMS = Dict{Symbol,Float64}()
+
+"""How many populations a node has: 2 (E and I) or 3 (also S). Set with `set_populations!`."""
+const POPULATIONS = Ref(2)
+
+"""The parameters of the model in use, in order: `GA_PARAM_ORDER`, then S's if there are three populations."""
+param_order() = POPULATIONS[] == 3 ? (GA_PARAM_ORDER..., THIRD_POPULATION_PARAMS...) : GA_PARAM_ORDER
+
+"""
+    set_populations!(n) -> n
+
+Give nodes 2 populations (E and I) or 3 (also S, slow inhibition): which parameters have a
+gene (`param_order`) and their bounds (`PARAM_BOUNDS`). Phenotypes made before the
+call keep their old chromosomes, so call it first.
+"""
+function set_populations!(n::Integer)
+    n in (2, 3) || throw(ArgumentError("populations must be 2 or 3, not $n"))
+    empty!(PARAM_BOUNDS)
+    merge!(PARAM_BOUNDS, TWO_POPULATION_BOUNDS)
+    n == 3 && merge!(PARAM_BOUNDS, THREE_POPULATION_BOUNDS)
+    return POPULATIONS[] = n
+end
 
 """Which gap junctions the model may have, and the ones each choice holds at 0."""
 const GAP_JUNCTION_CHOICES = Dict("all" => Symbol[], "inhibitory" => [:κVEE, :κVEI])
@@ -66,8 +87,8 @@ function set_gap_junctions!(choice::AbstractString)
     return FIXED_PARAMS
 end
 
-"""The parameters that have a gene, in chromosome order: `GA_PARAM_ORDER` without the fixed ones."""
-fitted_params() = [name for name in GA_PARAM_ORDER if !haskey(FIXED_PARAMS, name)]
+"""The parameters that have a gene, in chromosome order: `param_order()` without the fixed ones."""
+fitted_params() = [name for name in param_order() if !haskey(FIXED_PARAMS, name)]
 
 """Gene in [0, 1] for value `value` of parameter `name`."""
 function encode_param(name::Symbol, value::Real)
