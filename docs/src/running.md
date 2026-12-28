@@ -315,6 +315,6 @@ own time scale, or the GA could turn I into the slow one and S into the fast one
 ΔS starts at 1, as ΔI does: with less spread S rings at its own firing rate, and
 the near-Hopf term would count that as beta even with S disconnected.
 
-A run keeps its number of populations: phenotypes of one cannot be read by the other. Only the single node has
-S so far (the GA, CMA-ES, ABC, the sweep and `scripts/plot_local_node.jl`). The network
-programs, `pipeline.jl` and the drive-plane analysis stop with an error rather than leave S out.
+A run keeps its number of populations: phenotypes of one cannot be read by the other. The network programs take
+the number from the starting phenotype. There S gets no long-range input of its own: it feels the other regions through
+its own E population. `pipeline.jl` and the drive-plane analysis do not run nodes with S.

@@ -40,6 +40,21 @@ function record_evaluation!(phenotype::Phenotype, phenotype_file::AbstractString
 end
 
 """
+    simulate_unfiltered_trials(phenotype, solver_parameters, trials; seed) -> (signals, e_beta)
+
+The trials of `simulate_trials`, before the output filter.
+"""
+function simulate_unfiltered_trials(phenotype::Phenotype, solver::SolverParameters, trials::AbstractUnitRange;
+                                    seed = nothing)
+    e_beta = fill(NaN, length(trials))
+    signals = monte_carlo_loop(phenotype, solver.dt, solver.time_range, solver.time_span, length(trials);
+                               seed, first_trial = first(trials), e_beta,
+                               e_beta_band = get(fitness_options, :e_beta_band, (13.0, 30.0)),
+                               beta_share_target = get(fitness_options, :beta_share_target, 0.0))
+    return signals, e_beta
+end
+
+"""
     simulate_trials(phenotype, solver_parameters, trials; seed) -> (signals, e_beta)
 
 Simulate the trials numbered `trials` (a range such as `11:20`) of one
@@ -51,11 +66,7 @@ batch it is run in.
 """
 function simulate_trials(phenotype::Phenotype, solver::SolverParameters, trials::AbstractUnitRange;
                          seed = nothing)
-    e_beta = fill(NaN, length(trials))
-    signals = monte_carlo_loop(phenotype, solver.dt, solver.time_range, solver.time_span, length(trials);
-                               seed, first_trial = first(trials), e_beta,
-                               e_beta_band = get(fitness_options, :e_beta_band, (13.0, 30.0)),
-                               beta_share_target = get(fitness_options, :beta_share_target, 0.0))
+    signals, e_beta = simulate_unfiltered_trials(phenotype, solver, trials; seed)
     sampling_rate = 1000 / (solver.time_range[2] - solver.time_range[1])   # time_range in ms
     return filter_output!(signals, sampling_rate), e_beta
 end

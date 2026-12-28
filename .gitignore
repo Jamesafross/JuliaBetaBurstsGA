@@ -14,7 +14,7 @@ ga_log.txt.old
 email_test_log.txt
 email_test_log.txt.old
 gen_info.json
-Sweep_data/
+/Sweep_data*/
 sweep_log.txt
 sweep_log.txt.old
 associations/

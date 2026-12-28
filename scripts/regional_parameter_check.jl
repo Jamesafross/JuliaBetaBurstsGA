@@ -37,7 +37,7 @@ targets = region_targets(meg_data_dir, n_regions)          # for the MEG's stand
 trials = 1:config["sweep"]["num_trials"]
 
 # :none = equal regions; a parameter at 0 (a gap junction that is off) stays off
-parameters = [:none; [name for name in GA_PARAM_ORDER if getfield(base_params, name) != 0]]
+parameters = [:none; [name for name in param_order() if getfield(base_params, name) != 0]]
 
 """The random regional differences of one trial: mean 0, standard deviation 1."""
 regional_pattern(trial) = zscore(randn(Xoshiro(trial), n_regions))

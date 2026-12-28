@@ -37,14 +37,16 @@ const cfg = load_config(; args = ARGS)
 # keep_width_weight_of_run!, keep_e_beta_of_run!, keep_output_currents_of_run!,
 # keep_bursts_of_run! and keep_gap_junctions_of_run!), and always its number of
 # populations (keep_populations_of_run!).
-if basename(PROGRAM_FILE) in ("restart.jl", "pipeline.jl")
-    keep_fitness_target_of_run!(cfg, joinpath(project_root, cfg["output"]["out_dir"]); args = ARGS)
-    keep_width_weight_of_run!(cfg, joinpath(project_root, cfg["output"]["out_dir"]); args = ARGS)
-    keep_e_beta_of_run!(cfg, joinpath(project_root, cfg["output"]["out_dir"]); args = ARGS)
-    keep_output_currents_of_run!(cfg, joinpath(project_root, cfg["output"]["out_dir"]); args = ARGS)
-    keep_bursts_of_run!(cfg, joinpath(project_root, cfg["output"]["out_dir"]); args = ARGS)
-    keep_gap_junctions_of_run!(cfg, joinpath(project_root, cfg["output"]["out_dir"]); args = ARGS)
-    keep_populations_of_run!(cfg, joinpath(project_root, cfg["output"]["out_dir"]); args = ARGS)
+# A sweep around a phenotype of a run (sweep.jl with sweep.center) takes all of these from that run.
+const run_with_settings =
+    basename(PROGRAM_FILE) in ("restart.jl", "pipeline.jl") ? joinpath(project_root, cfg["output"]["out_dir"]) :
+    basename(PROGRAM_FILE) == "sweep.jl" && !isempty(cfg["sweep"]["center"]) ?
+        run_folder_of(path_in_project(project_root, cfg["sweep"]["center"])) : nothing
+if run_with_settings !== nothing
+    for keep! in (keep_fitness_target_of_run!, keep_width_weight_of_run!, keep_e_beta_of_run!, keep_output_currents_of_run!,
+                  keep_output_band_of_run!, keep_bursts_of_run!, keep_gap_junctions_of_run!, keep_populations_of_run!)
+        keep!(cfg, run_with_settings; args = ARGS)
+    end
 end
 
 # These carry on by themselves when their output folder already holds a run,
@@ -69,7 +71,7 @@ const fitness_options = fitness_options_from_config(cfg)
 # how many populations a node has, which parameters are coded on a log10 scale, and which gap
 # junctions are fitted ([genotype])
 basename(PROGRAM_FILE) == "pipeline.jl" && cfg["genotype"]["populations"] == 3 &&
-    error("pipeline.jl goes on to the network, which has no third population: use main.jl with genotype.populations = 3")
+    error("pipeline.jl does not run nodes with a third population yet: use main.jl with genotype.populations = 3, then network_fit.jl")
 set_populations!(cfg["genotype"]["populations"])
 set_log_scaled!(cfg["genotype"]["log_scale"])
 set_gap_junctions!(cfg["genotype"]["gap_junctions"])

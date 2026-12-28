@@ -133,7 +133,7 @@ where   = get(args, 1, default_run)
 seconds = parse(Float64, get(args, 2, "5"))
 seed    = parse(Int, get(args, 3, "1"))
 
-params, json_path = load_phenotype_parameters(phenotype_location(where); max_populations = 3)
+params, json_path = load_phenotype_parameters(phenotype_location(where))
 saved = JSON3.read(read(json_path, String))
 fitness_history = Float64.(saved.fitness_history)
 fitness_text = isempty(fitness_history) ? "not scored" :

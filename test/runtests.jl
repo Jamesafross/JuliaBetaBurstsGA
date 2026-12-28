@@ -238,6 +238,19 @@ end
         @test length(fitted_params()) == 34
         set_gap_junctions!("all")
 
+        # a sweep can be centred on a run folder: its latest generation's best node
+        phenotype.fitness_history = [1.0]
+        path = joinpath(dir, "run", "generations", "Gen1", "Phenotype1", "phenotype1.json")
+        mkpath(dirname(path))
+        save_phenotype_json(phenotype, path)
+        write(joinpath(dir, "run", "generations", "Gen1", "gen_info.json"), "{}")
+        write(joinpath(dir, "run", "config_latest.toml"), "")
+        @test sweep_center(joinpath(dir, "run")) ≈ phenotype.chromosome
+        @test run_folder_of(path) == joinpath(dir, "run") && run_folder_of(dir) === nothing
+        set_populations!(2)
+        @test_throws ArgumentError sweep_center(path)
+        set_populations!(3)
+
         # the equations, written out with every conductance by its own name
         rng = MersenneTwister(5)
         u = randn(rng, 21)
@@ -282,14 +295,16 @@ end
         end
         @test 0 <= near_hopf_penalty(p) <= WORST_NEAR_HOPF_PENALTY
 
-        # saved and read back; the network refuses it instead of dropping S
+        # saved and read back
         phenotype.fitness_history = [1.0]
         mkpath(joinpath(dir, "Phenotype1"))
         path = joinpath(dir, "Phenotype1", "phenotype1.json")
         save_phenotype_json(phenotype, path)
         @test only(make_population_from_data(dir, 1)).param_vec ≈ phenotype.param_vec
-        @test first(load_phenotype_parameters(path; max_populations = 3)) == p
-        @test_throws ErrorException load_phenotype_parameters(path)
+        @test first(load_phenotype_parameters(path)) == p
+        fit_of_S = Dict("fit" => Dict("regional_parameters" => ["κSES"]))
+        @test check_parameter_names(fit_of_S, param_order()) === nothing
+        @test_throws ErrorException check_parameter_names(fit_of_S, GA_PARAM_ORDER)
         set_populations!(2)
         @test_throws ArgumentError make_population_from_data(dir, 1)
     finally
@@ -2041,9 +2056,11 @@ end
         j = JSON3.read(read(joinpath(root, "Sweep", "Phenotype$i", "phenotype$i.json"), String))
         @test j.sweep_index == i && j.status in ("ok", "blew_up", "no_bursts", "bursts_failed")
         j.status == "ok" && @test isfile(joinpath(root, "Sweep", "Phenotype$i", "pop_current_burst_duration.txt"))
+        j.status == "ok" && @test j.peak_frequency >= 8 && 0 <= j.beta_share <= 1
     end
     X = readdlm(joinpath(root, "Sweep", "design.csv"), ','; skipstart = 2)
     @test size(X) == (3, 25)
+    @test length(split(first(eachline(csv)), ",")) == length(split(last(readlines(csv)), ","))
     # rerun: nothing left to do; a larger sweep in the same folder is refused
     rm(joinpath(root, "Sweep", "Phenotype2", "phenotype2.json"))
     run_sweep!(sw; io = out)
@@ -2080,6 +2097,18 @@ end
     state2b = run_cmaes!(cm; restart_gen = 2, io = out)
     @test state2b.mean ≈ state2.mean && state2b.sigma ≈ state2.sigma
 end
+end
+
+@testset "rhythm measures of a sweep" begin
+    # noise around a 20 Hz and around a 60 Hz rhythm
+    fs, seconds = 200.0, 60
+    rhythm(hz) = permutedims(sin.(2π * hz .* (1:round(Int, fs * seconds)) ./ fs) .+ 0.5 .* randn(Xoshiro(1), round(Int, fs * seconds)))
+    params = first(load_phenotype_parameters(joinpath(@__DIR__, "..", "config", "nodes", "three_populations.json")))
+    beta, gamma = rhythm_measures(params, rhythm(20), fs), rhythm_measures(params, rhythm(60), fs)
+    @test keys(beta) == RHYTHM_MEASURES
+    @test beta.peak_frequency ≈ 20 && beta.beta_share > 0.7
+    @test gamma.peak_frequency ≈ 60 && gamma.beta_share < 0.2
+    @test 0 < beta.decay_rate < 20
 end
 
 @testset "near-Hopf term" begin

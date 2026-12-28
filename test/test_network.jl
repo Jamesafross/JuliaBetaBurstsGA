@@ -204,7 +204,7 @@ function plain_network_simulation(region_params, connectome, weights, settings; 
     steps_per_update = round(Int, settings.coupling_step_ms / settings.dt)
     steps_per_sample = round(Int, 1000 / settings.sampling_rate / settings.dt)
     delay_steps = round.(Int, conduction_delays_ms(connectome, settings.conduction_velocity) ./ settings.coupling_step_ms)
-    states = [SVector{14}(row) for row in eachrow(start_states)]
+    states = [SVector{size(start_states, 2)}(row) for row in eachrow(start_states)]
     past_rates = [first.(states)]                                    # rE of every region at each coupling update
     inputs = zeros(n)
     output = zeros(n, round(Int, settings.duration_ms * settings.sampling_rate / 1000))
@@ -214,9 +214,12 @@ function plain_network_simulation(region_params, connectome, weights, settings; 
             rate(j, delay) = past_rates[max(1, end - delay)][j]
             inputs = [settings.global_coupling * sum(weights[i, j] * rate(j, delay_steps[i, j]) for j in 1:n) for i in 1:n]
         end
+        normal_draws = [(randn(rng), randn(rng)) for _ in 1:n]
+        draws_S = size(start_states, 2) == 21 ? randn(rng, n) : zeros(n)     # after those of E and I
         for i in 1:n
             p = region_params[i]
-            noise = SVector{14}(zeros(12)..., p.σE * sqrt(settings.dt) * randn(rng), p.σI * sqrt(settings.dt) * randn(rng))
+            noise = [zeros(12); p.σE * normal_draws[i][1]; p.σI * normal_draws[i][2]; zeros(6); p.σS * draws_S[i]]
+            noise = SVector{size(start_states, 2)}(noise[1:size(start_states, 2)]) * sqrt(settings.dt)
             states[i] += settings.dt * region_drift(states[i], p, inputs[i], 0.0, 0.0, settings) + noise
         end
         (step + 1) % steps_per_sample == 0 &&
@@ -234,9 +237,18 @@ end
     weights = rand(rng, n, n) .* (rand(rng, n, n) .> 0.4)            # not symmetric, some pairs unconnected
     weights[diagind(weights)] .= 0
     connectome = Connectome(string.(1:n), weights, lengths)
-    region_params = regional_parameters(params, n, HeterogeneitySettings(spread_parameters = [:η_0E, :κSEE], spread = [0.05, 0.05]))
-    start_states = random_start_states(region_params, 0.01, Xoshiro(9))
-    for (velocity, to_inhibitory) in ((7.5, 0.0), (Inf, 0.4))
+    two_populations = regional_parameters(params, n, HeterogeneitySettings(spread_parameters = [:η_0E, :κSEE], spread = [0.05, 0.05]))
+    node_with_S, _ = load_phenotype_parameters(joinpath(@__DIR__, "..", "config", "nodes", "three_populations.json"))
+    three_populations = try
+        set_populations!(3)
+        regional_parameters(node_with_S, n, HeterogeneitySettings(spread_parameters = [:η_0E, :κSES], spread = [0.05, 0.05]))
+    finally
+        set_populations!(2)
+    end
+    @test allunique(p.κSES for p in three_populations) && all(has_third_population, three_populations)
+    for region_params in (two_populations, three_populations), (velocity, to_inhibitory) in ((7.5, 0.0), (Inf, 0.4))
+        start_states = random_start_states(region_params, 0.01, Xoshiro(9))
+        @test size(start_states) == (n, number_of_states(region_params[1])) && allunique(start_states[:, 1])
         settings = NetworkSettings(global_coupling = 1.5, conduction_velocity = velocity, buffer_ms = 0.0,
                                    coupling_to_inhibitory = to_inhibitory, duration_ms = 300.0)
         @test simulate_network(region_params, connectome, settings; seed = 3, start_states) ≈
@@ -740,6 +752,8 @@ end
     @test fixed_candidate.global_coupling == 1.2 && fixed_candidate.conduction_velocity == 7
     @test first.(fixed_candidate.values) == ["global_coupling", "conduction_velocity", "η_0E", "η_0I", "σE", "σI"]
     @test_throws ConfigError load_network_config(NETWORK_CONFIG_DIR; args = ["--fit.fixed_coupling=true"])
+    uncoupled = ["--fit.fixed_coupling=true", "--fit.regional_parameters=[\"ΔE\"]"]       # regions as separate nodes
+    @test load_network_config(NETWORK_CONFIG_DIR; args = uncoupled, use_local = false)["fit"]["start_global_coupling"] == 0
     @test_throws ConfigError load_network_config(NETWORK_CONFIG_DIR; args = [fixed_args; "--fit.local_parameters=[]"])
 
     # a region whose HMM collapsed (no bursts) counts as a rate of 0, not as missing

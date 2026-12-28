@@ -69,14 +69,14 @@ const NETWORK_CONFIG_SCHEMA = Dict{String,Vector{ConfigKey}}(
     "heterogeneity" => [
         # random spread: parameter names, and each one's standard deviation as
         # a fraction of its GA range
-        ConfigKey("spread_parameters", Vector{String}, String[]; check = v -> all(in(string.(GA_PARAM_ORDER)), v),
-                  rule = "model parameter names ($(join(GA_PARAM_ORDER, ", ")))"),
+        ConfigKey("spread_parameters", Vector{String}, String[]; check = v -> all(in(string.(ALL_PARAMS)), v),
+                  rule = "model parameter names ($(join(ALL_PARAMS, ", ")))"),
         ConfigKey("spread", Vector{Float64}, Float64[]; check = v -> all(>=(0), v), rule = "all ≥ 0"),
         # regional map: file with one value per region, parameter names, and
         # each one's scaling (p = p0 * (1 + scaling * map), map rescaled to [0, 1])
         ConfigKey("map_file", String, ""),
-        ConfigKey("map_parameters", Vector{String}, String[]; check = v -> all(in(string.(GA_PARAM_ORDER)), v),
-                  rule = "model parameter names ($(join(GA_PARAM_ORDER, ", ")))"),
+        ConfigKey("map_parameters", Vector{String}, String[]; check = v -> all(in(string.(ALL_PARAMS)), v),
+                  rule = "model parameter names ($(join(ALL_PARAMS, ", ")))"),
         ConfigKey("map_scaling", Vector{Float64}, Float64[]),
         # regional_parameters.csv of a fit region by region: each region's own values
         ConfigKey("region_file", String, ""),
@@ -86,16 +86,16 @@ const NETWORK_CONFIG_SCHEMA = Dict{String,Vector{ConfigKey}}(
         # network_fit.jl: CMA-ES fit of the network to the MEG burst statistics
         ConfigKey("out_dir", String, "Network_fit"),
         ConfigKey("local_parameters", Vector{String}, ["η_0E", "η_0I", "σE", "σI"];
-                  check = v -> all(in(string.(GA_PARAM_ORDER)), v) && allunique(v),
-                  rule = "distinct model parameter names ($(join(GA_PARAM_ORDER, ", ")))"),
+                  check = v -> all(in(string.(ALL_PARAMS)), v) && allunique(v),
+                  rule = "distinct model parameter names ($(join(ALL_PARAMS, ", ")))"),
         ConfigKey("regional_parameters", Vector{String}, String[];
-                  check = v -> all(in(string.(GA_PARAM_ORDER)), v) && allunique(v),
-                  rule = "distinct model parameter names ($(join(GA_PARAM_ORDER, ", ")))"),
+                  check = v -> all(in(string.(ALL_PARAMS)), v) && allunique(v),
+                  rule = "distinct model parameter names ($(join(ALL_PARAMS, ", ")))"),
         ConfigKey("difference_weight", Float64, 0.1; check = >=(0), rule = "≥ 0"),
         ConfigKey("fit_to_inhibitory", Bool, false),
         ConfigKey("spread_parameters", Vector{String}, ["η_0E", "η_0I"];
-                  check = v -> all(in(string.(GA_PARAM_ORDER)), v) && allunique(v),
-                  rule = "distinct model parameter names ($(join(GA_PARAM_ORDER, ", ")))"),
+                  check = v -> all(in(string.(ALL_PARAMS)), v) && allunique(v),
+                  rule = "distinct model parameter names ($(join(ALL_PARAMS, ", ")))"),
         ConfigKey("global_coupling_range", Vector{Float64}, [0.0, 4.0];
                   check = r -> length(r) == 2 && 0 <= r[1] < r[2], rule = "[low, high] with 0 ≤ low < high"),
         ConfigKey("start_global_coupling", Float64, 0.0; check = >=(0), rule = "≥ 0"),
@@ -129,11 +129,11 @@ const NETWORK_CONFIG_SCHEMA = Dict{String,Vector{ConfigKey}}(
         ConfigKey("n_eigenmodes", Int, 0; check = >=(0), rule = "≥ 0 (0 = all)"),
         ConfigKey("duration_ms", Float64, 120_000.0; check = >(0), rule = "> 0"),
         ConfigKey("local_parameters", Vector{String}, String[];
-                  check = v -> all(in(string.(GA_PARAM_ORDER)), v) && allunique(v),
-                  rule = "distinct model parameter names ($(join(GA_PARAM_ORDER, ", ")))"),
+                  check = v -> all(in(string.(ALL_PARAMS)), v) && allunique(v),
+                  rule = "distinct model parameter names ($(join(ALL_PARAMS, ", ")))"),
         ConfigKey("spread_parameters", Vector{String}, String[];
-                  check = v -> all(in(string.(GA_PARAM_ORDER)), v) && allunique(v),
-                  rule = "distinct model parameter names ($(join(GA_PARAM_ORDER, ", ")))"),
+                  check = v -> all(in(string.(ALL_PARAMS)), v) && allunique(v),
+                  rule = "distinct model parameter names ($(join(ALL_PARAMS, ", ")))"),
         ConfigKey("global_coupling_range", Vector{Float64}, [0.0, 4.0];
                   check = r -> length(r) == 2 && 0 <= r[1] < r[2], rule = "[low, high] with 0 ≤ low < high"),
         ConfigKey("conduction_velocity_range", Vector{Float64}, [2.0, 20.0];
@@ -162,8 +162,8 @@ const NETWORK_CONFIG_SCHEMA = Dict{String,Vector{ConfigKey}}(
         ConfigKey("bursts", Bool, false),
     ],
     "node_differences" => [
-        ConfigKey("parameter", String, "η_0E"; check = in(string.(GA_PARAM_ORDER)),
-                  rule = "a model parameter name ($(join(GA_PARAM_ORDER, ", ")))"),
+        ConfigKey("parameter", String, "η_0E"; check = in(string.(ALL_PARAMS)),
+                  rule = "a model parameter name ($(join(ALL_PARAMS, ", ")))"),
         ConfigKey("spread", Vector{Float64}, [0.0, 0.01, 0.02, 0.03];
                   check = v -> !isempty(v) && all(>=(0), v) && allunique(v), rule = "non-empty, all ≥ 0, no repeats"),
         ConfigKey("num_patterns", Int, 3; check = >=(1), rule = "≥ 1"),
@@ -221,7 +221,8 @@ function check_network_config(raw::AbstractDict)
             f[weight] == 0 || f["save_fc"] || push!(problems, "fit: $weight > 0 needs save_fc = true")
         end
         if f["fixed_coupling"]
-            f["start_global_coupling"] > 0 ||
+            # without coupling the regions are separate nodes, which only makes sense if they differ
+            f["start_global_coupling"] > 0 || !isempty(f["regional_parameters"]) ||
                 push!(problems, "fit: fixed_coupling = true holds the coupling at start_global_coupling, so set that above 0")
             isempty(f["local_parameters"]) && isempty(f["spread_parameters"]) && isempty(f["regional_parameters"]) &&
                 push!(problems, "fit: fixed_coupling = true with no local_parameters or spread_parameters leaves nothing to fit")
@@ -285,14 +286,28 @@ function plasticity_from_config(config::AbstractDict)
 end
 
 """
+    check_parameter_names(config, names)
+
+Stop if a list of model parameters in the config (`spread_parameters`, `regional_parameters`, ...)
+has one that is not in `names`, such as one of the third population's when the regions have two.
+"""
+function check_parameter_names(config::AbstractDict, names)
+    for (section, settings) in config, (key, value) in settings
+        key == "parameter" || endswith(key, "_parameters") || continue
+        for name in vcat(value)
+            Symbol(name) in names || error("[$section] $key has $name, but the starting phenotype has no third population")
+        end
+    end
+end
+
+"""
     load_phenotype_parameters(path) -> (params, description)
 
 Model parameters from a `phenotype<i>.json` file, or, for a `Gen<g>` folder,
-from its phenotype with the best (lowest) mean fitness. A node with a third population is only
-accepted with `max_populations = 3`: the network runs two. A run folder (e.g.
+from its phenotype with the best (lowest) mean fitness. A run folder (e.g.
 `GA_data_pooled`) means its latest finished generation.
 """
-function load_phenotype_parameters(path::AbstractString; max_populations::Integer = 2)
+function load_phenotype_parameters(path::AbstractString)
     path = find_generation_path(path)   # GA_data/Gen70 also finds GA_data/generations/Gen70
     ispath(path) || error("no phenotype at $path (a phenotype<i>.json file, a Gen<g> folder or a run folder such as GA_data_pooled)")
     if isdir(path) && !occursin(r"^Gen\d+$", basename(normpath(path)))
@@ -319,11 +334,8 @@ function load_phenotype_parameters(path::AbstractString; max_populations::Intege
     phenotype = JSON3.read(read(path, String))
     # S's parameters are not in files from before it existed
     params = MassModelParameters(; (name => Float64(phenotype.params[name])
-                                    for name in (GA_PARAM_ORDER..., THIRD_POPULATION_PARAMS...)
+                                    for name in ALL_PARAMS
                                     if name in GA_PARAM_ORDER || haskey(phenotype.params, name))...)
-    has_third_population(params) && max_populations < 3 &&
-        error("$path is a node with three populations. Only the single node (the GA, cmaes, abc, sweep and " *
-              "scripts/plot_local_node.jl) has the third one so far, not the network or the dynamics analysis")
     return params, path
 end
 

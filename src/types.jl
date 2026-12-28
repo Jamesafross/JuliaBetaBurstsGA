@@ -86,6 +86,9 @@ const GA_PARAM_ORDER = (
 """The parameters of the third population S, in order (see `GA_PARAM_ORDER`)."""
 const THIRD_POPULATION_PARAMS = (:σS, :τxS, :κSSE, :κSES, :κSIS, :αSE, :αS, :VsynSE, :ΔS, :η_0S, :τS)
 
+"""Every parameter of the model, those of the third population last."""
+const ALL_PARAMS = (GA_PARAM_ORDER..., THIRD_POPULATION_PARAMS...)
+
 """
 (lowest, highest) allowed value of each parameter, for the number of populations in use:
 these are the two-population model's, and `set_populations!` puts in

@@ -36,6 +36,7 @@ SERVICES = {
     "ga-runs": (None, ["GA_data*_rec*", "GA_data*_pooled"], "halt"),
     "ga-fc-fit": ("fc_fit_args", ["FC_fit"], "fc-halt"),
     "ga-network-fit": ("network_fit_args", ["Network_fit"], "network-halt"),
+    "ga-param-sweep": ("param_sweep_args", ["Sweep_data"], "param-sweep-halt"),
 }
 
 

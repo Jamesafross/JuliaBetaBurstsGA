@@ -669,6 +669,19 @@ function keep_fitness_target_of_run!(cfg::AbstractDict, run_dir::AbstractString;
 end
 
 """
+The run folder that a phenotype file, `Gen<g>` folder or run folder is in (the first one going up
+that has a `config_latest.toml`), or `nothing`.
+"""
+function run_folder_of(path::AbstractString)
+    folder = abspath(path)
+    for _ in 1:5        # run/generations/Gen<g>/Phenotype<i>/phenotype<i>.json is the deepest
+        isfile(joinpath(folder, "config_latest.toml")) && return folder
+        folder = dirname(folder)
+    end
+    return nothing
+end
+
+"""
     output_settings_of_phenotype(phenotype_path, default) -> (; output_currents, output_band)
 
 The `[solver]` settings of the output signal that the phenotype at
@@ -680,14 +693,9 @@ phenotype, they are those of `default` (a `[solver]` section).
 function output_settings_of_phenotype(phenotype_path::AbstractString, default::AbstractDict)
     settings_in(solver) = (output_currents = String(get(solver, "output_currents", "all")),
                            output_band = Float64.(get(solver, "output_band", Float64[])))
-    folder = abspath(phenotype_path)
-    for _ in 1:5        # run/generations/Gen<g>/Phenotype<i>/phenotype<i>.json is the deepest
-        saved_path = joinpath(folder, "config_latest.toml")
-        isfile(saved_path) &&
-            return settings_in(get(TOML.parsefile(saved_path), "solver", Dict{String,Any}()))
-        folder = dirname(folder)
-    end
-    return settings_in(default)
+    run_folder = run_folder_of(phenotype_path)
+    run_folder === nothing && return settings_in(default)
+    return settings_in(get(TOML.parsefile(joinpath(run_folder, "config_latest.toml")), "solver", Dict{String,Any}()))
 end
 
 """

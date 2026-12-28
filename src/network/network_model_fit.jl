@@ -196,8 +196,7 @@ function decode_candidate(x::AbstractVector{<:Real}, genes::Vector{FitGene},
     end
     lookup = Dict(values)
     local_values = (name => lookup[string(name)] for name in settings.local_parameters)
-    base_params = MassModelParameters(; (name => getfield(start_params, name) for name in GA_PARAM_ORDER)...,
-                                      local_values...)
+    base_params = MassModelParameters(start_params; local_values...)
     spread = [lookup["spread_$(name)"] for name in settings.spread_parameters]
     return NetworkCandidate(base_params, lookup["global_coupling"], lookup["conduction_velocity"],
                             spread, values, nothing, nothing)
@@ -718,7 +717,7 @@ function keep_start_params_of_fit(setup, first_gen::Integer; name::AbstractStrin
     isfile(saved) || return setup
     start_params, _ = load_phenotype_parameters(saved)
     fitted = is_regional(setup.settings) ? setup.settings.regional_parameters : setup.settings.local_parameters
-    changed = [parameter for parameter in GA_PARAM_ORDER if !(parameter in fitted) &&
+    changed = [parameter for parameter in param_order() if !(parameter in fitted) &&
                !isapprox(getfield(start_params, parameter), getfield(setup.start_params, parameter); rtol = 1e-6)]
     isempty(changed) && return setup
     message = "Carrying on the $name in $(setup.settings.out_dir) with the parameters it started from, not those " *

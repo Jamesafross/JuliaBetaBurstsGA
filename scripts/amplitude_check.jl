@@ -203,13 +203,13 @@ end
 """`params` with one parameter moved by `step` of its GA range (stopping at the ends)."""
 function moved_params(name::Symbol, step::Real)
     chromosome = encode_params(params)
-    k = findfirst(==(name), GA_PARAM_ORDER)
+    k = findfirst(==(name), param_order())
     chromosome[k] = clamp(chromosome[k] + step, 0, 1)
     return decode_params(chromosome)
 end
 
 moves = Any[(name = "none", from = NaN, to = NaN, params, settings)]
-for name in GA_PARAM_ORDER, step in (-GENE_STEP, GENE_STEP)
+for name in param_order(), step in (-GENE_STEP, GENE_STEP)
     moved = moved_params(name, step)
     push!(moves, (name = String(name), from = getfield(params, name), to = getfield(moved, name), params = moved, settings))
 end
