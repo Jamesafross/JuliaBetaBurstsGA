@@ -105,8 +105,10 @@ if is_regional(fit_settings)
             "to its own MEG region; local_parameters and spread_parameters are not used")
     println("  long-range E-to-I strength ", fits_to_inhibitory(fit_settings) ? "fitted too, one value for the network, starting from " :
             "held at ", config["coupling"]["to_inhibitory"])
-    fit_settings.start_sigma > 0.01 && println("  WARNING: start_sigma $(fit_settings.start_sigma) makes the regions of every candidate so ",
+    fit_settings.start_sigma > 0.01 && fit_settings.start_global_coupling > 0 && println("  WARNING: start_sigma $(fit_settings.start_sigma) makes the regions of every candidate so ",
             "different that the FC may be lost; 0.007 worked in tests")
+    fit_settings.difference_weight > 0.01 && fit_settings.start_global_coupling == 0 && println("  WARNING: without coupling there ",
+            "is no FC to protect, and difference_weight $(fit_settings.difference_weight) can outweigh the bursts: 0.01 worked in tests")
 else
     println("  fitting $(length(genes)) genes: ", join((g.name for g in genes), ", "))
 end

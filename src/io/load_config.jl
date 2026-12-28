@@ -413,7 +413,9 @@ function cross_checks(cfg)
         "sweep.trial_duration_ms is shorter than two HMM dummy trials " *
         "(hmm.trial_length = $(hmm["trial_length"]) s)")
     for name in sweep["vary"]
-        name in string.((GA_PARAM_ORDER..., THIRD_POPULATION_PARAMS...)) || push!(problems, "sweep.vary: unknown parameter \"$name\"")
+        name in string.(ALL_PARAMS) || push!(problems, "sweep.vary: unknown parameter \"$name\"")
+        # around a phenotype of a run, these two settings come from that run (init.jl): sweep_settings_from_config checks then
+        isempty(sweep["center"]) || continue
         Symbol(name) in THIRD_POPULATION_PARAMS && cfg["genotype"]["populations"] == 2 && push!(problems,
             "sweep.vary: \"$name\" belongs to the third population, which genotype.populations = 2 leaves out")
         Symbol(name) in GAP_JUNCTION_CHOICES[cfg["genotype"]["gap_junctions"]] && push!(problems,

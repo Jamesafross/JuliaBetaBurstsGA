@@ -48,6 +48,7 @@ candidate_dir = joinpath(generation_dir(fit_dir, gen), "Phenotype$number")
 
 config = load_network_config(joinpath(fit_dir, "network.toml"); use_local = false)
 params, phenotype_file = load_phenotype_parameters(joinpath(candidate_dir, "phenotype$number.json"))
+set_populations!(has_third_population(params) ? 3 : 2)       # this fit's, not those of config/network's phenotype
 fitted = JSON3.read(read(joinpath(candidate_dir, "network$number.json"), String)).values
 isempty(config["fit"]["spread_parameters"]) || error("this fit has regional spread, which this check does not include")
 connectome, weights = load_network_connectome(config)

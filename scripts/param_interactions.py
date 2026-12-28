@@ -188,6 +188,8 @@ def main():
     if is_ga:
         sys.exit("This needs a sweep: in a GA run the parameters are not changed independently of each other.")
     params = [p for p in PARAMS if df[p].nunique() > 1]
+    if len(params) < 2:
+        sys.exit("This needs a sweep that varies at least two parameters.")
     positions = pd.DataFrame(box_positions(df, params), columns=params)
     usable = (df["status"] == "ok") & (df["valid_frac"] >= 0.5)
     nodes, terms = df[usable], make_terms(positions[usable].values)
