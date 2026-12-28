@@ -257,6 +257,8 @@ julia -t auto programs/sweep.jl --sweep.out_dir=Sweep_local \
 
 # then the analysis
 python scripts/param_associations.py Sweep_data
+# which parameters act together, and what two of them can reach
+python3 scripts/param_interactions.py Sweep_data
 ```
 
 ## MEG data
@@ -386,7 +388,7 @@ python scripts/plot_fitness.py GA_data_no_width
 ./run programs/main.jl --bursts.method=threshold --output.out_dir=GA_data_excess '--fitness.stats=["duration_excess", "power_excess", "num_bursts_excess"]'
 
 # a third population of slow, somatostatin-like inhibition, each population with bounds around its measured
-# time constants (docs/src/running.md, "Three populations"). Single node only, not the network
+# time constants (docs/src/running.md, "Three populations")
 ./run programs/main.jl --genotype.populations=3 --genotype.gap_junctions=inhibitory --bursts.method=threshold --output.out_dir=GA_data_three
 
 # fit one node to the typical region: medians only, no width terms (then fit the differences between regions, below)

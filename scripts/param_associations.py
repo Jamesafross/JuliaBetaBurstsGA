@@ -36,6 +36,8 @@ per phenotype), spearman.csv, regression.csv, forest.csv, sobol.csv,
 heatmaps (spearman.png, regression.png, forest.png, sobol.png), one scatter
 grid per statistic (scatter_<stat>.png) and summary.txt.
 
+How parameters act together (which pairs matter, and what two of them can reach): param_interactions.py.
+
 Needs numpy, pandas, scipy, matplotlib and scikit-learn.
 """
 
@@ -65,7 +67,10 @@ PARAMS = ["σE", "σI", "τxE", "τxI", "κSEE", "κSIE", "κSEI", "κSII",
 # statistic -> file suffix (BURST_STAT_SUFFIXES in src/bursts/hmm_bursts.jl)
 STATS = {"duration": "burst_duration", "power": "burst_power",
          "num_bursts": "num_bursts", "interval": "burst_interval"}
-STAT_LABELS = {"duration": "duration (ms)", "power": "power", "num_bursts": "rate (/s)",
+# what a sweep also measures about the rhythm (RHYTHM_MEASURES in src/ga/sweep.jl); not in GA runs
+RHYTHM = ["peak_frequency", "beta_share", "decay_rate"]
+STAT_LABELS = {"peak_frequency": "main frequency (Hz)", "beta_share": "beta share", "decay_rate": "decay rate (/s)",
+               "duration": "duration (ms)", "power": "power", "num_bursts": "rate (/s)",
                "interval": "interval (ms)", "valid_frac": "trials with bursts",
                "failed": "failed", "fitness": "fitness"}
 PENALTY = 1e9
@@ -104,6 +109,8 @@ def load_phenotype(json_path):
     row["key"] = tuple(np.round(d["chromosome"], 12))
     fit = d.get("current_fitness")
     row["fitness"] = np.nan if fit is None or fit >= PENALTY else float(fit)
+    for name in RHYTHM:
+        row[name] = np.nan if d.get(name) is None else float(d[name])
     vals = {s: read_stat(os.path.join(ph_dir, f"pop_current_{suf}.txt")) for s, suf in STATS.items()}
     dur = vals["duration"]
     status = d.get("status")
@@ -111,7 +118,7 @@ def load_phenotype(json_path):
         status = "failed" if dur is None or len(dur) == 0 else (
             "no_bursts" if not np.isfinite(dur).any() else "ok")
     row["status"] = status
-    row["failed"] = float(status in ("blew_up", "hmm_failed", "error", "failed"))
+    row["failed"] = float(status in ("blew_up", "hmm_failed", "bursts_failed", "error", "failed"))
     row["n_trials"] = 0 if dur is None else len(dur)
     row["valid_frac"] = (np.isfinite(dur).mean() if dur is not None and len(dur) else 0.0)
     for s, v in vals.items():
@@ -420,7 +427,7 @@ def main():
         print(f"Warning: {n_ok} usable phenotypes for {len(params)} parameters. The regression and "
               f"forest need roughly {20 * len(params)}+ to be reliable; Spearman is fine with fewer.")
     fixed = [p for p in PARAMS if p not in params]
-    outcomes = stats + ["valid_frac", "failed"] + (["fitness"] if df["fitness"].notna().sum() > 30 else [])
+    outcomes = stats + RHYTHM + ["valid_frac", "failed"] + (["fitness"] if df["fitness"].notna().sum() > 30 else [])
     outcomes = [o for o in outcomes if df[o].notna().sum() > 0 and df[o].nunique() > 1]
     note = ("GA sample: biased toward good fits; parameters coupled by selection."
             if is_ga else "Sweep: parameters sampled independently across their ranges.")

@@ -54,7 +54,7 @@ one value per region. Its other columns are left out.
 function load_region_file(path::AbstractString, n_regions::Integer)
     table, header = readdlm(path, ',', Any; header = true)
     size(table, 1) == n_regions || error("$path has $(size(table, 1)) regions, the network $n_regions")
-    columns = [(Symbol(name), k) for (k, name) in enumerate(vec(header)) if Symbol(name) in GA_PARAM_ORDER]
+    columns = [(Symbol(name), k) for (k, name) in enumerate(vec(header)) if Symbol(name) in param_order()]
     isempty(columns) && error("$path has no model parameters")
     return Dict(name => Float64.(table[:, k]) for (name, k) in columns)
 end
@@ -88,10 +88,10 @@ function regional_parameters(base::MassModelParameters, n_regions::Integer,
     length(h.map_scaling) == length(h.map_parameters) ||
         throw(ArgumentError("give one map scaling value per map parameter"))
     for name in [h.spread_parameters; h.map_parameters]
-        name in GA_PARAM_ORDER || throw(ArgumentError("unknown model parameter $name"))
+        name in param_order() || throw(ArgumentError("unknown model parameter $name"))
     end
 
-    values = Dict(name => fill(getfield(base, name), n_regions) for name in GA_PARAM_ORDER)
+    values = Dict(name => fill(getfield(base, name), n_regions) for name in param_order())
     isempty(h.region_file) || merge!(values, load_region_file(h.region_file, n_regions))
 
     rng = Xoshiro(h.seed)
@@ -108,7 +108,7 @@ function regional_parameters(base::MassModelParameters, n_regions::Integer,
         end
     end
 
-    return [MassModelParameters(; (name => values[name][i] for name in GA_PARAM_ORDER)...)
+    return [MassModelParameters(base; (name => values[name][i] for name in param_order())...)
             for i in 1:n_regions]
 end
 

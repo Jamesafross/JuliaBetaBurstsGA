@@ -3,7 +3,8 @@
 #
 # Every region runs the single-region model the GA fits
 # (src/model/mass_model.jl), with its own noise, and by default the same
-# parameters (see regional_heterogeneity.jl for regional differences). Region i also receives a
+# parameters (see regional_heterogeneity.jl for regional differences), with
+# two populations or three. Region i also receives a
 # long-range excitatory input
 #
 #     long_range_input_i(t) = global_coupling * Σ_j weight_ij * rE_j(t - delay_ij)
@@ -102,6 +103,20 @@ one of them (see network_plasticity.jl).
 end
 
 """
+The same with the third population S. S gets no long-range input of its own: like the rest of the
+region it feels the input through its own E population.
+"""
+@inline function region_drift(u::SVector{21,Float64}, params, long_range_input::Float64,
+                              extra_κSEI::Float64, extra_η_0E::Float64, settings::NetworkSettings)
+    du = mass_model_drift(u, params)
+    extra_pEE = params.αEE * settings.coupling_to_excitatory * long_range_input
+    extra_pIE = params.αIE * settings.coupling_to_inhibitory * long_range_input
+    extra_pEI = params.αEI * extra_κSEI * u[2]
+    return du + SVector{21,Float64}(0, 0, extra_η_0E / params.τE, 0, extra_pEE, 0, extra_pIE, 0, extra_pEI, 0, 0, 0, 0, 0,
+                                    0, 0, 0, 0, 0, 0, 0)
+end
+
+"""
     whole_steps(interval_ms, dt, name) -> Int
 
 How many integration steps make up `interval_ms`; an error (naming the
@@ -118,15 +133,25 @@ end
     parameter_columns(region_params) -> NamedTuple
 
 The parameters of all regions as one vector per parameter (`κSEE[i]` is region
-`i`'s), the layout the integration loop reads them in. Only the two-population
-ones (`GA_PARAM_ORDER`): the network has no third population, and reading more
-than 32 parameters a region makes each step many times slower.
+`i`'s), the layout the integration loop reads them in. S's parameters are only there if a region
+has the third population.
 """
-parameter_columns(region_params::Vector{MassModelParameters}) =
-    NamedTuple(name => [getfield(params, name) for params in region_params] for name in GA_PARAM_ORDER)
+function parameter_columns(region_params::Vector{MassModelParameters})
+    names = any(has_third_population, region_params) ? ALL_PARAMS : GA_PARAM_ORDER
+    return NamedTuple(name => [getfield(params, name) for params in region_params] for name in names)
+end
 
-"""Region `i`'s parameters from `parameter_columns`."""
-@inline region_parameters(columns::NamedTuple, i::Integer) = map(column -> @inbounds(column[i]), columns)
+"""
+Region `i`'s parameters from `parameter_columns`. Written out one by one when compiled, because
+`map` over more than 32 columns makes each step many times slower.
+"""
+@generated function region_parameters(columns::NamedTuple{names}, i::Integer) where {names}
+    values = [:(@inbounds columns[$k][i]) for k in eachindex(names)]
+    return quote
+        $(Expr(:meta, :inline))      # `@inline` in front of a @generated function does nothing
+        NamedTuple{names}(($(values...),))
+    end
+end
 
 """
 A network in the middle of a simulation: made by `start_network`, moved on
@@ -134,15 +159,16 @@ one integration step at a time by `step_network!`.
 
 - `region_params`, `connections`, `settings`: what is simulated.
 - `param_columns`: `region_params` as one vector per parameter.
-- `states`: regions × the 14 state variables (columns in the order of
-  `MASS_MODEL_STATE_NAMES`).
+- `states`: regions × state variables, 14 or, with the third population, 21 (columns in the
+  order of `state_names`).
 - `rate_history`: past excitatory rates, coupling steps × regions, a ring
   buffer long enough for the longest delay. Every value is stored twice, one
   buffer length apart, so that looking back from the second copy never has to
   wrap around.
 - `long_range_input`: the current long-range input to each region.
 - `extra_κSEI`, `extra_η_0E`: added to each region's κSEI and η_0E (plasticity).
-- `noise_E`, `noise_I`: the noise of the current step.
+- `noise_E`, `noise_I`, `noise_S`: the noise of the current step (`noise_S` is only drawn
+  with the third population, so other networks get the same noise as before it existed).
 - `step`: integration steps done so far.
 
 The regions are kept in columns, not one state vector per region, so that the
@@ -161,6 +187,7 @@ mutable struct RunningNetwork{Columns<:NamedTuple}
     const extra_η_0E::Vector{Float64}
     const noise_E::Vector{Float64}
     const noise_I::Vector{Float64}
+    const noise_S::Vector{Float64}
     const rng::Xoshiro
     step::Int
 end
@@ -190,14 +217,15 @@ function start_network(params, connectome::Connectome, settings::NetworkSettings
     if start_states === nothing
         states = random_start_states(region_params, settings.dt, rng)
     else
-        size(start_states) == (n_regions, 14) ||
-            throw(ArgumentError("start_states must be $n_regions regions × 14 state variables"))
+        n_variables = maximum(number_of_states, region_params)
+        size(start_states) == (n_regions, n_variables) ||
+            throw(ArgumentError("start_states must be $n_regions regions × $n_variables state variables"))
         states = copy(start_states)
     end
     rate_history = repeat(states[:, 1]', 2 * (connections.longest_delay_steps + 1))
     return RunningNetwork(region_params, parameter_columns(region_params), connections, settings,
                           steps_per_coupling_update, states, rate_history,
-                          (zeros(n_regions) for _ in 1:5)..., rng, 0)
+                          (zeros(n_regions) for _ in 1:6)..., rng, 0)
 end
 
 """
@@ -209,21 +237,25 @@ drawn as in the single-region simulations. If the regions all started from rest 
 ring together, which looks like connectivity until it has died away.
 """
 function random_start_states(region_params::AbstractVector, dt::Real, rng::AbstractRNG)
-    settled = Dict(params => settled_state(params, dt) for params in unique(region_params))
+    n_variables = maximum(number_of_states, region_params)
+    settled = Dict(params => settled_state(params, dt, n_variables) for params in unique(region_params))
     states = reduce(vcat, [permutedims(settled[params]) for params in region_params])
     states .*= 0.5 .+ rand(rng, size(states)...)
     states[:, 13:14] .= randn(rng, size(states, 1), 2)
+    n_variables == 21 && (states[:, 21] .= randn(rng, size(states, 1)))
     return states
 end
 
 """
 Mean state of one region without coupling, over the second half of 4 s started from rest
-(always the same noise). At rest, all zeros, if the region blows up.
+(always the same noise). At rest, all zeros, if the region blows up. Filled up with zeros to
+`n_variables`, for a region without the third population in a network that has it.
 """
-function settled_state(params, dt::Real)
-    _, states = run_mass_model_states(zeros(14), dt, 4000.0, params; rng = Xoshiro(0))
+function settled_state(params, dt::Real, n_variables::Integer)
+    _, states = run_mass_model_states(zeros(number_of_states(params)), dt, 4000.0, params; rng = Xoshiro(0))
     settled = vec(mean(view(states, size(states, 1) ÷ 2 + 1:size(states, 1), :); dims = 1))
-    return all(isfinite, settled) ? settled : zeros(14)
+    all(isfinite, settled) || return zeros(n_variables)
+    return [settled; zeros(n_variables - length(settled))]
 end
 
 """
@@ -266,39 +298,48 @@ One Euler-Maruyama step of every region, updating the long-range input
 first when it is due (every `coupling_step_ms`).
 """
 function step_network!(network::RunningNetwork)
-    (; param_columns, settings, noise_E, noise_I, rng) = network
+    (; param_columns, settings, noise_E, noise_I, noise_S, rng) = network
     network.step % network.steps_per_coupling_update == 0 && update_long_range_input!(network)
     for i in eachindex(noise_E, noise_I)
         noise_E[i], noise_I[i] = randn(rng), randn(rng)
     end
-    step_regions!(network.states, param_columns, network.long_range_input, network.extra_κSEI,
-                  network.extra_η_0E, noise_E, noise_I, settings)
+    if size(network.states, 2) == 21
+        randn!(rng, noise_S)
+        step_regions!(network.states, Val(21), param_columns, network.long_range_input, network.extra_κSEI,
+                      network.extra_η_0E, noise_E, noise_I, noise_S, settings)
+    else
+        step_regions!(network.states, Val(14), param_columns, network.long_range_input, network.extra_κSEI,
+                      network.extra_η_0E, noise_E, noise_I, noise_S, settings)
+    end
     network.step += 1
     return network
 end
 
 """
-The Euler-Maruyama step itself, for all regions. The regions do not depend on
-each other within a step, which `@simd ivdep` tells the compiler.
+The Euler-Maruyama step itself, for all regions, compiled for each number of state variables `N`.
+The regions do not depend on each other within a step, which `@simd ivdep` tells the compiler.
 """
-function step_regions!(states, param_columns, long_range_input, extra_κSEI, extra_η_0E,
-                       noise_E, noise_I, settings::NetworkSettings)
+function step_regions!(states, ::Val{N}, param_columns, long_range_input, extra_κSEI, extra_η_0E,
+                       noise_E, noise_I, noise_S, settings::NetworkSettings) where {N}
     dt = settings.dt
     sqrt_dt = sqrt(dt)
     @inbounds @simd ivdep for i in axes(states, 1)
-        u = SVector{14,Float64}(ntuple(variable -> @inbounds(states[i, variable]), Val(14)))
+        u = SVector{N,Float64}(ntuple(variable -> @inbounds(states[i, variable]), Val(N)))
         params = region_parameters(param_columns, i)
-        noise = SVector{14,Float64}(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-                                    params.σE * sqrt_dt * noise_E[i], params.σI * sqrt_dt * noise_I[i])
-        next = u + dt * region_drift(u, params, long_range_input[i], extra_κSEI[i], extra_η_0E[i], settings) + noise
-        Base.Cartesian.@nexprs 14 variable -> states[i, variable] = next[variable]
+        next = u + dt * region_drift(u, params, long_range_input[i], extra_κSEI[i], extra_η_0E[i], settings)
+        Base.Cartesian.@nexprs 12 variable -> states[i, variable] = next[variable]
+        states[i, 13] = next[13] + params.σE * sqrt_dt * noise_E[i]
+        states[i, 14] = next[14] + params.σI * sqrt_dt * noise_I[i]
+        if N == 21      # the third population
+            Base.Cartesian.@nexprs 6 k -> states[i, 14 + k] = next[14 + k]
+            states[i, 21] = next[21] + params.σS * sqrt_dt * noise_S[i]
+        end
     end
     return states
 end
 
-"""The state of region `i`, in the order of `MASS_MODEL_STATE_NAMES`."""
-region_state(network::RunningNetwork, i::Integer) =
-    SVector{14,Float64}(ntuple(variable -> network.states[i, variable], Val(14)))
+"""The state of region `i`, in the order of `state_names`."""
+region_state(network::RunningNetwork, i::Integer) = SVector{size(network.states, 2),Float64}(view(network.states, i, :))
 
 """
     simulate_network(params, connectome, settings; weights, seed, mean_rate_E = nothing,

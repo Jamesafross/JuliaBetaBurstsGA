@@ -459,6 +459,11 @@ the differences between regions.
   from the one in the config. It is ranked by the whole network's fitness. r does not see how
   strong the FC is, so with `fc_weight` alone
   expect the fitted value to be uncertain; with `fc_ssim_weight` above 0 the size counts too.
+- **Without coupling first.** With `--fit.start_global_coupling=0` (and `fc_weight` 0, the default) the regions are 78
+  separate nodes, so nothing holds back how far they may differ: `start_sigma` can be 0.03 and
+  `difference_weight` lower. Then couple the regions it found with
+  `--heterogeneity.region_file=<out_dir>/generations/Gen<g>/Phenotype1/regional_parameters.csv`. Choose the
+  parameters with a sweep around the node ([Parameter sweep and analysis](@ref), "Combinations").
 - **Which parameters.** Regions with different beta frequencies lose their FC, so
   the parameters should change the bursts and not the frequency. That depends on
   the node: `./run scripts/regional_parameter_check.jl` tries every parameter

@@ -11,8 +11,8 @@
 #                              -v: also the settings each program was started with and the end of its output
 #   cloud/gcp.sh log [K]       follow per_recording.txt, or GA_data_rec<K>/console.txt (K = pooled: GA_data_pooled;
 #                              or a folder name, e.g. GA_data_threshold_pooled)
-#   cloud/gcp.sh pull          copy GA_data*_rec*/, GA_data*_pooled/, FC_fit*/, Network_fit*/ and the sweeps
-#                              (Network_data/sweep_*/) back here (only what changed),
+#   cloud/gcp.sh pull          copy GA_data*_rec*/, GA_data*_pooled/, FC_fit*/, Network_fit*/, Sweep_data*/ and the network
+#                              sweeps (Network_data/sweep_*/) back here (only what changed),
 #                              and any MEG reference file (meg_data/real_data_*.txt) that is missing here
 #   cloud/gcp.sh fc-fit [ARGS] (re)start programs/fc_fit.jl on the VM next to the GA, at low priority, with
 #                              these ARGS (default: the MICA-MICs Schaefer 100 fit to the fMRI FC, from the
@@ -34,6 +34,12 @@
 #                              (add "--sweep.homotopic_boost=[0,0.1,0.2]" to repeat it at several homotopic boosts)
 #   cloud/gcp.sh sweep-log     follow the sweep's output
 #   cloud/gcp.sh sweep-halt    stop the sweep (anything else carries on)
+#   cloud/gcp.sh param-sweep [ARGS]   (re)start programs/sweep.jl on the VM: many single nodes with all the
+#                              parameters changed at once, e.g. in a box around the best node of a GA run on the VM:
+#                              `param-sweep --sweep.center=GA_data_three_pooled --sweep.width=0.1 --sweep.out_dir=Sweep_data_three`.
+#                              Carries on if that folder exists. Then pull and run scripts/param_interactions.py
+#   cloud/gcp.sh param-sweep-log    follow its output
+#   cloud/gcp.sh param-sweep-halt   stop it (anything else carries on)
 #   cloud/gcp.sh clean [RUNS]  list the run folders on the VM (size, date), or delete the ones given by name,
 #                              pattern in quotes or number, after asking (scripts/clean_runs.py; run that
 #                              itself for this computer's). Whatever is in use is refused
@@ -463,7 +469,7 @@ pull_results() {
         [ -f "$marker" ] && tidied+=("--exclude=/Network_data/$(basename "$(dirname "$marker")")/")
     done
     rsync -avz ${tidied[@]+"${tidied[@]}"} --include="GA_data*_rec*/***" --include="GA_data*_pooled/***" --include="FC_fit*/***" \
-        --include="Network_fit*/***" \
+        --include="Network_fit*/***" --include="Sweep_data*/***" \
         --include="Network_data/" --include="Network_data/sweep_*/" --include="Network_data/sweep_*/***" \
         --exclude="*" "$SSH_HOST:$VM_REPO/" "$repo_dir/"
     # The MEG reference the runs were scored against, which the plots need. Only
@@ -473,7 +479,7 @@ pull_results() {
         --include="threshold_settings.toml" --exclude="*" \
         "$SSH_HOST:$VM_REPO/meg_data/" "$repo_dir/meg_data/"
     rsync -avz "$SSH_HOST:$VM_REPO/per_recording.txt" "$repo_dir/per_recording_cloud.txt" || true
-    echo "Copied into $repo_dir/GA_data*_rec*/, GA_data*_pooled/, FC_fit*/, Network_fit*/ and Network_data/sweep_*/"
+    echo "Copied into $repo_dir/GA_data*_rec*/, GA_data*_pooled/, FC_fit*/, Network_fit*/, Sweep_data*/ and Network_data/sweep_*/"
 }
 
 # List or delete run folders on the VM, with this computer's scripts/clean_runs.py
@@ -605,7 +611,7 @@ start_job() {
            sudo systemctl restart $service.service"
     echo "Waiting for $script to start (up to 3 minutes) ..."
     on_vm "for i in \$(seq 36); do sleep 5; \
-               tail -n 30 $VM_REPO/${name}_console.txt | grep -q '^\(Network fit\|Sweep of\|Generation \)' && break; \
+               tail -n 30 $VM_REPO/${name}_console.txt | grep -q '^\(Network fit\|Sweep of\|Parameter sweep\|Generation \)' && break; \
                systemctl is-active -q $service.service || break; \
            done; tail -n 12 $VM_REPO/${name}_console.txt; \
            systemctl is-active -q $service.service || echo '$script has STOPPED: see the error above.'"
@@ -630,6 +636,15 @@ start_sweep() {
     use_local_phenotype "$@"
     start_job network_sweep scripts/network_sweep.jl "${job_args[@]}"
     echo "Follow it with: cloud/gcp.sh sweep-log    Results: cloud/gcp.sh pull (Network_data/sweep_*/)"
+}
+
+# Single nodes with all parameters changed at once (programs/sweep.jl). The GA run it is centred on is on
+# the VM already. A sweep that is started again with the same out_dir carries on.
+start_param_sweep() {
+    require_running_vm
+    on_vm "git -C $VM_REPO pull -q --ff-only origin $GCP_BRANCH || echo 'Could not update the code on the VM: run cloud/gcp.sh setup'"
+    start_job param_sweep programs/sweep.jl "$@"
+    echo "Follow it with: cloud/gcp.sh param-sweep-log    Results: cloud/gcp.sh pull (Sweep_data*/)"
 }
 
 # ---- Budget guard: a budget that stops the VMs, not only emails -------------
@@ -781,6 +796,9 @@ case "${1:-}" in
     clean) shift; clean_vm "$@" ;;
     network-halt) require_running_vm; on_vm "sudo systemctl disable --now ga-network-fit.service" && echo "Network fit stopped; anything else carries on." ;;
     sweep)        shift; start_sweep "$@" ;;
+    param-sweep)  shift; start_param_sweep "$@" ;;
+    param-sweep-log)  require_running_vm; on_vm "tail -n 40 -f $VM_REPO/param_sweep_console.txt" ;;
+    param-sweep-halt) require_running_vm; on_vm "sudo systemctl disable --now ga-param-sweep.service" && echo "Parameter sweep stopped; anything else carries on." ;;
     sweep-log)    require_running_vm; on_vm "tail -n 40 -f $VM_REPO/network_sweep_console.txt" ;;
     sweep-halt)   require_running_vm; on_vm "sudo systemctl disable --now ga-network-sweep.service" && echo "Sweep stopped; anything else carries on." ;;
     start)  start_vm ;;

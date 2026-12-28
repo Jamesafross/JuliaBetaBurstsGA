@@ -53,6 +53,15 @@ function sweep_design(n::Integer, d::Integer; design::AbstractString = "lhs", se
     return chromosomes
 end
 
+"""The genes of the phenotype in the middle of a sweep: a phenotype file, or the best one of a run or `Gen<g>` folder."""
+function sweep_center(path::AbstractString)
+    params, file = load_phenotype_parameters(path)
+    has_third_population(params) && length(param_order()) < length(ALL_PARAMS) &&
+        throw(ArgumentError("$file has a third population: add --genotype.populations=3"))
+    log_info("Sweep around $file")
+    return chromosome_from_json(file, dirname(file))
+end
+
 """
     sweep_settings_from_config(cfg; project_root) -> NamedTuple
 
@@ -70,7 +79,7 @@ function sweep_settings_from_config(cfg::AbstractDict; project_root::AbstractStr
     solver_cfg["solver"]["trial_duration_ms"] = trial_duration
 
     out_dir = path_in_project(project_root, sweep["out_dir"])
-    center = isempty(sweep["center"]) ? nothing : chromosome_from_json(sweep["center"], project_root)
+    center = isempty(sweep["center"]) ? nothing : sweep_center(path_in_project(project_root, sweep["center"]))
     vary = isempty(sweep["vary"]) ? trues(length(fitted_params())) :
            [string(name) in sweep["vary"] for name in fitted_params()]
     any(vary) || throw(ArgumentError("sweep.vary names none of the parameters"))
@@ -123,6 +132,37 @@ end
 sweep_seed(settings, i) = settings.common_noise ? hash((settings.seed, "sweep noise")) :
                                                   hash((settings.seed, "sweep noise", i))
 
+"""
+What a sweep measures about a node's rhythm, next to its bursts:
+
+- `peak_frequency`: where the spectrum of the output above 8 Hz has its highest peak (Hz);
+- `beta_share`: `beta_rhythm_share`, near 1 when the main rhythm is beta, near 0 when it is faster;
+- `decay_rate`: how fast its slowest oscillation dies away without noise (per second, `leading_mode`):
+  near 0 is the onset of a rhythm of its own, below 0 past it.
+"""
+const RHYTHM_MEASURES = (:peak_frequency, :beta_share, :decay_rate)
+
+"""
+    rhythm_measures(params, signals, fs) -> NamedTuple of RHYTHM_MEASURES
+
+`signals` is trials × time at `fs` Hz, before the output filter, so that rhythms above it count.
+"""
+function rhythm_measures(params, signals::AbstractMatrix, fs::Real)
+    beta = get(fitness_options, :e_beta_band, (13.0, 30.0))
+    window = min(size(signals, 2), round(Int, 2 * fs))
+    spectra = [welch_pgram(trial .- mean(trial), window, window ÷ 2; fs) for trial in eachrow(signals)]
+    frequencies = freq(first(spectra))
+    spectrum = mean(power.(spectra))
+    above_8 = findall(>=(8), frequencies)
+    modes = filter(!isnothing, [leading_mode(params, point) for point in find_fixed_points(params)])
+    return (peak_frequency = frequencies[above_8[argmax(spectrum[above_8])]],
+            beta_share = mean(beta_rhythm_share(trial, fs, beta) for trial in eachrow(signals)),
+            decay_rate = isempty(modes) ? NaN : minimum(mode.decay_rate for mode in modes))
+end
+
+"""NaN for each rhythm measure (for phenotypes that blew up)."""
+no_rhythm() = NamedTuple{RHYTHM_MEASURES}((NaN, NaN, NaN))
+
 """A NaN for every burst statistic (for phenotypes that produced none)."""
 no_burst_stats() = NamedTuple{keys(BURST_STAT_SUFFIXES)}(ntuple(_ -> NaN, length(BURST_STAT_SUFFIXES)))
 
@@ -131,36 +171,38 @@ no_burst_stats() = NamedTuple{keys(BURST_STAT_SUFFIXES)}(ntuple(_ -> NaN, length
 
 Simulate one phenotype and compute its burst statistics (written to
 `phenotype_dir` as in the GA). Returns `status` ("ok", "blew_up", "no_bursts" or
-"bursts_failed"), the mean of each statistic over trials, the number of trials
+"bursts_failed"), the mean of each statistic over trials, its `rhythm_measures`, the number of trials
 with bursts, and the fitness against the MEG data when it can be computed.
 """
 function sweep_phenotype(phenotype::Phenotype, phenotype_dir::AbstractString, settings; seed)
     solver = settings.solver_parameters
     mkpath(phenotype_dir)
-    signals, e_beta = simulate_trials(phenotype, solver, 1:solver.num_trials; seed)
+    signals, e_beta = simulate_unfiltered_trials(phenotype, solver, 1:solver.num_trials; seed)
     write_e_beta(phenotype_dir, e_beta)
     write_near_hopf(phenotype_dir, near_hopf_of(phenotype))
     n_blown_up = count(trial -> !all(isfinite, trial), eachrow(signals))
-    n_blown_up > 0 && return (status = "blew_up", means = no_burst_stats(), n_valid = 0, fitness = NaN,
+    n_blown_up > 0 && return (status = "blew_up", means = no_burst_stats(), rhythm = no_rhythm(), n_valid = 0, fitness = NaN,
                               msg = "$n_blown_up/$(solver.num_trials) trials blew up")
+    rhythm = rhythm_measures(phenotype.params, signals, settings.sampling_rate)
+    filter_output!(signals, settings.sampling_rate)
     stats = try
         save_phenotype_bursts(phenotype_dir, signals, settings.sampling_rate, burst_options)
     catch e
         log_info("$(phenotype_dir): burst detection FAILED: $(sprint(showerror, e))")
-        return (status = "bursts_failed", means = no_burst_stats(), n_valid = 0, fitness = NaN,
+        return (status = "bursts_failed", means = no_burst_stats(), rhythm, n_valid = 0, fitness = NaN,
                 msg = first(sprint(showerror, e), 120))
     end
     finite_mean(values) = (finite = filter(isfinite, values); isempty(finite) ? NaN : mean(finite))
     means = NamedTuple{keys(BURST_STAT_SUFFIXES)}(
         map(name -> finite_mean(getproperty(stats, name)), keys(BURST_STAT_SUFFIXES)))
     n_valid = count(isfinite, stats.duration)
-    n_valid == 0 && return (status = "no_bursts", means, n_valid, fitness = NaN, msg = "")
+    n_valid == 0 && return (status = "no_bursts", means, rhythm, n_valid, fitness = NaN, msg = "")
     fitness = try
         fitness_total(fitness_terms(settings.meg_data_dir, phenotype_dir; fitness_options...))
     catch
         NaN
     end
-    return (status = "ok", means, n_valid, fitness, msg = "")
+    return (status = "ok", means, rhythm, n_valid, fitness, msg = "")
 end
 
 """Save a sweep phenotype as JSON, with its sweep index and outcome."""
@@ -170,6 +212,9 @@ function save_sweep_json(phenotype::Phenotype, path::AbstractString, result, i)
     data["status"] = result.status
     data["n_valid_trials"] = result.n_valid
     data["message"] = result.msg
+    for (name, value) in pairs(result.rhythm)
+        data[string(name)] = isfinite(value) ? value : nothing     # JSON has no NaN
+    end
     open(io -> JSON3.pretty(io, data), path, "w")
 end
 
@@ -197,13 +242,13 @@ function run_sweep!(settings; io::IO = stdout)
     println(io, "$(Threads.nthreads()) threads, $n_concurrent phenotype$(n_concurrent == 1 ? "" : "s") ",
             "at a time  ·  output $out_dir")
     println(io, lpad("#", 7), "  ", rpad("status", 10), lpad("dur", 8), lpad("pow", 8),
-            lpad("rate", 8), lpad("valid", 7), lpad("fitness", 9), lpad("time", 8), lpad("ETA", 9))
+            lpad("rate", 8), lpad("Hz", 7), lpad("valid", 7), lpad("fitness", 9), lpad("time", 8), lpad("ETA", 9))
     flush(io)
 
     csv = joinpath(out_dir, "sweep_results.csv")
     stat_names = keys(BURST_STAT_SUFFIXES)
     if !isfile(csv)
-        header = ["index", "status", "n_valid", "fitness", string.(stat_names)..., string.(param_order())...]
+        header = ["index", "status", "n_valid", "fitness", string.(stat_names)..., string.(RHYTHM_MEASURES)..., string.(param_order())...]
         open(file -> println(file, join(header, ",")), csv, "w")
     end
 
@@ -222,7 +267,7 @@ function run_sweep!(settings; io::IO = stdout)
                 sweep_phenotype(phenotype, phenotype_dir, settings; seed = sweep_seed(settings, i))
             catch e
                 log_info("Sweep phenotype $i FAILED: $(sprint(showerror, e))")
-                (status = "error", means = no_burst_stats(), n_valid = 0, fitness = NaN,
+                (status = "error", means = no_burst_stats(), rhythm = no_rhythm(), n_valid = 0, fitness = NaN,
                  msg = first(sprint(showerror, e), 120))
             end
             isfinite(result.fitness) && push!(phenotype.fitness_history, result.fitness)
@@ -231,13 +276,14 @@ function run_sweep!(settings; io::IO = stdout)
                 save_sweep_json(phenotype, joinpath(phenotype_dir, "phenotype$i.json"), result, i)
                 open(csv, "a") do file
                     println(file, join(Any[i, result.status, result.n_valid, result.fitness,
-                                           values(result.means)..., phenotype.param_vec...], ","))
+                                           values(result.means)..., values(result.rhythm)..., phenotype.param_vec...], ","))
                 end
                 elapsed = time() - start_time
                 eta = fmt_duration(elapsed / done * (length(todo) - done))
                 means = result.means
                 println(io, lpad(i, 7), "  ", rpad(result.status, 10), lpad(fmt(means.duration), 8),
                         lpad(fmt(means.power), 8), lpad(fmt(means.num_bursts), 8),
+                        lpad(fmt(result.rhythm.peak_frequency), 7),
                         lpad("$(result.n_valid)/$(solver.num_trials)", 7), lpad(fmt(result.fitness), 9),
                         lpad(fmt_duration(time() - phenotype_start), 8), lpad(eta, 9))
                 flush(io)
@@ -247,6 +293,6 @@ function run_sweep!(settings; io::IO = stdout)
     end
     foreach(wait, workers)
     println(io, "Sweep finished: $(n_done[]) phenotypes in $(fmt_duration(time() - start_time)). ",
-            "Analyse with: python scripts/param_associations.py $out_dir")
+            "Analyse with: python3 scripts/param_interactions.py $out_dir")
     return csv
 end

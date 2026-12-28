@@ -26,7 +26,7 @@ Until 27 Dec 2026 this file reported r 0.60-0.62 at G 1. That was the network's 
 ringing together from rest, which the 2 s warm-up of the time left in the output, not connectivity.
 
 `three_populations.json`: a node with the third population, S (`[genotype] populations = 3`), I-I gap
-junctions only. For the single node, not the network. Not a GA result either: a short search on
+junctions only. Not a GA result: a short search on
 28 Dec 2026 (about 1100 nodes) within `THREE_POPULATION_BOUNDS`, asking for a beta rhythm near its onset and bursts like the
 MEG's typical region (210 ms, amplitude 0.52, 1.1 per second with the threshold method). On fresh noise (3 x 240 s):
 

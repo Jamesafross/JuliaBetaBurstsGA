@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # What a job service on the VM runs (installed by `cloud/gcp.sh network-fit`
-# or `cloud/gcp.sh sweep`): one Julia program next to the GA runs.
+# `cloud/gcp.sh sweep` or `param-sweep`): one Julia program next to the GA runs.
 #
 #   run_job_on_vm.sh NAME SCRIPT
 #
@@ -26,7 +26,8 @@ args=""
 threads="${JOB_THREADS:-auto}"
 console="${name}_console.txt"
 
-if [[ "$args" != *"--model.phenotype"* ]]; then
+# (programs/sweep.jl has no network: it is told its phenotype by --sweep.center)
+if [[ "$args" != *"--model.phenotype"* && "$script" != programs/sweep.jl ]]; then
     latest=""
     for gen_dir in $(ls -d GA_data_pooled/generations/Gen* 2> /dev/null | sort -V); do
         [ -f "$gen_dir/gen_info.json" ] && latest="$gen_dir"

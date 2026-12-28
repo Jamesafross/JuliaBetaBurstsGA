@@ -63,6 +63,12 @@ let solver = burst_config["solver"],
         keep_output_band_of_run!(burst_config, project_path(network_config["fit"]["out_dir"]); args = ARGS)
     set_output_currents!(solver["output_currents"])
     set_output_band!(solver["output_band"])
+
+    # regions have a third population if the starting phenotype has one
+    if ispath(phenotype_path)
+        set_populations!(has_third_population(first(load_phenotype_parameters(phenotype_path))) ? 3 : 2)
+        check_parameter_names(network_config, param_order())
+    end
 end
 
 """

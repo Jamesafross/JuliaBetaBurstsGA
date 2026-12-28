@@ -140,7 +140,7 @@ run_line() {
 # ---- The VM ------------------------------------------------------------------
 read -r load _ < /proc/loadavg
 going=""
-for service in ga-runs ga-fc-fit ga-network-fit ga-network-sweep; do
+for service in ga-runs ga-fc-fit ga-network-fit ga-network-sweep ga-param-sweep; do
     systemctl is-active -q $service.service && going=1
 done
 if [ -n "$going" ]; then
@@ -197,6 +197,7 @@ other_program() {   # NAME SERVICE CONSOLE ARGS_FILE
 other_program "FC fit"      ga-fc-fit.service        fc_fit_console.txt        fc_fit_args
 other_program "Network fit" ga-network-fit.service   network_fit_console.txt   network_fit_args
 other_program "Sweep"       ga-network-sweep.service network_sweep_console.txt network_sweep_args
+other_program "Parameter sweep" ga-param-sweep.service param_sweep_console.txt param_sweep_args
 
 # ---- Run folders that the latest start did not use ---------------------------
 title="Older GA runs"

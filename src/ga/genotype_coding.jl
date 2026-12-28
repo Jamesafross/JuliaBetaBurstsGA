@@ -54,7 +54,7 @@ const FIXED_PARAMS = Dict{Symbol,Float64}()
 const POPULATIONS = Ref(2)
 
 """The parameters of the model in use, in order: `GA_PARAM_ORDER`, then S's if there are three populations."""
-param_order() = POPULATIONS[] == 3 ? (GA_PARAM_ORDER..., THIRD_POPULATION_PARAMS...) : GA_PARAM_ORDER
+param_order() = POPULATIONS[] == 3 ? ALL_PARAMS : GA_PARAM_ORDER
 
 """
     set_populations!(n) -> n
