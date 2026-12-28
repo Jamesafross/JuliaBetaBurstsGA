@@ -7,7 +7,8 @@
 #   cloud/gcp.sh run [ARGS]    (re)start programs/per_recording.jl on the VM with these ARGS, e.g.
 #                              `run pooled --ga.num_trials=96` (runs already going stop and carry on later);
 #                              --output.out_dir=GA_data_NAME makes a fresh run in GA_data_NAME_pooled/ (or _rec<K>/)
-#   cloud/gcp.sh status        is the VM running, was it pre-empted, which generation each run is at
+#   cloud/gcp.sh status [-v]   is the VM on, what is running, which generation each run is at, was it pre-empted;
+#                              -v: also the settings each program was started with and the end of its output
 #   cloud/gcp.sh log [K]       follow per_recording.txt, or GA_data_rec<K>/console.txt (K = pooled: GA_data_pooled;
 #                              or a folder name, e.g. GA_data_threshold_pooled)
 #   cloud/gcp.sh pull          copy GA_data*_rec*/, GA_data*_pooled/, FC_fit*/, Network_fit*/ and the sweeps
@@ -380,41 +381,64 @@ start_runs() {
     echo "Check with: cloud/gcp.sh status   (or cloud/gcp.sh log)"
 }
 
+# "9 days ago" for a time as gcloud writes it (2026-12-19T16:30:55.313-08:00).
+time_ago() {
+    local at seconds
+    at="$(date -d "$1" +%s 2> /dev/null)" || { echo "$1"; return; }
+    seconds=$(($(date +%s) - at))
+    if   [ $seconds -lt 3600 ];   then echo "$((seconds / 60)) min ago"
+    elif [ $seconds -lt 172800 ]; then echo "$((seconds / 3600)) h ago"
+    else echo "$((seconds / 86400)) days ago"; fi
+}
+
+# show_status [-v]: the VM here, and what runs on it with cloud/status_on_vm.sh.
 show_status() {
-    local state
-    state="$(vm_state)"
-    local machine=""
-    [ "$state" != "NONE" ] && machine="$(gcloud_vm describe "$GCP_VM" \
-        --format="value(machineType.basename(),scheduling.provisioningModel)" | tr '\t' ' ')"
-    echo "VM $GCP_VM (${machine:-not made}, $GCP_ZONE): $state"
-    gcloud compute operations list --project="$GCP_PROJECT" \
-        --filter="operationType=compute.instances.preempted AND targetLink~/$GCP_VM\$" \
-        --format="value(insertTime)" --sort-by=~insertTime --limit=3 2> /dev/null |
-        sed 's/^/  pre-empted at /'
-    if [ "$state" = "RUNNING" ]; then
-        on_vm "systemctl is-active ga-runs.service | sed 's/^/  runs: /'; \
-               systemctl is-enabled -q ga-fc-fit.service 2> /dev/null && \
-                   { systemctl is-active ga-fc-fit.service | sed 's/^/  FC fit: /'; \
-                     grep -a '^Generation ' $VM_REPO/fc_fit_console.txt | tail -n 1 | sed 's/^/    /'; }; \
-               systemctl is-enabled -q ga-network-fit.service 2> /dev/null && \
-                   { systemctl is-active ga-network-fit.service | sed 's/^/  network fit: /'; \
-                     grep -a '^Generation ' $VM_REPO/network_fit_console.txt | tail -n 1 | sed 's/^/    /'; }; \
-               systemctl is-enabled -q ga-network-sweep.service 2> /dev/null && \
-                   { systemctl is-active ga-network-sweep.service | sed 's/^/  sweep: /'; \
-                     tail -c 400 $VM_REPO/network_sweep_console.txt | tr '\\r' '\\n' | grep -a . | tail -n 1 | sed 's/^/    /'; }; \
-               echo \"  started with: per_recording.jl \$(cat ~/ga_run_args 2> /dev/null)\"; \
-               grep -aE '^(Starting|Fitting) ' $VM_REPO/per_recording.txt | tail -n 1 | sed 's/^/  /'; \
-               systemctl is-active -q ga-runs.service || \
-                   { echo '  not going; the end of per_recording.txt:'; \
-                     tail -n 8 $VM_REPO/per_recording.txt | tr -d '\\000' | sed 's/^/    /'; }; \
-               echo '  latest generation of each folder (also runs not going now):'; \
-               for d in $VM_REPO/GA_data*_rec*/ $VM_REPO/GA_data*_pooled/; do \
-                   [ -d \"\$d/generations\" ] || continue; \
-                   echo \"    \$(basename \$d): \$(ls \$d/generations | sort -V | tail -n 1)\"; \
-               done; uptime"
-    elif [ "$state" = "TERMINATED" ]; then
-        echo "  Switched off (pre-empted, finished, or stopped). cloud/gcp.sh start carries on the runs."
+    local verbose=0 bold="" green="" red="" dim="" reset=""
+    case "${1:-}" in
+        "") ;;
+        -v|--verbose) verbose=1 ;;
+        *) echo "Usage: cloud/gcp.sh status [-v]"; exit 1 ;;
+    esac
+    if [ -t 1 ] && [ -z "${NO_COLOR:-}" ]; then
+        bold=$'\e[1m' green=$'\e[32m' red=$'\e[31m' dim=$'\e[2m' reset=$'\e[0m'
     fi
+
+    local state machine="" model="" kind="on demand"
+    state="$(vm_state)"
+    if [ "$state" = "NONE" ]; then
+        echo "No VM called $GCP_VM found (project $GCP_PROJECT). Make it with: cloud/gcp.sh create"
+        echo "(If you know it is there, gcloud may need a new login: gcloud auth login)"
+        return
+    fi
+    read -r machine model <<< "$(gcloud_vm describe "$GCP_VM" \
+        --format="value(machineType.basename(),scheduling.provisioningModel)")"
+    [ "$model" = "SPOT" ] && kind="spot"
+    local vm_line="$GCP_VM: $machine, $kind, $GCP_ZONE"
+
+    if [ "$state" = "RUNNING" ]; then
+        local settings
+        settings="$(printf '%s=%q\n' VERBOSE "$verbose" VM_LINE "$vm_line" \
+            BOLD "$bold" GREEN "$green" RED "$red" DIM "$dim" RESET "$reset")"
+        # without gcloud's "Using private SSH key" line; its other messages stay
+        on_vm "$settings"$'\n'"$(cat "$cloud_dir/status_on_vm.sh")" \
+            2> >(grep -v '^Using private SSH key' >&2) | sed '/^Using private SSH key/d'
+    elif [ "$state" = "TERMINATED" ]; then
+        printf '%s%-13s%soff (only its disk is billed). Start it, and any runs you did not halt, with: cloud/gcp.sh start\n' "$bold" VM "$reset"
+        echo "  $vm_line"
+    else
+        printf '%s%-13s%s%s: wait a minute and try again\n' "$bold" VM "$reset" "$state"
+        echo "  $vm_line"
+    fi
+
+    # Only a spot VM can be pre-empted; an on-demand one may list some from when it was spot.
+    [ "$kind" = "spot" ] || return 0
+    local at times=""
+    for at in $(gcloud compute operations list --project="$GCP_PROJECT" \
+        --filter="operationType=compute.instances.preempted AND targetLink~/$GCP_VM\$" \
+        --format="value(insertTime)" --sort-by=~insertTime --limit=3 2> /dev/null); do
+        times+="${times:+, }$(time_ago "$at")"
+    done
+    [ -z "$times" ] || printf '\n%s%-13s%s%s\n' "$bold" "Pre-empted" "$reset" "$times"
 }
 
 follow_log() {
@@ -746,7 +770,7 @@ case "${1:-}" in
     setup)  setup_vm ;;
     push)   push_data ;;
     run)    shift; start_runs "$@" ;;
-    status) show_status ;;
+    status) shift; show_status "$@" ;;
     log)    shift; follow_log "$@" ;;
     pull)   pull_results ;;
     fc-fit) shift; start_fc_fit "$@" ;;

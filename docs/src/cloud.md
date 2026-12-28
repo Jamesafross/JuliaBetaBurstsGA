@@ -137,7 +137,8 @@ To keep it on, `cloud/gcp.sh ssh` and `touch ~/ga_keep_on`.
 
 ## 6. Check on it
 
-    cloud/gcp.sh status          # VM state, last pre-emptions, latest Gen of each run
+    cloud/gcp.sh status          # is the VM on, what is running, how far each run has got
+    cloud/gcp.sh status -v       # also the settings of each run and the end of its output
     cloud/gcp.sh log             # follow per_recording.txt (Ctrl-C to stop watching)
     cloud/gcp.sh log 2           # follow GA_data_rec2/console.txt
     cloud/gcp.sh log pooled      # follow GA_data_pooled/console.txt
@@ -157,7 +158,7 @@ plots need; files you already have are left alone.
 ## 8. Pre-emption
 
 When Google takes the VM back, it is **stopped** with its disk kept, and the
-runs stop. `status` then says `TERMINATED` and lists the pre-emption time.
+runs stop. `status` then says the VM is `off` and how long ago it was pre-empted.
 Start it again with
 
     cloud/gcp.sh start
