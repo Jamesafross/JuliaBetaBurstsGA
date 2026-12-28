@@ -293,6 +293,6 @@ function run_sweep!(settings; io::IO = stdout)
     end
     foreach(wait, workers)
     println(io, "Sweep finished: $(n_done[]) phenotypes in $(fmt_duration(time() - start_time)). ",
-            "Analyse with: python scripts/param_associations.py $out_dir")
+            "Analyse with: python3 scripts/param_interactions.py $out_dir")
     return csv
 end
