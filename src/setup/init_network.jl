@@ -65,8 +65,14 @@ let solver = burst_config["solver"],
     set_output_band!(solver["output_band"])
 
     # regions have a third population if the starting phenotype has one
-    if ispath(phenotype_path)
-        set_populations!(has_third_population(first(load_phenotype_parameters(phenotype_path))) ? 3 : 2)
+    # (scripts about the MEG or the connectome run without a readable phenotype; the others stop when they load it)
+    start_params = try
+        first(load_phenotype_parameters(phenotype_path))
+    catch
+        nothing
+    end
+    if start_params !== nothing
+        set_populations!(has_third_population(start_params) ? 3 : 2)
         check_parameter_names(network_config, param_order())
     end
 end

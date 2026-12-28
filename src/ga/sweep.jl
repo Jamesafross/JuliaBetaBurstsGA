@@ -80,6 +80,9 @@ function sweep_settings_from_config(cfg::AbstractDict; project_root::AbstractStr
 
     out_dir = path_in_project(project_root, sweep["out_dir"])
     center = isempty(sweep["center"]) ? nothing : sweep_center(path_in_project(project_root, sweep["center"]))
+    not_fitted = setdiff(Symbol.(sweep["vary"]), fitted_params())
+    isempty(not_fitted) || throw(ArgumentError("sweep.vary: $(join(not_fitted, ", ")) cannot vary in a node with " *
+        "$(POPULATIONS[]) populations and genotype.gap_junctions = \"$(cfg["genotype"]["gap_junctions"])\""))
     vary = isempty(sweep["vary"]) ? trues(length(fitted_params())) :
            [string(name) in sweep["vary"] for name in fitted_params()]
     any(vary) || throw(ArgumentError("sweep.vary names none of the parameters"))
@@ -135,7 +138,8 @@ sweep_seed(settings, i) = settings.common_noise ? hash((settings.seed, "sweep no
 """
 What a sweep measures about a node's rhythm, next to its bursts:
 
-- `peak_frequency`: where the spectrum of the output above 8 Hz has its highest peak (Hz);
+- `peak_frequency`: where the spectrum of the output above 8 Hz is highest (Hz): 8 if it only
+  falls from there, so a node without a rhythm;
 - `beta_share`: `beta_rhythm_share`, near 1 when the main rhythm is beta, near 0 when it is faster;
 - `decay_rate`: how fast its slowest oscillation dies away without noise (per second, `leading_mode`):
   near 0 is the onset of a rhythm of its own, below 0 past it.

@@ -54,6 +54,8 @@ one value per region. Its other columns are left out.
 function load_region_file(path::AbstractString, n_regions::Integer)
     table, header = readdlm(path, ',', Any; header = true)
     size(table, 1) == n_regions || error("$path has $(size(table, 1)) regions, the network $n_regions")
+    of_S = [name for name in vec(header) if Symbol(name) in THIRD_POPULATION_PARAMS && !(Symbol(name) in param_order())]
+    isempty(of_S) || error("$path has $(join(of_S, ", ")), but the starting phenotype has no third population")
     columns = [(Symbol(name), k) for (k, name) in enumerate(vec(header)) if Symbol(name) in param_order()]
     isempty(columns) && error("$path has no model parameters")
     return Dict(name => Float64.(table[:, k]) for (name, k) in columns)

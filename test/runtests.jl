@@ -249,6 +249,17 @@ end
         @test run_folder_of(path) == joinpath(dir, "run") && run_folder_of(dir) === nothing
         set_populations!(2)
         @test_throws ArgumentError sweep_center(path)
+        # S's parameters can be varied around a run that has S, though the config itself says two populations
+        around_run = load_config(; use_local = false, args = ["--sweep.center=$(joinpath(dir, "run"))", "--sweep.vary=[\"κSSE\"]"])
+        @test_throws ArgumentError sweep_settings_from_config(merge(around_run, Dict("sweep" => merge(around_run["sweep"], Dict("center" => "")))); project_root = dir)
+        set_populations!(3)
+        @test count(sweep_settings_from_config(around_run; project_root = dir).vary) == 1
+        # a table of regional parameters with S's is not read into a network without S
+        table = joinpath(dir, "regions.csv")
+        write(table, "region,κSSE,duration\na,5.0,200\nb,6.0,210\n")
+        @test [q.κSSE for q in regional_parameters(p, 2, HeterogeneitySettings(region_file = table))] == [5.0, 6.0]
+        set_populations!(2)
+        @test_throws ErrorException regional_parameters(two, 2, HeterogeneitySettings(region_file = table))
         set_populations!(3)
 
         # the equations, written out with every conductance by its own name

@@ -716,6 +716,9 @@ function keep_start_params_of_fit(setup, first_gen::Integer; name::AbstractStrin
     saved = joinpath(generation_dir(setup.settings.out_dir, 1), "Phenotype1", "phenotype1.json")
     isfile(saved) || return setup
     start_params, _ = load_phenotype_parameters(saved)
+    has_third_population(start_params) == has_third_population(setup.start_params) ||
+        error("the $name in $(setup.settings.out_dir) started from a node with another number of populations than the " *
+              "phenotype given now: give the same --model.phenotype as before, or a new out_dir")
     fitted = is_regional(setup.settings) ? setup.settings.regional_parameters : setup.settings.local_parameters
     changed = [parameter for parameter in param_order() if !(parameter in fitted) &&
                !isapprox(getfield(start_params, parameter), getfield(setup.start_params, parameter); rtol = 1e-6)]
