@@ -39,6 +39,7 @@ the same `--section.key=value` overrides. Examples you can copy are in
 | `scripts/send_test_email.jl` | send one test email with the `[email]` settings, to check the SMTP login before a long run |
 | `scripts/rescore_phenotypes.jl FILE.json ...` | score saved phenotypes again on the same fresh trials, to compare runs fairly |
 | `python scripts/compare_optimisers.py` | GA vs CMA-ES progress against computing time (numpy, matplotlib) |
+| `python scripts/score_meg_recordings.py [RUN]` | each MEG recording scored against the other recordings as if it were a model, next to the run's best phenotype: how good a fitness a real person gets (numpy, matplotlib) |
 | `python scripts/plot_violins.py GEN` | violin plots by hand (numpy, matplotlib); see `--help` |
 | `python scripts/plot_abc.py [RUN] [GEN]` | ABC-SMC plots: posterior per parameter, one fitness term against another, epsilon and acceptance (numpy, matplotlib); see `--help` |
 | `python scripts/plot_fitness.py [RUN ...] [UP_TO_GEN]` | fitness by generation: best, ranks 2-5, best so far, population band, per-term panels (numpy, matplotlib); see `--help` |

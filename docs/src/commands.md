@@ -229,6 +229,9 @@ python scripts/plot_violins.py --gens 10 20 --top 5        # top 5 of each gener
 python scripts/plot_violins.py --meg-only                  # MEG data only
 python scripts/plot_violins.py --meg-only --by-recording   # one violin per MEG recording
 
+# each MEG recording scored against the others, next to the run's best phenotype (burst terms only)
+python scripts/score_meg_recordings.py GA_data_three_pooled
+
 # fitness by generation: best (bold), ranks 2-5 (thin), best so far, population
 # median + IQR, and one small panel per fitness term
 python scripts/plot_fitness.py                 # GA run, every generation so far
