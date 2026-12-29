@@ -72,6 +72,8 @@ const CONFIG_SCHEMA = Dict{String,Vector{ConfigKey}}(
                   rule = "\"all\" or \"inhibitory\""),
         # 2: E and I; 3: also S, slow inhibition (set_populations!)
         ConfigKey("populations", Int, 2; check = in((2, 3)), rule = "2 or 3"),
+        # what S receives: "all", or "excitatory" for runs started before 29 Dec 2026 (set_slow_inputs!)
+        ConfigKey("slow_inputs", String, "all"; check = in(("all", "excitatory")), rule = "\"all\" or \"excitatory\""),
     ],
     "ga" => [
         ConfigKey("num_generations", Int, REQUIRED; check = >=(1), rule = "≥ 1"),
@@ -420,6 +422,8 @@ function cross_checks(cfg)
             "sweep.vary: \"$name\" belongs to the third population, which genotype.populations = 2 leaves out")
         Symbol(name) in GAP_JUNCTION_CHOICES[cfg["genotype"]["gap_junctions"]] && push!(problems,
             "sweep.vary: \"$name\" is held at 0 by genotype.gap_junctions = \"$(cfg["genotype"]["gap_junctions"])\"")
+        Symbol(name) in SLOW_INPUT_CHOICES[cfg["genotype"]["slow_inputs"]] && push!(problems,
+            "sweep.vary: \"$name\" is held at 0 by genotype.slow_inputs = \"$(cfg["genotype"]["slow_inputs"])\"")
     end
 
     uses_excess_stats(cfg) && cfg["bursts"]["method"] != "threshold" && push!(problems,
@@ -802,6 +806,23 @@ function keep_populations_of_run!(cfg::AbstractDict, run_dir::AbstractString; ar
         throw(ArgumentError("the run in $run_dir has $populations populations: start a new one, with another " *
                             "output.out_dir, for $(cfg["genotype"]["populations"])"))
     cfg["genotype"]["populations"] = populations
+    return cfg
+end
+
+"""
+    keep_slow_inputs_of_run!(cfg, run_dir; args = String[]) -> cfg
+
+When a run is carried on, keep the `[genotype] slow_inputs` it started with: the one in
+`run_dir/config_latest.toml`, or `"excitatory"` for a run saved before S got inhibition and gap
+junctions. `--genotype.slow_inputs=all` in `args` still wins: the run then goes on with those
+parameters starting at 0. Nothing changes if `run_dir` holds no saved config (a new run).
+"""
+function keep_slow_inputs_of_run!(cfg::AbstractDict, run_dir::AbstractString; args = String[])
+    saved_path = joinpath(run_dir, "config_latest.toml")
+    isfile(saved_path) || return cfg
+    any(arg -> startswith(arg, "--genotype.slow_inputs="), args) && return cfg
+    saved_genotype = get(TOML.parsefile(saved_path), "genotype", Dict{String,Any}())
+    cfg["genotype"]["slow_inputs"] = get(saved_genotype, "slow_inputs", "excitatory")
     return cfg
 end
 

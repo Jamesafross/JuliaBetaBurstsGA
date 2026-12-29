@@ -36,7 +36,7 @@ const cfg = load_config(; args = ARGS)
 # with (width_weight 0, e_beta_weight 0, "all", "hmm" and "all" for runs started before these existed; see
 # keep_width_weight_of_run!, keep_e_beta_of_run!, keep_output_currents_of_run!,
 # keep_bursts_of_run! and keep_gap_junctions_of_run!), and always its number of
-# populations (keep_populations_of_run!).
+# populations (keep_populations_of_run!) and, unless told otherwise, what S receives (keep_slow_inputs_of_run!).
 # A sweep around a phenotype of a run (sweep.jl with sweep.center) takes all of these from that run.
 const run_with_settings =
     basename(PROGRAM_FILE) in ("restart.jl", "pipeline.jl") ? joinpath(project_root, cfg["output"]["out_dir"]) :
@@ -44,18 +44,20 @@ const run_with_settings =
         run_folder_of(path_in_project(project_root, cfg["sweep"]["center"])) : nothing
 if run_with_settings !== nothing
     for keep! in (keep_fitness_target_of_run!, keep_width_weight_of_run!, keep_e_beta_of_run!, keep_output_currents_of_run!,
-                  keep_output_band_of_run!, keep_bursts_of_run!, keep_gap_junctions_of_run!, keep_populations_of_run!)
+                  keep_output_band_of_run!, keep_bursts_of_run!, keep_gap_junctions_of_run!, keep_populations_of_run!,
+                  keep_slow_inputs_of_run!)
         keep!(cfg, run_with_settings; args = ARGS)
     end
 end
 
 # These carry on by themselves when their output folder already holds a run,
-# so they keep its output filter too.
+# so they keep its output filter and what S receives too.
 const RESUMABLE_PROGRAMS = Dict("restart.jl" => "output", "pipeline.jl" => "output", "cmaes.jl" => "cmaes",
                                 "abc.jl" => "abc", "sweep.jl" => "sweep")    # program => section with its out_dir
 if haskey(RESUMABLE_PROGRAMS, basename(PROGRAM_FILE))
     section = RESUMABLE_PROGRAMS[basename(PROGRAM_FILE)]
     keep_output_band_of_run!(cfg, joinpath(project_root, cfg[section]["out_dir"]); args = ARGS)
+    keep_slow_inputs_of_run!(cfg, joinpath(project_root, cfg[section]["out_dir"]); args = ARGS)
 end
 
 # which synaptic currents make up the model's output signal ([solver]
@@ -75,6 +77,7 @@ basename(PROGRAM_FILE) == "pipeline.jl" && cfg["genotype"]["populations"] == 3 &
 set_populations!(cfg["genotype"]["populations"])
 set_log_scaled!(cfg["genotype"]["log_scale"])
 set_gap_junctions!(cfg["genotype"]["gap_junctions"])
+set_slow_inputs!(cfg["genotype"]["slow_inputs"])
 
 const ga_settings = ga_settings_from_config(cfg; project_root)
 const sampling_rate = ga_settings.sampling_rate

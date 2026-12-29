@@ -23,7 +23,8 @@ settled_state(z::SVector{4}, p) = SVector{14,Float64}(z[1], z[2], z[3], z[4], p.
                                                       p.κSIE * z[1], p.κSIE * z[1], p.κSEI * z[2], p.κSEI * z[2],
                                                       p.κSII * z[2], p.κSII * z[2], 0.0, 0.0)
 settled_state(z::SVector{6}, p) = vcat(settled_state(z[SVector(1, 2, 3, 4)], p),
-                                       SVector{7,Float64}(z[5], z[6], p.κSSE * z[1], p.κSSE * z[1], z[5], z[5], 0.0))
+                                       SVector{9,Float64}(z[5], z[6], p.κSSE * z[1], p.κSSE * z[1], z[5], z[5], 0.0,
+                                                          p.κSSI * z[2], p.κSSI * z[2]))
 
 """
     find_fixed_points(params) -> Vector of SVectors
@@ -74,7 +75,9 @@ fixed point without oscillating, so it never stays there.
 """
 function leading_mode(params, fixed_point)
     state = settled_state(fixed_point, params)
-    kept = length(state) == 21 ? SVector{18}([1:12; 15:20]) : SVector{12}(1:12)     # not the noise, which only decays
+    # not the noise, which only decays, nor the synapses from I to S if they do nothing
+    kept = length(state) == 14 ? SVector{12}(1:12) :
+           params.κSSI == 0 ? SVector{18}([1:12; 15:20]) : SVector{20}([1:12; 15:20; 22:23])
     jacobian = zeros(length(kept), length(kept))
     for (column, j) in enumerate(kept)
         h = 1e-6 * max(1.0, abs(state[j]))
