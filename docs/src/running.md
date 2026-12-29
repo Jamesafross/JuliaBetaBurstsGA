@@ -296,8 +296,9 @@ nothing is spent on searching them, and κVII is fitted as usual. The default,
 `[genotype] populations = 3` adds a third population S to the node, slow inhibition as
 from somatostatin (SOM) cells: E excites S, S inhibits E and I, I inhibits S, and S cells
 are coupled to each other by gap junctions. I is then the
-fast, parvalbumin (PV) inhibition. S has 14 parameters (`THIRD_POPULATION_PARAMS`), so there are 39 genes, or
-37 with `gap_junctions = "inhibitory"`.
+fast, parvalbumin (PV) inhibition. S has 14 parameters, and E gets
+spike-frequency adaptation with two more ([Spike-frequency adaptation of E](adaptation.md)), so there are 41 genes, or
+39 with `gap_junctions = "inhibitory"`.
 
     ./run programs/main.jl --genotype.populations=3 --genotype.gap_junctions=inhibitory \
         --bursts.method=threshold --output.out_dir=GA_data_three

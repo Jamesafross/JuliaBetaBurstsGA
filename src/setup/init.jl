@@ -36,7 +36,8 @@ const cfg = load_config(; args = ARGS)
 # with (width_weight 0, e_beta_weight 0, "all", "hmm" and "all" for runs started before these existed; see
 # keep_width_weight_of_run!, keep_e_beta_of_run!, keep_output_currents_of_run!,
 # keep_bursts_of_run! and keep_gap_junctions_of_run!), and always its number of
-# populations (keep_populations_of_run!) and, unless told otherwise, how S is connected (keep_slow_inputs_of_run!).
+# populations (keep_populations_of_run!) and, unless told otherwise, how S is connected (keep_slow_inputs_of_run!)
+# and whether E adapts (keep_adaptation_of_run!; a new CMA-ES fit or search from an older run has adaptation).
 # A sweep around a phenotype of a run (sweep.jl with sweep.center) takes all of these from that run, and so does
 # CMA-ES started from a run folder (cmaes.jl with cmaes.start) and search.jl (search_settings_run), with its trials
 # too (keep_trials_of_run!).
@@ -60,17 +61,20 @@ if run_with_settings !== nothing
     if basename(PROGRAM_FILE) in ("cmaes.jl", "search.jl")      # a new fit, simulated like that run
         keep_trials_of_run!(cfg, run_with_settings; args = ARGS, carried_on = carried_on_run !== nothing)
         carried_on_run === nothing && update_old_fitness!(cfg, run_with_settings, todays_fitness; args = ARGS)
+    else
+        keep_adaptation_of_run!(cfg, run_with_settings; args = ARGS)
     end
 end
 
 # These carry on by themselves when their output folder already holds a run,
-# so they keep its output filter and how S is connected too.
+# so they keep its output filter, how S is connected and whether E adapts too.
 const RESUMABLE_PROGRAMS = Dict("restart.jl" => "output", "pipeline.jl" => "output", "cmaes.jl" => "cmaes",
                                 "abc.jl" => "abc", "sweep.jl" => "sweep", "search.jl" => "search")    # program => section with its out_dir
 if haskey(RESUMABLE_PROGRAMS, basename(PROGRAM_FILE))
     section = RESUMABLE_PROGRAMS[basename(PROGRAM_FILE)]
     keep_output_band_of_run!(cfg, joinpath(project_root, cfg[section]["out_dir"]); args = ARGS)
     keep_slow_inputs_of_run!(cfg, joinpath(project_root, cfg[section]["out_dir"]); args = ARGS)
+    keep_adaptation_of_run!(cfg, joinpath(project_root, cfg[section]["out_dir"]); args = ARGS)
 end
 
 # which synaptic currents make up the model's output signal ([solver]
@@ -91,11 +95,16 @@ set_populations!(cfg["genotype"]["populations"])
 set_log_scaled!(cfg["genotype"]["log_scale"])
 set_gap_junctions!(cfg["genotype"]["gap_junctions"])
 set_slow_inputs!(cfg["genotype"]["slow_inputs"])
+set_adaptation!(cfg["genotype"]["adaptation"])
 basename(PROGRAM_FILE) == "restart.jl" && cfg["genotype"]["populations"] == 3 && cfg["genotype"]["slow_inputs"] == "all" &&
     isfile(joinpath(run_with_settings, "config_latest.toml")) &&
     get(get(TOML.parsefile(joinpath(run_with_settings, "config_latest.toml")), "genotype", Dict()), "slow_inputs", "excitatory") == "excitatory" &&
     error("this run started before S had inhibition, gap junctions and fast synapses onto I: its nodes are outside the bounds of the model " *
           "with them. Start a new run (main.jl with another output.out_dir), or leave out genotype.slow_inputs=all to carry this one on as it was")
+basename(PROGRAM_FILE) == "restart.jl" && cfg["genotype"]["populations"] == 3 && cfg["genotype"]["adaptation"] &&
+    !keep_adaptation_of_run!(Dict("genotype" => Dict{String,Any}("adaptation" => true)), run_with_settings)["genotype"]["adaptation"] &&
+    error("this run started before E had adaptation: its nodes have no genes for it. Start a new run (main.jl with another " *
+          "output.out_dir), or leave out genotype.adaptation=true to carry this one on as it was")
 
 const ga_settings = ga_settings_from_config(cfg; project_root)
 const sampling_rate = ga_settings.sampling_rate

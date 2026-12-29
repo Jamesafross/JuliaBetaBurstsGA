@@ -142,7 +142,7 @@ fmt_log_scaled() = isempty(LOG_SCALED) ? "none" :
     join(filter(is_log_scaled, collect(param_order())), ", ")
 
 """The populations of a node, for the run header."""
-fmt_populations() = POPULATIONS[] == 3 ? "E, I and S (slow inhibition)" * (haskey(FIXED_PARAMS, :κSSI) ? ", S as before 29 Dec 2026" : "") : "E and I"
+fmt_populations() = POPULATIONS[] == 3 ? "E, I and S (slow inhibition)" * (haskey(FIXED_PARAMS, :κSSI) ? ", S as before 29 Dec 2026" : "") * (haskey(FIXED_PARAMS, :κAE) ? ", no adaptation" : ", E adapts") : "E and I"
 
 """The gap junctions that are fitted, for the run header."""
 fmt_gap_junctions() = join([label for (name, label) in (:κVEE => "E-E", :κVEI => "E-I", :κVII => "I-I", :κVSS => "S-S")

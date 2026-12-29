@@ -85,6 +85,7 @@ makedocs(
         "Drive plane: bifurcations and noise" => "dynamics.md",
         "How HMMMAR.jl is used"         => "hmmmar.md",
         "Threshold burst method"        => "threshold.md",
+        "Spike-frequency adaptation"    => "adaptation.md",
         "Scripts"                       => "scripts.md",
         "API reference" => [
             "Types and parameter table"  => "api/types.md",

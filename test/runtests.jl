@@ -223,19 +223,19 @@ end
     dir = mktempdir()
     try
         set_populations!(3)
-        @test length(param_order()) == 39 && fmt_populations() == "E, I and S (slow inhibition)"
-        @test length(fitted_params()) == 39 && allunique(fitted_params())
+        @test length(param_order()) == 41 && fmt_populations() == "E, I and S (slow inhibition), E adapts"
+        @test length(fitted_params()) == 41 && allunique(fitted_params())
         @test is_log_scaled(:αS) && !is_log_scaled(:κSES)
         phenotype = random_phenotype(; options = (;))
         p = phenotype.params
-        @test has_third_population(p) && number_of_states(p) == 25 && length(state_names(p)) == 25
+        @test has_third_population(p) && number_of_states(p) == 27 && length(state_names(p)) == 27
         @test all(PARAM_BOUNDS[name][1] <= getfield(p, name) <= PARAM_BOUNDS[name][2] for name in param_order())
         @test params_to_vector(decode_params(phenotype.chromosome)) ≈ phenotype.param_vec
         @test params_to_vector(vector_to_params(phenotype.param_vec)) == phenotype.param_vec
         # values from a two-population run do not fit
         @test_throws ArgumentError vector_to_params(params_to_vector(two)[1:25])
         set_gap_junctions!("inhibitory")
-        @test length(fitted_params()) == 37 && fmt_gap_junctions() == "I-I, S-S"
+        @test length(fitted_params()) == 39 && fmt_gap_junctions() == "I-I, S-S"
         set_gap_junctions!("all")
 
         # a sweep can be centred on a run folder: its latest generation's best node
@@ -264,38 +264,40 @@ end
 
         # the equations, written out with every conductance by its own name
         rng = MersenneTwister(5)
-        u = randn(rng, 25)
-        du = mass_model_drift(SVector{25}(u), p)
+        u = randn(rng, 27)
+        du = mass_model_drift(SVector{27}(u), p)
         rE, rI, vE, vI = u[1:4]
         rS, vS, pSE, gSE, pS, gS, xS, pSI, gSI, pIS, gIS = u[15:25]
+        AE, BE = u[26:27]
         base = zeros(14)
         reference_f!(base, u[1:14], p, 0.0)
         expected = [base; (-gSE * rS - gSI * rS - p.κVSS * rS + 2rS * vS + p.ΔS / (p.τS * π)) / p.τS;
                     (gSE * (p.VsynSE - vS) + gSI * (p.VsynII - vS) - (π * p.τS * rS)^2 + vS^2 + p.η_0S + xS) / p.τS;
                     p.αSE * (p.κSSE * rE - pSE); p.αSE * (pSE - gSE); p.αS * (rS - pS); p.αS * (pS - gS); -xS / p.τxS;
-                    p.αII * (p.κSSI * rI - pSI); p.αII * (pSI - gSI); p.αIS * (rS - pIS); p.αIS * (pIS - gIS)]
+                    p.αII * (p.κSSI * rI - pSI); p.αII * (pSI - gSI); p.αIS * (rS - pIS); p.αIS * (pIS - gIS);
+                    BE / p.τAE; (p.κAE * rE - 2BE - AE) / p.τAE]
         expected[1] -= p.κSES * gS * rE / p.τE
         expected[2] -= p.κSIS * gIS * rI / p.τI
-        expected[3] += p.κSES * gS * (p.VsynEI - vE) / p.τE
+        expected[3] += (p.κSES * gS * (p.VsynEI - vE) - AE) / p.τE
         expected[4] += p.κSIS * gIS * (p.VsynII - vI) / p.τI
         @test du ≈ expected
         onto_E = u[6] * (p.VsynEE - vE) + (u[10] + p.κSES * gS) * (p.VsynEI - vE)
         onto_I = u[8] * (p.VsynIE - vI) + (u[12] + p.κSIS * gIS) * (p.VsynII - vI)
-        @test mass_model_current(SVector{25}(u), p) ≈ onto_E + (OUTPUT_CURRENTS[] === :all ? onto_I : 0)
+        @test mass_model_current(SVector{27}(u), p) ≈ onto_E + (OUTPUT_CURRENTS[] === :all ? onto_I : 0)
 
         # without S's effect on E and I, they do exactly what the two-population node does, noise apart
         changed(; kwargs...) = MassModelParameters(; (k => getfield(p, k) for k in param_order())..., kwargs...)
         quiet = (σE = 0.0, σI = 0.0, σS = 0.0)
-        cut, none = changed(; quiet..., κSES = 0.0, κSIS = 0.0), changed(; quiet..., κSES = 0.0, κSIS = 0.0, κSSE = 0.0)
-        @test number_of_states(cut) == 25 && number_of_states(none) == 14
+        cut, none = changed(; quiet..., κSES = 0.0, κSIS = 0.0, κAE = 0.0), changed(; quiet..., κSES = 0.0, κSIS = 0.0, κSSE = 0.0)
+        @test number_of_states(cut) == 27 && number_of_states(none) == 14
         times = collect(1.0:1.0:200.0)
-        @test isequal(run_mass_model(zeros(25), 0.01, times, cut, (0.0, 200.0)), run_mass_model(zeros(14), 0.01, times, none, (0.0, 200.0)))
+        @test isequal(run_mass_model(zeros(27), 0.01, times, cut, (0.0, 200.0)), run_mass_model(zeros(14), 0.01, times, none, (0.0, 200.0)))
         @test_throws ArgumentError run_mass_model(zeros(14), 0.01, times, p, (0.0, 200.0))
         start = noisy_rest_state(p, MersenneTwister(1))
         _, states = run_mass_model_states(start, 0.01, 200.0, p; rng = MersenneTwister(2))
         output = run_mass_model(start, 0.01, times, p, (0.0, 200.0); rng = MersenneTwister(2))
-        @test size(states) == (201, 25)
-        @test isequal([mass_model_current(SVector{25,Float64}(states[k, :]), p) for k in 2:201], output) || any(isnan, output)
+        @test size(states) == (201, 27)
+        @test isequal([mass_model_current(SVector{27,Float64}(states[k, :]), p) for k in 2:201], output) || any(isnan, output)
         @test isequal(monte_carlo_loop(phenotype, 0.01, times, (0.0, 200.0), 2; seed = 3),
                       monte_carlo_loop(phenotype, 0.01, times, (0.0, 200.0), 2; seed = 3))
 
@@ -309,9 +311,9 @@ end
 
         # inhibition from I and gap junctions between S cells each quieten S, and only S if it is not connected back
         lone(; kwargs...) = changed(; quiet..., κSES = 0.0, κSIS = 0.0, kwargs...)
-        rates_of(q) = vec(mean(run_mass_model_states(zeros(25), 0.01, 500.0, q)[2][251:end, [1, 2, 15]]; dims = 1))
+        rates_of(q) = vec(mean(run_mass_model_states(zeros(27), 0.01, 500.0, q)[2][251:end, [1, 2, 15]]; dims = 1))
         node, _ = load_phenotype_parameters(joinpath(@__DIR__, "..", "config", "nodes", "three_populations.json"))
-        @test node.κSSI == 0 && node.κVSS == 0 && node.αIS == node.αS        # saved before they existed
+        @test node.κSSI == 0 && node.κVSS == 0 && node.αIS == node.αS && node.κAE == 0        # saved before they existed
         p_random, p = p, node
         plain = rates_of(lone())
         for with in (lone(κSSI = 5.0), lone(κVSS = 0.5))
@@ -320,17 +322,40 @@ end
         end
         p = p_random
 
+        # adaptation of E (Gast et al. 2020): with E's rate held, AE follows the paper's kernel t exp(-t/τ) / τ²
+        rate, τ, steps = 0.02, 80.0, 30_000
+        AE, BE, dt = 0.0, 0.0, 0.01
+        for _ in 1:steps
+            du = mass_model_drift(SVector{27}([rate; zeros(24); AE; BE]), changed(; κAE = 50.0, τAE = τ))
+            AE, BE = AE + dt * du[26], BE + dt * du[27]
+        end
+        t = steps * dt
+        @test AE ≈ 50.0 * rate * (1 - (1 + t / τ) * exp(-t / τ)) rtol = 1e-3
+        # it slows E down, and raising E's drive by the adaptation at rest gives back the same resting state
+        adapting = MassModelParameters(node; quiet..., κAE = 50.0, τAE = τ)
+        at_rest = only(find_fixed_points(node))
+        @test only(find_fixed_points(adapting))[1] < at_rest[1]
+        @test maximum(abs, mass_model_drift(settled_state(only(find_fixed_points(adapting)), adapting), adapting)) < 1e-6
+        @test only(find_fixed_points(MassModelParameters(adapting; η_0E = node.η_0E + 50.0 * at_rest[1]))) ≈ at_rest rtol = 1e-6
+        # runs from before it have no genes for it
+        set_adaptation!(false)
+        @test length(fitted_params()) == 39 && drawn_phenotype(0).params.κAE == 0 && fmt_populations() == "E, I and S (slow inhibition), no adaptation"
+        @test vector_to_params(params_to_vector(node)[1:39]) == node
+        set_adaptation!(true)
+        @test length(fitted_params()) == 41
+        @test PARAM_BOUNDS[:κAE][1] > 0 && PARAM_BOUNDS[:τAE][1] > PARAM_BOUNDS[:τE][2]        # E certainly adapts, and slower than its membrane
+
         # runs from before those two: held at 0, they have no gene, and the saved values still fit
         old_values = params_to_vector(node)[1:36]
         @test vector_to_params(old_values) == node && vector_to_params([old_values; 0; 0]) == node && vector_to_params(params_to_vector(p)) == p
-        set_slow_inputs!("excitatory"); set_gap_junctions!("inhibitory")
+        set_slow_inputs!("excitatory"); set_gap_junctions!("inhibitory"); set_adaptation!(false)
         @test length(fitted_params()) == 34 && fmt_gap_junctions() == "I-I"
         @test params_to_vector(decode_params(encode_params(node))) ≈ params_to_vector(node)
         @test PARAM_BOUNDS[:κSSE] == (0.0, 20.0)
         old_draw = drawn_phenotype(0).params
         @test old_draw.κSSI == 0 && old_draw.κVSS == 0 && old_draw.αIS == old_draw.αS && old_draw.κVII > 0
-        set_slow_inputs!("all"); set_gap_junctions!("all")
-        @test length(fitted_params()) == 39 && isempty(TIED_PARAMS)
+        set_slow_inputs!("all"); set_gap_junctions!("all"); set_adaptation!(true)
+        @test length(fitted_params()) == 41 && isempty(TIED_PARAMS)
         @test PARAM_BOUNDS == merge(TWO_POPULATION_BOUNDS, THREE_POPULATION_BOUNDS) && PARAM_BOUNDS[:κSSE][1] > 0 && PARAM_BOUNDS[:κSSI][1] == 0
         @test_throws ArgumentError set_slow_inputs!("some")
 
@@ -349,6 +374,7 @@ end
     finally
         set_gap_junctions!("all")
         set_slow_inputs!("all")
+        set_adaptation!(true)
         set_populations!(2)
     end
     @test length(fitted_params()) == 25 && PARAM_BOUNDS == TWO_POPULATION_BOUNDS
@@ -366,6 +392,10 @@ end
     new_run = mktempdir()
     save_config_used(load_config(; use_local = false, args = three), new_run)
     @test slow(new_run) == "all"
+    # and whether E adapts: not if it started before that existed
+    adapts(dir, args = String[]) = keep_adaptation_of_run!(load_config(; use_local = false, args), dir; args)["genotype"]["adaptation"]
+    @test adapts(mktempdir()) && adapts(new_run) && !adapts(run_dir) && adapts(run_dir, ["--genotype.adaptation=true"])
+    @test_throws ConfigError load_config(; use_local = false, args = [three; "--genotype.adaptation=false"; "--sweep.vary=[\"κAE\"]"])
     @test_throws ConfigError load_config(; use_local = false, args = [three; "--genotype.slow_inputs=excitatory"; "--sweep.vary=[\"κVSS\"]"])
     write(joinpath(run_dir, "config_latest.toml"), "[genotype]\ngap_junctions = \"all\"\n")
     @test kept() == 2
