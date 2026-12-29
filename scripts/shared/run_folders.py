@@ -88,3 +88,44 @@ def warn_missing_meg(meg_dir, missing):
           "so the plot has no MEG values for them.")
     print("  meg_data/ is not in git. Get the files back with `cloud/gcp.sh pull` (from the cloud VM, "
           "while it is on)\n  or make them again with `bfit make_meg_reference`.")
+
+
+# a generation folder has one of these once the generation is finished
+FINISHED_FILES = ("gen_info.json", "cmaes_state.json", "fit_state.json")
+
+
+def search_runs(run_dir):
+    """The CMA-ES runs of a search folder (CMAES_1, CMAES_2, ...), or `run_dir` itself if it is not one."""
+    if not os.path.isdir(run_dir) or generation_folders(run_dir):
+        return [run_dir]
+    numbers = sorted(int(name[6:]) for name in os.listdir(run_dir) if re.fullmatch(r"CMAES_\d+", name))
+    if not numbers and os.path.isdir(os.path.join(run_dir, "Sweep")):
+        raise SystemExit(f"{run_dir}: the search is still at its screen or sweep, there is no CMA-ES generation yet")
+    return [os.path.join(run_dir, f"CMAES_{k}") for k in numbers] or [run_dir]
+
+
+def is_finished(gen_dir):
+    """Whether a generation folder has one of the files written at the end of a generation."""
+    return any(os.path.isfile(os.path.join(gen_dir, name)) for name in FINISHED_FILES)
+
+
+def last_finished_generation(run_dir):
+    """Number of the last finished generation of a run (None if there is none)."""
+    return max((gen for gen, folder in generation_folders(run_dir).items() if is_finished(folder)), default=None)
+
+
+def recording_parts(run_dir):
+    """[(MEG recording, first trial, step), ...]: which of a phenotype's trials are compared with which recording (0: all). One
+    entry, except in a fit with a gate per recording ([gate] mode), whose trials take turns."""
+    if run_setting(run_dir, "gate", "mode", "off") != "per_recording":
+        return [(run_recording(run_dir), 0, 1)]
+    n = int(run_setting(run_dir, "gate", "recordings", "3"))
+    return [(k + 1, k, n) for k in range(n)]
+
+
+def fitted_regions(run_dir):
+    """0 if a run was fitted to all MEG regions, otherwise ([fitness] regions = "long") the burst duration in ms that
+    a region's bursts have to exceed on average."""
+    if run_setting(run_dir, "fitness", "regions", "all") != "long":
+        return 0.0
+    return float(run_setting(run_dir, "fitness", "long_burst_ms", "230"))
