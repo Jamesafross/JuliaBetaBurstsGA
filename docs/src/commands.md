@@ -381,6 +381,9 @@ python scripts/plot_fitness.py GA_data_no_width
 # otherwise a node that runs at 70 Hz can score well. Raise e_beta_weight to make the whole term count more.
 # [fitness] near_hopf_weight (1) asks for a node near the onset of a beta oscillation (a Hopf bifurcation): with the
 # noise off, its beta should die away at no more than near_hopf_decay_rate (3) per second (src/model/near_hopf.jl).
+# [fitness] rates_weight (1) asks for plausible firing rates (column fire): I at least as fast as E, E at most max_rate_E
+# (10 Hz) and S at most max_rate_S (20 Hz), each counted in doublings (src/model/firing_rates.jl). restart.jl keeps
+# the run's value (0 for older runs), so start a new run folder to use it.
 # ΔI now starts at 1 (was 0.02), so start a new run folder: old chromosomes decode to other ΔI values.
 ./run programs/main.jl --output.out_dir=GA_data_e_beta
 ./run programs/main.jl --fitness.e_beta_weight=0 --output.out_dir=GA_data_no_e_beta

@@ -161,8 +161,10 @@ function fmt_fitness_options()
              (get(fitness_options, :beta_share_target, 0.0) > 0 ? " (with a beta share of $(fitness_options.beta_share_target))" : "") : ""
     near_hopf_weight = get(fitness_options, :near_hopf_weight, 0.0)
     near_hopf = near_hopf_weight > 0 ? " + near-Hopf term × $near_hopf_weight" : ""
+    rates_weight = get(fitness_options, :rates_weight, 0.0)
+    rates = rates_weight > 0 ? " + firing-rate term × $rates_weight" : ""
     typical = get(fitness_options, :match, :distribution) === :typical ? " (medians only)" : ""
-    return "$(join(fitness_options_stats(), ", "))$typical scaled by $(get(fitness_options, :scale, :meg_std))$width$e_beta$near_hopf, against $against"
+    return "$(join(fitness_options_stats(), ", "))$typical scaled by $(get(fitness_options, :scale, :meg_std))$width$e_beta$near_hopf$rates, against $against"
 end
 
 """
@@ -171,7 +173,8 @@ width term `:duration_width` -> "dur_w" and the excess `:duration_excess` -> "du
 for the rate, so that "ratx_w" still fits its column).
 """
 function short_stat(name::Symbol)
-    labels = (duration = "dur", power = "pow", num_bursts = "rate", interval = "int", e_beta = "Ebeta", near_hopf = "Hopf")
+    labels = (duration = "dur", power = "pow", num_bursts = "rate", interval = "int", e_beta = "Ebeta", near_hopf = "Hopf",
+              rates = "fire")
     text = string(name)
     endswith(text, "_width") && return short_stat(Symbol(chopsuffix(text, "_width"))) * "_w"
     endswith(text, "_excess") && return first(short_stat(Symbol(chopsuffix(text, "_excess"))), 3) * "x"
@@ -280,6 +283,10 @@ function generation_report(gen::Integer, gen_dir::AbstractString, population::Ve
         println(io, "  ", join((rpad("$name=$(round(getfield(best_params, name); sigdigits = 4))", 14)
                                 for name in names)))
     end
+    for rates in resting_rates(best_params)
+        println(io, "Its firing rates without noise (Hz): ",
+                join(("$name $(fmt(rate))" for (name, rate) in zip(("E", "I", "S"), rates)), ", "))
+    end
     println(io, "="^78)
     return String(take!(io))
 end
@@ -290,12 +297,13 @@ fitness_options_stats() = Tuple(get(fitness_options, :stats, (:duration, :power,
 """
 The names of the separate fitness terms (from the global `fitness_options`):
 the statistics, then their width terms if `[fitness] width_weight > 0`, then
-the E-beta term if `[fitness] e_beta_weight > 0` and the near-Hopf term if
-`near_hopf_weight > 0`.
+the E-beta term if `[fitness] e_beta_weight > 0`, the near-Hopf term if
+`near_hopf_weight > 0` and the firing-rate term if `rates_weight > 0`.
 """
 fitness_options_term_names() =
     fitness_term_names(fitness_options_stats(), get(fitness_options, :width_weight, 0.0),
-                       get(fitness_options, :e_beta_weight, 0.0), get(fitness_options, :near_hopf_weight, 0.0))
+                       get(fitness_options, :e_beta_weight, 0.0), get(fitness_options, :near_hopf_weight, 0.0),
+                       get(fitness_options, :rates_weight, 0.0))
 
 """
     append_progress_csv(path, row::NamedTuple)

@@ -1236,13 +1236,15 @@ end
     @test o == (stats = (:duration, :power, :num_bursts), match = :distribution, scale = :meg_std, weights = (1.0, 1.0, 1.0),
                 recording = 0, width_weight = 0.0, width_weights = (1.0, 1.0, 1.0),
                 e_beta_weight = 0.0, e_beta_band = (13.0, 30.0), beta_share_target = 0.0,
-                near_hopf_weight = 0.0, near_hopf_decay_rate = 3.0)
+                near_hopf_weight = 0.0, near_hopf_decay_rate = 3.0,
+                rates_weight = 0.0, max_rate_E = 10.0, max_rate_S = 20.0)
     o = fitness_options_from_config(Dict("fitness" => Dict("stats" => ["duration", "interval"],
                                                             "scale" => "none", "weights" => [2, 1],
                                                             "recording" => 2, "width_weight" => 0.5)))
     @test o == (stats = (:duration, :interval), match = :distribution, scale = :none, weights = (2.0, 1.0), recording = 2,
                 width_weight = 0.5, width_weights = (1.0, 1.0), e_beta_weight = 0.0, e_beta_band = (13.0, 30.0), beta_share_target = 0.0,
-                near_hopf_weight = 0.0, near_hopf_decay_rate = 3.0)
+                near_hopf_weight = 0.0, near_hopf_decay_rate = 3.0,
+                rates_weight = 0.0, max_rate_E = 10.0, max_rate_S = 20.0)
     o = fitness_options_from_config(Dict("fitness" => Dict("width_weight" => 1.0, "width_weights" => [1, 0, 1])))
     @test o.width_weights == (1.0, 0.0, 1.0)
     # the typical region has no width terms, whatever width_weight says
@@ -1299,10 +1301,11 @@ end
     @test fitness_options_from_config(cfg).e_beta_band == (13.0, 30.0)
     @test fitness_options_from_config(cfg).beta_share_target == 0.5
     @test fitness_options_from_config(cfg).near_hopf_weight == 1.0
+    @test fitness_options_from_config(cfg).rates_weight == 1.0
     write(joinpath(run_dir, "config_latest.toml"), "[fitness]\nwidth_weight = 1.0\n")
     keep_e_beta_of_run!(cfg, run_dir)
     @test cfg["fitness"]["e_beta_weight"] == 0.0 && cfg["fitness"]["beta_share_target"] == 0.0
-    @test cfg["fitness"]["near_hopf_weight"] == 0.0
+    @test cfg["fitness"]["near_hopf_weight"] == 0.0 && cfg["fitness"]["rates_weight"] == 0.0
     write(joinpath(run_dir, "config_latest.toml"), "[fitness]\ne_beta_weight = 0.5\ne_beta_band = [15.0, 25.0]\n")
     keep_e_beta_of_run!(cfg, run_dir)
     @test cfg["fitness"]["e_beta_weight"] == 0.5 && cfg["fitness"]["e_beta_band"] == [15.0, 25.0]
@@ -1501,14 +1504,14 @@ end
     write_burst_stats(model, stats)
     chosen = fitness_options_from_config(cfg)
     @test check_meg_reference(meg; stats = chosen.stats) === nothing
-    terms = fitness_terms(meg, model; chosen..., e_beta_weight = 0.0, near_hopf_weight = 0.0)
+    terms = fitness_terms(meg, model; chosen..., e_beta_weight = 0.0, near_hopf_weight = 0.0, rates_weight = 0.0)
     @test keys(terms) == (:duration_excess, :power_excess, :num_bursts,
                           :duration_excess_width, :power_excess_width, :num_bursts_width)
     @test sum(terms) ≈ 0 atol = 1e-10
     write_burst_stats(model, map(values -> values isa Vector{Float64} ? values .+ 1 : values, stats))
-    reference = meg_reference(meg; chosen..., e_beta_weight = 0.0, near_hopf_weight = 0.0)
+    reference = meg_reference(meg; chosen..., e_beta_weight = 0.0, near_hopf_weight = 0.0, rates_weight = 0.0)
     @test fitness_of_trials(reference, map(values -> values isa Vector{Float64} ? values .+ 1 : values, stats), 1:8) ≈
-          calculate_fitness(meg, model; chosen..., e_beta_weight = 0.0, near_hopf_weight = 0.0)
+          calculate_fitness(meg, model; chosen..., e_beta_weight = 0.0, near_hopf_weight = 0.0, rates_weight = 0.0)
     @test short_stat(:duration_excess) == "durx" && short_stat(:num_bursts_excess_width) == "ratx_w"
 
     # the reference must be made with as many noises as the model's, but only when the excess is used
@@ -2156,6 +2159,31 @@ end
     @test beta.peak_frequency ≈ 20 && beta.beta_share > 0.7
     @test gamma.peak_frequency ≈ 60 && gamma.beta_share < 0.2
     @test 0 < beta.decay_rate < 20
+end
+
+@testset "firing-rate term" begin
+    @test rates_penalty((5.0, 10.0)) == 0 && rates_penalty((5.0, 10.0, 15.0)) == 0
+    @test rates_penalty((8.0, 4.0)) ≈ 1                       # I at half of E
+    @test rates_penalty((20.0, 40.0, 40.0)) ≈ 2               # E and S at twice their limits
+    @test rates_penalty((20.0, 40.0, 40.0); max_rate_E = 20, max_rate_S = 40) == 0
+    @test rates_penalty((500.0, 0.1, 500.0)) == WORST_RATES_PENALTY
+    params, _ = load_phenotype_parameters(joinpath(@__DIR__, "..", "config", "nodes", "igaps_fc.json"))
+    rates = resting_rates(params)
+    @test length(only(rates)) == 2 && rates_penalty(params) == rates_penalty(only(rates))
+    # in the fitness: read from the saved penalty; off by default; racing agrees
+    @test fitness_term_names((:duration,), 0.0, 1.0, 1.0, 1.0) == (:duration, :e_beta, :near_hopf, :rates)
+    @test short_stat(:rates) == "fire"
+    rng, d = MersenneTwister(5), mktempdir()
+    for suffix in ("burst_duration", "burst_power", "num_bursts")
+        writedlm(joinpath(d, "real_data_$suffix.txt"), rand(rng, 2, 6), ' ')
+    end
+    stats = (duration = rand(rng, 4), power = rand(rng, 4), num_bursts = rand(rng, 4), interval = fill(1.0, 4),
+             rates = fill(0.4, 4))
+    write_burst_stats(d, stats)
+    @test :rates ∉ keys(fitness_terms(d, d))
+    @test fitness_terms(d, d; rates_weight = 2.0).rates ≈ 0.8
+    @test fitness_of_trials(meg_reference(d; rates_weight = 2.0), stats, 1:4) ≈
+          calculate_fitness(d, d; rates_weight = 2.0)
 end
 
 @testset "near-Hopf term" begin

@@ -185,6 +185,7 @@ function sweep_phenotype(phenotype::Phenotype, phenotype_dir::AbstractString, se
     signals, e_beta = simulate_unfiltered_trials(phenotype, solver, 1:solver.num_trials; seed)
     write_e_beta(phenotype_dir, e_beta)
     write_near_hopf(phenotype_dir, near_hopf_of(phenotype))
+    write_rates_penalty(phenotype_dir, rates_penalty_of(phenotype))
     n_blown_up = count(trial -> !all(isfinite, trial), eachrow(signals))
     n_blown_up > 0 && return (status = "blew_up", means = no_burst_stats(), rhythm = no_rhythm(), n_valid = 0, fitness = NaN,
                               msg = "$n_blown_up/$(solver.num_trials) trials blew up")
