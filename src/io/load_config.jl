@@ -203,6 +203,7 @@ const CONFIG_SCHEMA = Dict{String,Vector{ConfigKey}}(
         ConfigKey("rates_weight", Float64, 0.0; check = >=(0), rule = "≥ 0 (0 = no firing-rate term)"),
         ConfigKey("max_rate_E", Float64, 10.0; check = >(0), rule = "> 0, Hz"),
         ConfigKey("max_rate_S", Float64, 20.0; check = >(0), rule = "> 0, Hz"),
+        ConfigKey("min_rate", Float64, 0.0; check = >=(0), rule = "≥ 0, Hz (0 = no floor)"),
     ],
     "output" => [
         ConfigKey("save_timeseries", Bool, false),
@@ -641,7 +642,7 @@ end
 When a run is carried on (restart.jl, pipeline.jl), keep the `[fitness]`
 E-beta, near-Hopf and firing-rate settings it started with, so its fitness values stay comparable:
 `e_beta_weight`, `e_beta_band`, `beta_share_target`, `near_hopf_weight`, `near_hopf_decay_rate`,
-`rates_weight`, `max_rate_E` and `max_rate_S` as saved in `run_dir/config_latest.toml`,
+`rates_weight`, `max_rate_E`, `max_rate_S` and `min_rate` as saved in `run_dir/config_latest.toml`,
 or none of it (0) for a run saved before the setting existed. A
 `--fitness.<key>=...` in `args` still wins for that key. Nothing changes if
 `run_dir` holds no saved config (a new run).
@@ -652,7 +653,7 @@ function keep_e_beta_of_run!(cfg::AbstractDict, run_dir::AbstractString; args = 
     saved_fitness = get(TOML.parsefile(saved_path), "fitness", Dict{String,Any}())
     for (key, default) in ("e_beta_weight" => 0.0, "e_beta_band" => [13.0, 30.0], "beta_share_target" => 0.0,
                            "near_hopf_weight" => 0.0, "near_hopf_decay_rate" => 3.0,
-                           "rates_weight" => 0.0, "max_rate_E" => 10.0, "max_rate_S" => 20.0)
+                           "rates_weight" => 0.0, "max_rate_E" => 10.0, "max_rate_S" => 20.0, "min_rate" => 0.0)
         any(arg -> startswith(arg, "--fitness.$key="), args) && continue
         value = get(saved_fitness, key, default)
         cfg["fitness"][key] = default isa Vector ? Float64.(value) : Float64(value)

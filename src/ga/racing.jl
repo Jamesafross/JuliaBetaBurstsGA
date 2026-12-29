@@ -59,7 +59,7 @@ function meg_reference(meg_data_dir::AbstractString; stats = (:duration, :power,
                        width_weights = ntuple(_ -> 1.0, length(stats)), e_beta_weight::Real = 0.0,
                        e_beta_band = (13.0, 30.0), beta_share_target::Real = 0.0,
                        near_hopf_weight::Real = 0.0, near_hopf_decay_rate::Real = 3.0,
-                       rates_weight::Real = 0.0, max_rate_E::Real = 10.0, max_rate_S::Real = 20.0)
+                       rates_weight::Real = 0.0, max_rate_E::Real = 10.0, max_rate_S::Real = 20.0, min_rate::Real = 0.0)
     values = [read_meg_stat(joinpath(meg_data_dir, "real_data_$(stat_suffix(name)).txt"), recording)
               for name in stats]
     divisors = [stat_scale(v, scale) for v in values]

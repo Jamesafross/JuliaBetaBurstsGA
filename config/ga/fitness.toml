@@ -15,7 +15,10 @@ match = "distribution"     # what is compared: "distribution" (Wasserstein dista
                            # the medians, without width terms: fit the typical region, and leave the
                            # differences between regions to network_fit.jl). restart.jl keeps the run's value.
 scale = "meg_std"
-weights = [1.0, 1.0, 1.0]
+weights = [0.5, 1.0, 0.5]  # duration and rate at half weight: with the threshold method they are one statistic
+                           # (duration × rate is fixed at ~0.22, r -0.98 in the MEG), so at full weight that
+                           # statistic would count twice against amplitude. Every run before 29 Dec 2026 used [1, 1, 1];
+                           # restart.jl keeps the run's weights.
 recording = 0              # 0: all MEG recordings pooled; k: recording k only (row k of
                            # meg_data/real_data_*.txt, named in real_data_files.txt), to fit one person
 width_weight = 1.0         # > 0 adds a width term per stat, |IQR(model) - IQR(MEG)| / IQR(MEG), times
@@ -58,3 +61,6 @@ rates_weight = 1.0         # > 0 adds a term (column fire) for plausible firing 
                            # run's value).
 max_rate_E = 10.0          # Hz, a loose limit, not a measurement
 max_rate_S = 20.0          # Hz, the same (S only exists with [genotype] populations = 3)
+min_rate = 1.0             # Hz, no population may fire below this (a loose floor). Without it the term is met by
+                           # quietening S or I, which also makes the minimum synaptic strengths pointless. 0: no floor
+                           # (every run before 29 Dec 2026; restart.jl keeps the run's value).
