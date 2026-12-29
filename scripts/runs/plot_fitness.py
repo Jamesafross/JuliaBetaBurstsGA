@@ -33,7 +33,9 @@ best phenotype's width term, width_weight x |IQR(model) - IQR(MEG)| / IQR(MEG),
 as a dashed line. The last small panel is the E-beta term ([fitness]
 e_beta_weight x how far the E rate falls short of the output's beta, averaged
 over trials), which needs no MEG data (dashed: the near-Hopf term), and, if the run's fitness has it,
-the firing-rate term ([fitness] rates_weight). A network fit has two other panels
+the firing-rate term ([fitness] rates_weight). The terms are compared with what the run was fitted to: only the
+regions with long bursts ([fitness] regions = "long"), and each recording's trials with that
+recording (a gate per recording). A network fit has two other panels
 instead: the FC term, fc_weight x (1 - r) ([fit] fc_weight), and r itself, the
 correlation of the network's beta AEC with the MEG's (higher is better).
 Dash-dotted in both: the same for the FC pattern without the regions' overall
@@ -100,14 +102,18 @@ STATS = {
 EXCESS_STATS = {f"{stat}_excess": (f"{suffix}_excess", f"{title}\n(above noise)")
                 for stat, (suffix, title) in STATS.items()}
 
+# how broad beta is and how slowly it waxes and wanes (src/bursts/beta_shape.jl): also only if a run's fitness uses them
+SHAPE_STATS = {"beta_spread": ("beta_spread", "Beta spread term"),
+               **{f"similarity_{ms}": (f"envelope_similarity_{ms}", f"Similarity term\n({ms / 1000:g} s apart)")
+                  for ms in (300, 500, 1000, 2000)}}
+MAX_PANELS_PER_ROW = 8
+
 # the trials' E-beta ratios of a phenotype (E_BETA_FILE in src/bursts/hmm_bursts.jl)
 E_BETA_FILE = "pop_current_e_beta.txt"
 # its near-Hopf penalty (NEAR_HOPF_FILE there)
 NEAR_HOPF_FILE = "pop_current_near_hopf.txt"
 # and its firing-rate penalty (RATES_FILE there)
 RATES_FILE = "pop_current_rates_penalty.txt"
-# a generation folder has one of these once the generation is finished
-FINISHED_FILES = ("gen_info.json", "cmaes_state.json", "fit_state.json")
 
 
 # ----------------------------------------------------------------------------
@@ -122,29 +128,14 @@ def split_inputs(inputs):
         inputs = inputs[:-1]
     short_names = {"GA": "GA_data", "CMAES": "CMAES_from_ga", "CMA-ES": "CMAES_from_ga"}
     run_dirs = [short_names.get(name.upper(), name) for name in inputs] or ["GA_data"]
-    return [folder for run_dir in run_dirs for folder in search_runs(run_dir)], last_gen
-
-
-def search_runs(run_dir):
-    """The CMA-ES runs of a search folder (CMAES_1, CMAES_2, ...), or `run_dir` itself if it is not one."""
-    if not os.path.isdir(run_dir) or run_folders.generation_folders(run_dir):
-        return [run_dir]
-    numbers = sorted(int(name[6:]) for name in os.listdir(run_dir) if re.fullmatch(r"CMAES_\d+", name))
-    if not numbers and os.path.isdir(os.path.join(run_dir, "Sweep")):
-        raise SystemExit(f"{run_dir}: the search is still at its screen or sweep, there is no CMA-ES generation yet")
-    return [os.path.join(run_dir, f"CMAES_{k}") for k in numbers] or [run_dir]
-
-
-def is_finished(gen_dir):
-    """Whether a generation folder has one of the files written at the end of a generation."""
-    return any(os.path.isfile(os.path.join(gen_dir, name)) for name in FINISHED_FILES)
+    return [folder for run_dir in run_dirs for folder in run_folders.search_runs(run_dir)], last_gen
 
 
 def generation_folders(run_dir, first_gen, last_gen):
     """Sorted (generation number, folder) pairs for the Gen<g> folders in range, without the
     one a run is still working on (the last, if only it lacks the files of a finished generation)."""
     folders = sorted(run_folders.generation_folders(run_dir).items())
-    if len(folders) > 1 and is_finished(folders[-2][1]) and not is_finished(folders[-1][1]):
+    if len(folders) > 1 and run_folders.is_finished(folders[-2][1]) and not run_folders.is_finished(folders[-1][1]):
         folders.pop()
     return [(gen, folder) for gen, folder in folders if gen >= first_gen and (last_gen is None or gen <= last_gen)]
 
@@ -178,6 +169,44 @@ def read_meg_values(path, recording):
     rows = np.loadtxt(path, ndmin=2)
     values = rows[recording - 1]
     return values[np.isfinite(values)]
+
+
+def fit_targets(run_dir, meg_dir, recording=None):
+    """What each statistic of a run was compared with, as {stat: [(MEG values, divisor, first trial, step), ...]}: one entry,
+    or one per recording for a fit with a gate per recording, whose trials take turns ([gate] mode). As
+    `terms_by_recording` in src/fitness/fitness.jl: with [fitness] regions = "long" the MEG values are only those of
+    regions with long bursts, but the divisor is the SD over all. A `recording` given by hand is the only one compared with."""
+    longer_than = run_folders.fitted_regions(run_dir)
+    parts = run_folders.recording_parts(run_dir)
+    if recording is not None:
+        parts = [part for part in parts if part[0] == recording] or [(recording, 0, 1)]
+
+    def table(suffix):
+        path = os.path.join(meg_dir, f"real_data_{suffix}.txt")
+        return np.loadtxt(path, ndmin=2) if os.path.isfile(path) else None
+
+    durations, targets = table("burst_duration"), {}
+    for stat, (suffix, _) in STATS.items():
+        values, targets[stat] = table(suffix), []
+        for row, first, step in parts:
+            if values is None:
+                continue
+            rows = slice(None) if row == 0 else slice(row - 1, row)
+            everything = values[rows].ravel()
+            chosen = everything[durations[rows].ravel() > longer_than] if longer_than and durations is not None else everything
+            everything, chosen = everything[np.isfinite(everything)], chosen[np.isfinite(chosen)]
+            if everything.size >= 2 and chosen.size:
+                targets[stat].append((chosen, np.std(everything, ddof=1), first, step))
+    return targets
+
+
+def read_trials(folder, suffix):
+    """A phenotype's values of a statistic, one per trial (NaN where a trial has none); empty if the file is missing."""
+    path = os.path.join(folder, f"pop_current_{suffix}.txt")
+    try:
+        return np.loadtxt(path, ndmin=1).ravel() if os.path.isfile(path) else np.array([])
+    except ValueError:
+        return np.array([])
 
 
 def read_values(path):
@@ -287,14 +316,18 @@ def wasserstein1(a, b):
     return float(np.sum(np.abs(cdf_a - cdf_b) * np.diff(grid)))
 
 
-def fitness_term(meg_values, model_values, medians_only=False):
+def fitness_term(target, trials, medians_only=False):
     """W1(MEG, model), or the distance between their medians, divided by the MEG std
-    across regions (NaN if not computable)."""
-    if meg_values.size < 2 or model_values.size == 0:
-        return math.nan
-    if medians_only:
-        return abs(np.median(meg_values) - np.median(model_values)) / np.std(meg_values, ddof=1)
-    return wasserstein1(meg_values, model_values) / np.std(meg_values, ddof=1)
+    across regions: the mean over the recordings in `target` (`fit_targets`). NaN if not computable."""
+    terms = []
+    for meg_values, divisor, first, step in target:
+        model_values = trials[first::step]
+        model_values = model_values[np.isfinite(model_values)]
+        if model_values.size == 0:
+            return math.nan
+        distance = abs(np.median(meg_values) - np.median(model_values)) if medians_only else wasserstein1(meg_values, model_values)
+        terms.append(distance / divisor)
+    return float(np.mean(terms)) if terms else math.nan
 
 
 def interquartile_range(values):
@@ -302,14 +335,18 @@ def interquartile_range(values):
     return float(np.percentile(values, 75) - np.percentile(values, 25))
 
 
-def width_term(meg_values, model_values):
-    """|IQR(model) - IQR(MEG)| / IQR(MEG), as width_term in src/fitness/fitness.jl (NaN if not computable)."""
-    if meg_values.size < 2 or model_values.size == 0:
-        return math.nan
-    meg_spread = interquartile_range(meg_values)
-    if meg_spread <= 0:
-        return math.nan
-    return abs(interquartile_range(model_values) - meg_spread) / meg_spread
+def width_term(target, trials):
+    """|IQR(model) - IQR(MEG)| / IQR(MEG), as width_term in src/fitness/fitness.jl: the mean over the
+    recordings in `target` (NaN if not computable)."""
+    terms = []
+    for meg_values, _, first, step in target:
+        model_values = trials[first::step]
+        model_values = model_values[np.isfinite(model_values)]
+        meg_spread = interquartile_range(meg_values)
+        if model_values.size == 0 or meg_spread <= 0:
+            return math.nan
+        terms.append(abs(interquartile_range(model_values) - meg_spread) / meg_spread)
+    return float(np.mean(terms)) if terms else math.nan
 
 
 def e_beta_term(folder):
@@ -341,7 +378,7 @@ def node_term(folder, file):
     return float(np.loadtxt(path, ndmin=1).mean()) if os.path.isfile(path) else math.nan
 
 
-def noise_floor(meg, weights, width_weight, n_trials, medians_only=False, n_draws=300, seed=0):
+def noise_floor(targets, weights, width_weight, n_trials, medians_only=False, n_draws=300, seed=0):
     """Mean fitness of a 'model' whose trials are drawn from the MEG values themselves.
 
     No model can expect to beat this: it is what n_trials samples of exactly the
@@ -352,11 +389,12 @@ def noise_floor(meg, weights, width_weight, n_trials, medians_only=False, n_draw
     for _ in range(n_draws):
         total = 0.0
         for stat, weight in weights.items():
-            values = meg[stat]
-            draw = rng.choice(values, n_trials, replace=True)
-            total += weight * fitness_term(values, draw, medians_only)
+            draw = np.full(n_trials, math.nan)      # each recording's trials drawn from its own MEG values
+            for values, _, first, step in targets[stat]:
+                draw[first::step] = rng.choice(values, draw[first::step].size, replace=True)
+            total += weight * fitness_term(targets[stat], draw, medians_only)
             if width_weight > 0:
-                total += weight * width_weight * width_term(values, draw)
+                total += weight * width_weight * width_term(targets[stat], draw)
         totals.append(total)
     return float(np.mean(totals))
 
@@ -365,7 +403,7 @@ def noise_floor(meg, weights, width_weight, n_trials, medians_only=False, n_draw
 # One run -> per-generation summary
 # ----------------------------------------------------------------------------
 
-def summarise_run(run_dir, meg, rank_by, top, first_gen, last_gen):
+def summarise_run(run_dir, targets, rank_by, top, first_gen, last_gen):
     """Per-generation numbers for one run, as a dict of arrays (None if nothing scored)."""
     rows = []
     evaluations = 0
@@ -387,13 +425,12 @@ def summarise_run(run_dir, meg, rank_by, top, first_gen, last_gen):
 
         terms_best, terms_median, width_best = {}, {}, {}
         for stat, (suffix, _) in STATS.items():
-            model_values = [read_values(os.path.join(p["folder"], f"pop_current_{suffix}.txt")) for p in scored]
-            terms = [fitness_term(meg[stat], values, medians_only) for values in model_values]
-            shown_values = read_values(os.path.join(shown["folder"], f"pop_current_{suffix}.txt"))
-            terms_best[stat] = fitness_term(meg[stat], shown_values, medians_only)
+            terms = [fitness_term(targets[stat], read_trials(p["folder"], suffix), medians_only) for p in scored]
+            shown_values = read_trials(shown["folder"], suffix)
+            terms_best[stat] = fitness_term(targets[stat], shown_values, medians_only)
             finite = [t for t in terms if math.isfinite(t)]
             terms_median[stat] = float(np.median(finite)) if finite else math.nan
-            width_best[stat] = width_term(meg[stat], shown_values)
+            width_best[stat] = width_term(targets[stat], shown_values)
         e_beta_terms = [e_beta_term(p["folder"]) for p in scored]
         finite_e_beta = [t for t in e_beta_terms if math.isfinite(t)]
 
@@ -597,7 +634,8 @@ def main():
     if args.meg is None:
         args.meg = run_folders.meg_reference_dir(run_dirs[0])
     for run_dir in run_dirs:
-        STATS.update({stat: EXCESS_STATS[stat] for stat in fitness_settings(run_dir)[0] if stat in EXCESS_STATS})
+        extra = {**EXCESS_STATS, **SHAPE_STATS}
+        STATS.update({stat: extra[stat] for stat in fitness_settings(run_dir)[0] if stat in extra})
     recording = args.recording if args.recording is not None else run_folders.run_recording(run_dirs[0])
     meg = {stat: read_meg_values(os.path.join(args.meg, f"real_data_{suffix}.txt"), recording)
            for stat, (suffix, _) in STATS.items()}
@@ -610,7 +648,8 @@ def main():
         if not os.path.isdir(run_dir):
             print(f"missing {run_dir}, skipped")
             continue
-        summary = summarise_run(run_dir, meg, args.rank, args.top, args.from_gen, last_gen)
+        targets = fit_targets(run_dir, args.meg, args.recording)
+        summary = summarise_run(run_dir, targets, args.rank, args.top, args.from_gen, last_gen)
         if summary is None:
             print(f"{run_dir}: no scored generations, skipped")
             continue
@@ -624,6 +663,7 @@ def main():
               f"best {summary['ranks'][best, 0]:.4g} (gen {summary['gen'][best]})")
         weights, width_weight, e_beta_weight = fitness_settings(run_dir)
         summary["near_hopf_weight"] = node_term_weight(run_dir, "near_hopf_weight")
+        summary["targets"] = targets
         summary["rates_weight"] = node_term_weight(run_dir, "rates_weight")
         runs.append((label, RUN_COLOURS[n % len(RUN_COLOURS)], summary, weights, width_weight, e_beta_weight))
     if not runs:
@@ -635,10 +675,14 @@ def main():
     show_e_beta = has_e_beta or not has_fc     # a network fit has no E-beta term
     show_rates = any(summary["rates_weight"] > 0 for _, _, summary, *_ in runs)
     show_spread = any(np.isfinite(summary["spread"]).any() for _, _, summary, *_ in runs)
-    n_columns = len(STATS) + show_e_beta + show_rates + show_spread + 2 * has_fc
-    fig = plt.figure(figsize=(2.8 * n_columns if show_terms else 12, 9 if show_terms else 5.5))
-    grid = fig.add_gridspec(2 if show_terms else 1, n_columns,
-                            height_ratios=[2.6, 1] if show_terms else [1], hspace=0.35, wspace=0.3)
+    n_panels = len(STATS) + show_e_beta + show_rates + show_spread + 2 * has_fc
+    n_rows = math.ceil(n_panels / MAX_PANELS_PER_ROW) if show_terms else 0
+    n_columns = math.ceil(n_panels / n_rows) if show_terms else 1
+    fig = plt.figure(figsize=(2.8 * n_columns if show_terms else 12, 5.5 + 3.5 * n_rows))
+    grid = fig.add_gridspec(1 + n_rows, n_columns, height_ratios=[2.6] + [1] * n_rows, hspace=0.35 if n_rows < 2 else 0.6, wspace=0.3)
+    panel_places = (grid[1 + k // n_columns, k % n_columns] for k in range(n_panels))
+    def next_panel():
+        return fig.add_subplot(next(panel_places))
     ax = fig.add_subplot(grid[0, :])
     x_label = "Generation" if args.x == "gen" else "Phenotype evaluations"
 
@@ -646,8 +690,8 @@ def main():
         x = summary["gen"] if args.x == "gen" else summary["evals"]
         draw_main(ax, x, summary, colour, label, args.elite_means)
         if args.noise_floor:
-            if all(meg[s].size >= 2 for s in weights):
-                floor = noise_floor(meg, weights, width_weight, summary["n_trials"], summary["medians_only"])
+            if all(summary["targets"][s] for s in weights):
+                floor = noise_floor(summary["targets"], weights, width_weight, summary["n_trials"], summary["medians_only"])
                 ax.axhline(floor, color="0.3", ls=":", lw=1.5,
                            label=f"{label} noise floor ({summary['n_trials']} trials)")
                 print(f"{label}: noise floor {floor:.3g} with {summary['n_trials']} trials")
@@ -670,8 +714,8 @@ def main():
     if show_terms:
         used = set().union(*(weights.keys() for _, _, _, weights, _, _ in runs))
         any_width = any(width_weight > 0 for *_, width_weight, _ in runs)
-        for column, (stat, (suffix, title)) in enumerate(STATS.items()):
-            term_ax = fig.add_subplot(grid[1, column])
+        for stat, (suffix, title) in STATS.items():
+            term_ax = next_panel()
             for _, colour, summary, weights, width_weight, _ in runs:
                 x = summary["gen"] if args.x == "gen" else summary["evals"]
                 draw_term(term_ax, x, summary, stat, colour, weights.get(stat, 1.0), width_weight)
@@ -683,7 +727,7 @@ def main():
 
         if show_e_beta:
             # linear axis: this term is 0 once E carries as much beta as the output
-            e_beta_ax = fig.add_subplot(grid[1, len(STATS)])
+            e_beta_ax = next_panel()
             for _, colour, summary, _, _, e_beta_weight in runs:
                 x = summary["gen"] if args.x == "gen" else summary["evals"]
                 draw_e_beta(e_beta_ax, x, summary, colour, e_beta_weight)
@@ -702,7 +746,7 @@ def main():
 
         if show_rates:
             # linear axis: this term is 0 at plausible rates
-            rates_ax = fig.add_subplot(grid[1, len(STATS) + show_e_beta])
+            rates_ax = next_panel()
             for _, colour, summary, *_ in runs:
                 x = summary["gen"] if args.x == "gen" else summary["evals"]
                 weight = summary["rates_weight"]
@@ -712,7 +756,7 @@ def main():
             rates_ax.set_ylim(bottom=0)
 
         if show_spread:
-            spread_ax = fig.add_subplot(grid[1, len(STATS) + show_e_beta + show_rates])
+            spread_ax = next_panel()
             for _, colour, summary, *_ in runs:
                 x = summary["gen"] if args.x == "gen" else summary["evals"]
                 spread_ax.plot(x, summary["spread"], color=colour, lw=2)
@@ -721,8 +765,8 @@ def main():
             spread_ax.set_ylim(bottom=0)
 
         if has_fc:
-            fc_ax = fig.add_subplot(grid[1, n_columns - 2])
-            r_ax = fig.add_subplot(grid[1, n_columns - 1])
+            fc_ax = next_panel()
+            r_ax = next_panel()
             for _, colour, summary, *_ in runs:
                 x = summary["gen"] if args.x == "gen" else summary["evals"]
                 draw_fc_term(fc_ax, x, summary, colour)

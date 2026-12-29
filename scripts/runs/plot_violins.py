@@ -6,6 +6,10 @@ Needs numpy and matplotlib.
 
 Examples (from the repository root):
 
+    # a search or any other run, finished or still running: its last finished generation
+    bfit plot_violins Search_gate
+    bfit plot_violins Search_gate 20
+
     # top 5 phenotypes of generation 12, ranked by this generation's fitness
     bfit plot_violins 12
 
@@ -28,6 +32,10 @@ Examples (from the repository root):
 
     # the top 5 of each of these generations
     bfit plot_violins --gens 10 20 --top 5
+
+In a fit with a gate per recording ([gate] mode), each recording is drawn next to the
+trials that stand for it, and by default only for the distribution mean (Phenotype1). In a fit to the regions with long bursts
+([fitness] regions = "long"), only those are drawn (--all-regions: all).
 
 Violins are Gaussian KDEs extended 2 bandwidths past the data, like seaborn
 (--no-tails clips them at the data range). By default the plots use the seaborn look of the older GA-BetaBursts plots;
@@ -62,6 +70,11 @@ RAW_STATS = list(STATS)
 STATS.update({f"{stat}_excess": (f"{suffix}_excess", f"{title}, above noise")
               for stat, (suffix, title) in STATS.items()})
 
+# how broad beta is and how slowly it waxes and wanes
+STATS.update({"beta_spread": ("beta_spread", "Beta spread (Hz)"),
+              **{f"similarity_{ms}": (f"envelope_similarity_{ms}", f"Similarity, {ms / 1000:g} s apart")
+                 for ms in (300, 500, 1000, 2000)}})
+
 MEG_COLOR = "#8c8c8c"
 PALETTE = ["#0072B2", "#E69F00", "#009E73", "#CC79A7", "#56B4E9",
            "#D55E00", "#F0E442", "#000000", "#999999", "#882255"]
@@ -89,10 +102,31 @@ def read_stat_rows(path):
     return [row[np.isfinite(row)] for row in rows]
 
 
-def meg_recording(meg_dir, suffix, k):
-    """Values of one statistic for MEG recording k (row k of real_data_<suffix>.txt)."""
-    rows = read_stat_rows(os.path.join(meg_dir, f"real_data_{suffix}.txt"))
-    return rows[k] if k < len(rows) else np.array([])
+def meg_values(meg_dir, suffix, recording=0, longer_than=0.0):
+    """MEG values of one statistic: recording number `recording` (row of real_data_<suffix>.txt) or all of them (0), and
+    with `longer_than` only the regions whose bursts last longer than that (ms)."""
+    path = os.path.join(meg_dir, f"real_data_{suffix}.txt")
+    if longer_than == 0 and recording == 0:
+        return read_stat(path)
+    if longer_than == 0:
+        rows = read_stat_rows(path)
+        return rows[recording - 1] if recording <= len(rows) else np.array([])
+    if not os.path.isfile(path):
+        return np.array([])
+    chosen = slice(None) if recording == 0 else slice(recording - 1, recording)
+    values = np.loadtxt(path, ndmin=2)[chosen]
+    durations = np.loadtxt(os.path.join(meg_dir, "real_data_burst_duration.txt"), ndmin=2)[chosen]
+    values = values[durations > longer_than]
+    return values[np.isfinite(values)]
+
+
+def model_values(folder, suffix, first=0, step=1):
+    """A phenotype's finite values of one statistic, from every `step`-th trial starting at `first`."""
+    path = os.path.join(folder, f"pop_current_{suffix}.txt")
+    if step == 1 or not os.path.isfile(path):
+        return read_stat(path)
+    values = np.loadtxt(path, ndmin=1).ravel()[first::step]
+    return values[np.isfinite(values)]
 
 
 def recording_names(meg_dir):
@@ -226,7 +260,11 @@ def draw_panel_old(ax, groups, labels, colors, title, show_points, cut=2.0):
 
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("gen", nargs="?", type=int, help="generation number (folder GA_data/generations/Gen<gen>)")
+    p.add_argument("inputs", nargs="*", metavar="[RUN] [GEN]",
+                   help="run or search folder (default GA_data) and generation number; without a number a named "
+                        "run's last finished generation")
+    p.add_argument("--all-regions", action="store_true",
+                   help="all MEG regions, also if the run was fitted only to those with long bursts")
     p.add_argument("--meg-only", action="store_true", help="plot only the MEG data (no generation needed)")
     p.add_argument("--by-recording", action="store_true",
                    help="split the MEG violins by recording (one row of real_data_*.txt per MEG file)")
@@ -238,7 +276,7 @@ def main():
     p.add_argument("--phenotypes", type=int, nargs="+", help="plot these phenotype indices instead of the top ones")
     p.add_argument("--stats", nargs="+", choices=list(STATS),
                    help="panels to draw (default: the raw statistics, and the _excess ones the run's fitness uses)")
-    p.add_argument("--ga-data", default="GA_data", help="GA output folder (default GA_data)")
+    p.add_argument("--ga-data", help="the run folder, the same as RUN")
     p.add_argument("--meg", help="folder with real_data_*.txt (default: meg_data/threshold, or meg_data for a run "
                         "with the HMM burst method)")
     p.add_argument("--recording", type=int,
@@ -257,13 +295,38 @@ def main():
     p.add_argument("--show", action="store_true", help="also open an interactive window")
     a = p.parse_args()
 
+    a.gen = int(a.inputs.pop()) if a.inputs and a.inputs[-1].isdigit() else None
+    if len(a.inputs) > 1 or (a.inputs and a.ga_data):
+        p.error("give one run folder")
+    named = bool(a.inputs or a.ga_data)
+    a.ga_data = a.ga_data or (a.inputs[0] if a.inputs else "GA_data")
+    if named and not a.meg_only:
+        if not os.path.isdir(a.ga_data):
+            sys.exit(f"no folder {a.ga_data}")
+        # a search has several CMA-ES runs: the one that got furthest, which is the one it carried on
+        runs = {run: run_folders.last_finished_generation(run) for run in run_folders.search_runs(a.ga_data)}
+        a.ga_data = max(runs, key=lambda run: runs[run] or 0)
+        if a.gen is None and a.gens is None:
+            a.gen = runs[a.ga_data]
+            if a.gen is None:
+                sys.exit(f"no finished generation in {a.ga_data} yet")
+        print(f"{a.ga_data}" + (f", generation {a.gen}" if a.gen is not None else ""))
+    parts = [(0, 0, 1)] if a.meg_only else run_folders.recording_parts(a.ga_data)
+    split = len(parts) > 1 and a.recording != 0 and not a.by_recording     # each recording next to its own trials
+    if split and a.recording is not None:
+        parts = [part for part in parts if part[0] == a.recording] or p.error(f"the run has no recording {a.recording}")
+    longer_than = 0.0 if a.meg_only or a.all_regions else run_folders.fitted_regions(a.ga_data)
+
     if a.meg_only and (a.gen is not None or a.gens):
         p.error("--meg-only takes no generation")
     if not a.meg_only and (a.gen is None) == (a.gens is None):
-        p.error("give a generation number, --gens or --meg-only")
+        p.error("give a run folder, a generation number, --gens or --meg-only")
 
     if a.top is None:
-        a.top = 1 if a.gens else 5
+        a.top = 1 if a.gens or split else 5
+        if split and not a.gens and a.phenotypes is None and os.path.isfile(os.path.join(a.ga_data, "cmaes_state.json")) \
+                and run_folders.run_setting(a.ga_data, "cmaes", "evaluate_mean", "true") == "true":
+            a.phenotypes = [1]      # the distribution mean, CMA-ES's answer
     if a.top < 1:
         p.error("--top must be at least 1")
 
@@ -274,17 +337,17 @@ def main():
         in_fitness = "" if a.meg_only else run_folders.run_setting(a.ga_data, "fitness", "stats", "")
         # a file suffix is the statistic's name in [fitness] stats, with "burst_" in front of most
         a.stats = RAW_STATS + [key for key, (suffix, _) in STATS.items()
-                               if key not in RAW_STATS and f'"{suffix.removeprefix("burst_")}"' in in_fitness]
+                               if key not in RAW_STATS and (f'"{suffix.removeprefix("burst_")}"' in in_fitness or f'"{key}"' in in_fitness)]
 
     # MEG groups: all regions together, the recording the run was fitted to, or one group per recording
     recording = a.recording if a.recording is not None else (0 if a.meg_only else run_folders.run_recording(a.ga_data))
     if a.by_recording:
-        meg_groups = [(name, lambda suffix, k=k: meg_recording(a.meg, suffix, k))
+        meg_groups = [(name, lambda suffix, k=k: meg_values(a.meg, suffix, k + 1, longer_than))
                       for k, name in enumerate(recording_names(a.meg))]
     elif recording > 0:
-        meg_groups = [(f"MEG rec {recording}", lambda suffix: meg_recording(a.meg, suffix, recording - 1))]
+        meg_groups = [(f"MEG rec {recording}", lambda suffix: meg_values(a.meg, suffix, recording, longer_than))]
     else:
-        meg_groups = [("MEG", lambda suffix: read_stat(os.path.join(a.meg, f"real_data_{suffix}.txt")))]
+        meg_groups = [("MEG", lambda suffix: meg_values(a.meg, suffix, 0, longer_than))]
 
     missing_meg = [f"real_data_{STATS[key][0]}.txt" for key in a.stats
                    if not any(values(STATS[key][0]).size for _, values in meg_groups)]
@@ -334,22 +397,39 @@ def main():
 
     if a.meg_only:  # leave out statistics with no MEG data (e.g. interval before the reference is rerun)
         a.stats = [k for k in a.stats if any(values(STATS[k][0]).size for _, values in meg_groups)]
+    if longer_than:
+        title += f"\nMEG: only the regions with bursts over {longer_than:g} ms, as in the fit"
+    if not a.meg_only and run_folders.run_setting(a.ga_data, "fitness", "match", "") == "typical":
+        title += "\nthe fit compares the medians, not the widths"
+    # what is drawn, from left to right: (label, function that gives its values of a statistic)
     n_meg = len(meg_groups)
-    labels = [name for name, _ in meg_groups] + [e[0] for e in entries]
+    drawn = [(name, values) for name, values in meg_groups]
+    drawn += [(label, lambda suffix, d=d: model_values(d, suffix)) for label, d in entries]
     old = a.style == "old"
-    if old:
+    if split:
+        n_meg, drawn = 1, []
+        names = recording_names(a.meg)
+        for row, first, step in parts:
+            name = (names[row - 1] if row <= len(names) else f"Recording {row}").split("_")[0]
+            drawn.append((f"MEG\n{name}", lambda suffix, row=row: meg_values(a.meg, suffix, row, longer_than)))
+            drawn += [(f"{label}\n{name}", lambda suffix, d=d, first=first, step=step: model_values(d, suffix, first, step))
+                      for label, d in entries]
+    labels = [label for label, _ in drawn]
+    if split:      # one colour for the MEG, one for each phenotype
+        palette = OLD_PALETTE if old else PALETTE
+        colors = [MEG_COLOR, *(palette[k % 7] for k in range(len(entries)))] * len(parts)
+    elif old:
         colors = [OLD_PALETTE[k % len(OLD_PALETTE)] for k in range(len(labels))]
     else:
         colors = [MEG_COLOR] * n_meg + [PALETTE[k % len(PALETTE)] for k in range(len(entries))]
     n = len(a.stats)
-    ncol = 2 if n > 1 else 1
+    ncol = 1 if n == 1 else 2 if n <= 6 else 3
     nrow = math.ceil(n / ncol)
     width = max(7, 2.0 + 1.0 * len(labels)) * ncol
     fig, axes = plt.subplots(nrow, ncol, figsize=(width, 3.8 * nrow), squeeze=False)
     for ax, key in zip(axes.flat, a.stats):
         suffix, panel_title = STATS[key]
-        groups = [values(suffix) for _, values in meg_groups]
-        groups += [read_stat(os.path.join(d, f"pop_current_{suffix}.txt")) for _, d in entries]
+        groups = [values(suffix) for _, values in drawn]
         cut = 0.0 if a.no_tails else a.cut
         if old:
             draw_panel_old(ax, groups, labels, colors, panel_title, a.points, cut)

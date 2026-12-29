@@ -166,6 +166,7 @@ bfit plot_local_node GA_data_pooled/generations/Gen40 2  # best of Gen40, 2 s
 bfit plot_local_node GA_data_rec1/generations/Gen30/Phenotype3/phenotype3.json 10 7   # 10 s, noise seed 7
 
 # violin plots in Python (seaborn look)
+bfit plot_violins Search_gate        # a search or other run, also while it is running: its last finished generation
 bfit plot_violins 12
 bfit plot_violins 12 --top 8 --rank mean --out gen12.pdf
 bfit plot_violins --gens 1 5 10 20            # best of each generation
