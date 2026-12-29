@@ -34,6 +34,7 @@ can copy are in [Command examples](@ref).
 | `bfit power_spectra PHENOTYPE [DATA_DIR]` | the power spectrum of a phenotype over the MEG regions' (all, and those with long bursts), and how wide their beta peaks are |
 | `bfit burst_regions [MEG_DIR]` | which regions have long bursts in each recording, whether they are neighbours and the same on both sides, with a brain map (numpy, matplotlib) |
 | `bfit burst_stability [PARTS] [DATA_DIR]` | whether a recording's long bursts are there throughout or come and go: burst statistics, envelope similarity and occipital alpha/theta for each third |
+| `bfit subject_bursts DATA_DIR [SAMPLING_RATE]` | whether bursts and the beta envelope's timescale differ between people: every subject in a folder (one file each, 250 Hz by default) measured like the MEG in `meg_data/raw_data`, whole and in halves. Table, CSV and figure in `meg_data/subjects/` |
 | `bfit check_meg_region_order [DATA_DIR]` | which order the recordings' 78 AAL regions are in: similarity against distance, homotopic AEC and the alpha and beta maps, scored for each plausible order |
 
 ### More people: HCP MEG

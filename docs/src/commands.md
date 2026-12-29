@@ -186,6 +186,9 @@ bfit burst_regions meg_data/threshold --longer-than 230
 # are the long bursts there in every third of a recording?
 bfit burst_stability
 
+# do bursts and beta's timescale differ between people? (55 subjects of Vidaurre et al. 2018)
+bfit subject_bursts ~/data/Vidaurre_NatComms2018_resting_state
+
 # is the model's beta peak as wide as the MEG's? (spectra of the node and of the regions)
 bfit power_spectra CMAES_three_slow/generations/Gen40/Phenotype10/phenotype10.json
 
