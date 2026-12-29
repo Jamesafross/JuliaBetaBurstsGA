@@ -22,7 +22,8 @@ stands for the fast, parvalbumin (PV) cells). It is absent while
 
 - `σS`, `τxS`: its noise input
 - `κSSE`, `κSES`, `κSIS`: synaptic coupling from E to S, S to E and S to I
-- `αSE`: rate constant of the synapses from E onto S; `αS`: of those S makes, onto E and I
+- `αSE`: rate constant of the synapses from E onto S; `αS`: of those from S onto E;
+  `αIS`: of those from S onto I, which are faster. Left out, it is `αS`, as in nodes saved before it existed
 - `VsynSE`: reversal potential of the synapses from E onto S. Those of S reverse
   where the ones of I do, at `VsynEI` on E and `VsynII` on I: both are GABA-A synapses
 - `ΔS`, `η_0S`, `τS`: as for E and I
@@ -72,6 +73,7 @@ found in cortex, or hardly (see `THREE_POPULATION_BOUNDS`).
     τS::Float64 = 20.0
     κSSI::Float64 = 0.0
     κVSS::Float64 = 0.0
+    αIS::Float64 = αS
 end
 
 """Whether the node has the third population S: whether S is connected to anything."""
@@ -92,11 +94,11 @@ const GA_PARAM_ORDER = (
 )
 
 """
-What S gets besides excitation: inhibition from I and gap junctions between S cells. Runs from
-before 29 Dec 2026 do not have them (`set_slow_inputs!`): there they are 0. They are the last parameters, so
-the saved values of those runs are still in the right places.
+What came on 29 Dec 2026: inhibition of S by I, gap junctions between S cells, and a time course of
+its own for the synapses from S onto I. Runs from before do not have them (`set_slow_inputs!`): there the first
+two are 0 and `αIS` is `αS`. They are the last parameters, so the saved values of those runs are still in the right places.
 """
-const SLOW_INPUT_PARAMS = (:κSSI, :κVSS)
+const SLOW_INPUT_PARAMS = (:κSSI, :κVSS, :αIS)
 
 """The parameters of the third population S, in order (see `GA_PARAM_ORDER`)."""
 const THIRD_POPULATION_PARAMS = (:σS, :τxS, :κSSE, :κSES, :κSIS, :αSE, :αS, :VsynSE, :ΔS, :η_0S, :τS, SLOW_INPUT_PARAMS...)
@@ -158,7 +160,7 @@ The bounds that differ with three populations. With two, I stands for all inhibi
 its time constants may be anything from fast to slow. With three, each population must keep
 its own time scale, or the GA can swap their roles (a slow I and a fast S). The ranges are
 around measured values, and no overlap is allowed where the order matters: I has the fastest
-membrane, and every synapse of I is faster than every synapse of S.
+membrane, and every synapse of I is faster than those of S onto E.
 
 Membrane time constants (rat cortex, Karagiannis et al. 2009, J Neurosci 29:3642): pyramidal
 35 ± 10 ms, fast-spiking PV 16 ± 6, Martinotti-like SOM 24 ± 9; basket cells 11 ± 2 elsewhere
@@ -175,8 +177,18 @@ Synapses are measured by their decay time constant, but here each follows
 | E to S | 5.1 ms (Martinotti cells, same) | 2.9-10.8 ms |
 | I to E | 5.0-8.7 ms (PV, hippocampus, Schulz et al. 2018, Nat Commun 9:3576) | 4.8-11.9 ms |
 | I to I | taken as no slower than I to E | 2.2-8.6 ms |
-| S to E and I | 10-21 ms (SOM, same) | 12.6-30.7 ms |
-| I to S | 2.5 ms (FS to SOM, Ma et al. 2012, J Neurosci 32:983) | as I to I |
+| S to E | 10-21 ms (SOM, same) | 12.6-30.7 ms |
+| S to I | 2.8 ms (SOM to FS, Ma et al. 2012, J Neurosci 32:983) | 2.2-8.6 ms |
+| I to S | 2.5 ms (FS to SOM, same) | as I to I |
+
+Connections that certainly exist between the populations, and from I onto itself, have a strength of at least 2, a tenth
+of the range, so that a fit cannot do without them. The 2 is a choice, not a measurement. Recurrent excitation (κSEE)
+and I to S may be 0: within a region the first is sparse, and the second is disputed (below).
+
+Synapses onto interneurons are fast whichever cell makes them (Ma et al. 2012: 2.3-2.8 ms). That S is slow
+onto E is less certain. SOM decays more slowly than PV onto pyramidal cells in hippocampus (above) and in
+visual cortex (27 against 18 ms at room temperature; Safari et al. 2017, Sci Rep 7:12764), but in
+layer 4 of barrel cortex the two are alike (4.3 and 3.9 ms, Ma et al. 2012).
 
 What reaches S from I and from itself:
 
@@ -203,17 +215,23 @@ const THREE_POPULATION_BOUNDS = Dict{Symbol,Tuple{Float64,Float64}}(
     :αII    => (0.25, 1.0),
     :αS     => (0.07, 0.17),
 
+    # connections that certainly exist
+    :κSIE   => (2.0, 20.0),
+    :κSEI   => (2.0, 20.0),
+    :κSII   => (2.0, 20.0),
+    :κSSE   => (2.0, 20.0),
+    :κSES   => (2.0, 20.0),
+    :κSIS   => (2.0, 20.0),
+
     # the rest of S has the ranges of E and I
     :σS     => (0.0001, 0.1),
     :τxS    => (10.0, 60.0),
-    :κSSE   => (0.0, 20.0),
-    :κSES   => (0.0, 20.0),
-    :κSIS   => (0.0, 20.0),
     :VsynSE => (0.0, 20.0),
     :ΔS     => (1.0, 2.0),      # as ΔI: with less spread S rings at its own firing rate, connected or not
     :η_0S   => (-5.0, 10.0),
     :κSSI   => (0.0, 20.0),
     :κVSS   => (0.0, 0.8),      # as κVII
+    :αIS    => (0.25, 1.0),     # as αII
 )
 
 """
@@ -225,7 +243,7 @@ a decade from a positive lower bound); see src/ga/genotype_coding.jl and
 const DEFAULT_LOG_SCALED = (:σE, :σI, :αEE, :αIE, :αEI, :αII, :ΔE, :ΔI)
 
 """S's parameters coded on a log10 scale, each with the E parameter whose choice it follows."""
-const THIRD_POPULATION_LOG_SCALED = Dict(:σS => :σE, :αSE => :αEE, :αS => :αEI, :ΔS => :ΔE)
+const THIRD_POPULATION_LOG_SCALED = Dict(:σS => :σE, :αSE => :αEE, :αS => :αEI, :αIS => :αII, :ΔS => :ΔE)
 
 """
 One candidate in the GA.

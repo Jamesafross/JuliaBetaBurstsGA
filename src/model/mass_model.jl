@@ -8,13 +8,13 @@
 #   xE, xI           Ornstein-Uhlenbeck noise inputs
 #
 # With the optional third population S (slow, somatostatin-like inhibition; see
-# `MassModelParameters`) there are 9 more, after those 14 so their positions stay the same:
+# `MassModelParameters`) there are 11 more, after those 14 so their positions stay the same:
 #   rS, vS           its firing rate and mean membrane potential
 #   pSE, gSE         synapses from E onto S
-#   pS, gS           synapses S makes. They have the same time course on E and I, so one pair
-#                    does for both: the conductances are κSES * gS on E and κSIS * gS on I
+#   pS, gS           synapses from S onto E; the conductance is κSES * gS
 #   xS               its noise input
 #   pSI, gSI         synapses from I onto S
+#   pIS, gIS         synapses from S onto I; the conductance is κSIS * gIS
 # The length of the state says which model it is: `mass_model_drift` has a method for each.
 #
 # It is integrated with Euler-Maruyama: the same scheme as StochasticDiffEq's
@@ -49,35 +49,36 @@ equals the E-to-I one (κVIE = κVEI).
 end
 
 """
-    mass_model_drift(u::SVector{23}, p) -> SVector{23}
+    mass_model_drift(u::SVector{25}, p) -> SVector{25}
 
 The same with the third population S: the two-population equations, plus the synapses of S on E
 and I, plus S's own equations. The gap junctions between S cells (κVSS) act as those
 between I cells do: they only make S's rate leak, since all S cells have the same mean voltage.
 """
-@inline function mass_model_drift(u::SVector{23,Float64}, p)
+@inline function mass_model_drift(u::SVector{25,Float64}, p)
     @unpack τxS, κSSE, κSES, κSIS, αSE, αS, VsynSE, VsynEI, VsynII, ΔS, η_0S, τS, τE, τI,
-            κSSI, κVSS, αII = p
+            κSSI, κVSS, αII, αIS = p
     du = mass_model_drift(SVector{14,Float64}(ntuple(i -> @inbounds(u[i]), Val(14))), p)
     rE, rI, vE, vI = u[1], u[2], u[3], u[4]
-    rS, vS, pSE, gSE, pS, gS, xS, pSI, gSI = u[15], u[16], u[17], u[18], u[19], u[20], u[21], u[22], u[23]
-    gES, gIS = κSES * gS, κSIS * gS
-    return SVector{23,Float64}(
-        du[1] - gES * rE / τE,
-        du[2] - gIS * rI / τI,
-        du[3] + gES * (VsynEI - vE) / τE,
-        du[4] + gIS * (VsynII - vI) / τI,
+    rS, vS, pSE, gSE, pS, gS, xS, pSI, gSI, pIS, gIS = u[15], u[16], u[17], u[18], u[19], u[20], u[21], u[22], u[23], u[24], u[25]
+    κgES, κgIS = κSES * gS, κSIS * gIS
+    return SVector{25,Float64}(
+        du[1] - κgES * rE / τE,
+        du[2] - κgIS * rI / τI,
+        du[3] + κgES * (VsynEI - vE) / τE,
+        du[4] + κgIS * (VsynII - vI) / τI,
         du[5], du[6], du[7], du[8], du[9], du[10], du[11], du[12], du[13], du[14],
         (1 / τS) * (-gSE * rS + 2 * rS * vS + ΔS / (τS * π)) - (gSI + κVSS) * rS / τS,
         (1 / τS) * (gSE * (VsynSE - vS) - τS^2 * π^2 * rS^2 + vS^2 + η_0S + xS) + gSI * (VsynII - vS) / τS,
         αSE * (-pSE + κSSE * rE), αSE * (-gSE + pSE),
         αS * (-pS + rS), αS * (-gS + pS),
         -xS / τxS,
-        αII * (-pSI + κSSI * rI), αII * (-gSI + pSI))
+        αII * (-pSI + κSSI * rI), αII * (-gSI + pSI),
+        αIS * (-pIS + rS), αIS * (-gIS + pIS))
 end
 
-"""How many state variables a node with parameters `p` has: 23 with the third population, 14 without."""
-number_of_states(p) = has_third_population(p) ? 23 : 14
+"""How many state variables a node with parameters `p` has: 25 with the third population, 14 without."""
+number_of_states(p) = has_third_population(p) ? 25 : 14
 
 """
     noisy_rest_state(p, rng) -> Vector
@@ -92,12 +93,12 @@ function noisy_rest_state(p, rng::AbstractRNG)
     return state
 end
 
-"""One step's noise on a state of 14 or 23 variables: on xE and xI, and on xS if there is one."""
+"""One step's noise on a state of 14 or 25 variables: on xE and xI, and on xS if there is one."""
 @inline noise_step(::Type{SVector{14,Float64}}, p, sqrt_dt, rng) =
     SVector{14,Float64}(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, p.σE * sqrt_dt * randn(rng), p.σI * sqrt_dt * randn(rng))
-@inline noise_step(::Type{SVector{23,Float64}}, p, sqrt_dt, rng) =
-    SVector{23,Float64}(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, p.σE * sqrt_dt * randn(rng), p.σI * sqrt_dt * randn(rng),
-                        0, 0, 0, 0, 0, 0, p.σS * sqrt_dt * randn(rng), 0, 0)
+@inline noise_step(::Type{SVector{25,Float64}}, p, sqrt_dt, rng) =
+    SVector{25,Float64}(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, p.σE * sqrt_dt * randn(rng), p.σI * sqrt_dt * randn(rng),
+                        0, 0, 0, 0, 0, 0, p.σS * sqrt_dt * randn(rng), 0, 0, 0, 0)
 
 """
 Which synaptic currents make up the model's output signal (the signal the
@@ -109,7 +110,7 @@ burst statistics are measured on), set from `[solver] output_currents` with
   κSES gS(VsynEI - vE). MEG mostly records the currents in
   pyramidal (excitatory) cells, so this is the closer match.
 - `:all`: the currents onto both populations, the E ones plus
-  gIE(VsynIE - vI) + gII(VsynII - vI) (and κSIS gS(VsynII - vI)). S's own
+  gIE(VsynIE - vI) + gII(VsynII - vI) (and κSIS gIS(VsynII - vI)). S's own
   currents are left out. Every run before 21 Dec 2026 used this.
 """
 const OUTPUT_CURRENTS = Ref(:all)
@@ -141,12 +142,12 @@ the E population only, or onto both populations, as `OUTPUT_CURRENTS` says.
     return current_onto_E + gIE * (p.VsynIE - vI) + gII * (p.VsynII - vI)
 end
 
-@inline function mass_model_current(u::SVector{23,Float64}, p)
-    vE, vI, gS = u[3], u[4], u[20]
+@inline function mass_model_current(u::SVector{25,Float64}, p)
+    vE, vI, gS, gIS = u[3], u[4], u[20], u[25]
     current = mass_model_current(SVector{14,Float64}(ntuple(i -> @inbounds(u[i]), Val(14))), p) +
               p.κSES * gS * (p.VsynEI - vE)
     OUTPUT_CURRENTS[] === :excitatory && return current
-    return current + p.κSIS * gS * (p.VsynII - vI)
+    return current + p.κSIS * gIS * (p.VsynII - vI)
 end
 
 """
@@ -212,7 +213,7 @@ const MASS_MODEL_STATE_NAMES = (:rE, :rI, :vE, :vI, :pEE, :gEE, :pIE, :gIE,
 
 """Names of the state variables of a node with parameters `p`, in the order of the state vector."""
 state_names(p) = has_third_population(p) ?
-    (MASS_MODEL_STATE_NAMES..., :rS, :vS, :pSE, :gSE, :pS, :gS, :xS, :pSI, :gSI) : MASS_MODEL_STATE_NAMES
+    (MASS_MODEL_STATE_NAMES..., :rS, :vS, :pSE, :gSE, :pS, :gS, :xS, :pSI, :gSI, :pIS, :gIS) : MASS_MODEL_STATE_NAMES
 
 """
     run_mass_model_states(u0, dt, duration_ms, p; sample_every_ms = 1.0, rng)

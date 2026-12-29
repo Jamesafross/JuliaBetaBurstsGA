@@ -76,7 +76,7 @@ function plot_local_node(path, times_s, states, signal, params; title)
     third = has_third_population(params)
     if third
         push!(currents, (params.κSES .* current(:gS, :VsynEI, :vE), "gES(VsynEI-vE)", s_colour))
-        push!(currents, (params.κSIS .* current(:gS, :VsynII, :vI), "gIS(VsynII-vI)", Makie.wong_colors()[6]))
+        push!(currents, (params.κSIS .* current(:gIS, :VsynII, :vI), "gIS(VsynII-vI)", Makie.wong_colors()[6]))
     end
 
     # Rates are per ms in the model (time is in ms), so ×1000 gives Hz.
@@ -104,7 +104,7 @@ function plot_local_node(path, times_s, states, signal, params; title)
     ])
     third && append!(rows, [("gSE\n(E → S)", [(column(:gSE), "gSE", s_colour)]),
                             ("gES\n(S → E)", [(params.κSES .* column(:gS), "gES", s_colour)]),
-                            ("gIS\n(S → I)", [(params.κSIS .* column(:gS), "gIS", s_colour)]),
+                            ("gIS\n(S → I)", [(params.κSIS .* column(:gIS), "gIS", s_colour)]),
                             ("gSI\n(I → S)", [(column(:gSI), "gSI", i_colour)])])
     push!(rows, ("noise input", noises))
 

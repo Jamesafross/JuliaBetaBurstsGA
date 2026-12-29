@@ -296,8 +296,8 @@ nothing is spent on searching them, and κVII is fitted as usual. The default,
 `[genotype] populations = 3` adds a third population S to the node, slow inhibition as
 from somatostatin (SOM) cells: E excites S, S inhibits E and I, I inhibits S, and S cells
 are coupled to each other by gap junctions. I is then the
-fast, parvalbumin (PV) inhibition. S has 13 parameters (`THIRD_POPULATION_PARAMS`), so there are 38 genes, or
-36 with `gap_junctions = "inhibitory"`.
+fast, parvalbumin (PV) inhibition. S has 14 parameters (`THIRD_POPULATION_PARAMS`), so there are 39 genes, or
+37 with `gap_junctions = "inhibitory"`.
 
     ./run programs/main.jl --genotype.populations=3 --genotype.gap_junctions=inhibitory \
         --bursts.method=threshold --output.out_dir=GA_data_three
@@ -311,15 +311,18 @@ own time scale, or the GA could turn I into the slow one and S into the fast one
 | --- | --- | --- |
 | E | 15-35 | 1.4-5.4 onto I, 2.9-8.6 onto E, 2.9-10.8 onto S |
 | I (PV) | 5-15 | 4.8-11.9 onto E, 2.2-8.6 onto I and S |
-| S (SOM) | 15-30 | 12.6-30.7 onto E and I |
+| S (SOM) | 15-30 | 12.6-30.7 onto E, 2.2-8.6 onto I |
+
+Strengths of connections that certainly exist (all between the populations except I onto S, and I onto I) are at least 2,
+so a fit cannot do without them.
 
 ΔS starts at 1, as ΔI does: with less spread S rings at its own firing rate, and
 the near-Hopf term would count that as beta even with S disconnected.
 
-The inhibition from I onto S (κSSI) and the S-S gap junctions (κVSS) came on 29 Dec 2026. Nodes saved
-before then have both at 0 and simulate exactly as they did. A run started before then is carried on without them
-(`[genotype] slow_inputs = "excitatory"`, chosen by itself); with `--genotype.slow_inputs=all` it goes on
-with both fitted, starting from 0. There are no S to S synapses or I-S gap junctions, which are not found in
+The inhibition from I onto S (κSSI), the S-S gap junctions (κVSS) and a rate constant for the synapses from S onto
+I (αIS) came on 29 Dec 2026. Nodes saved before then have the first two at 0 and αIS equal to αS, and simulate exactly as they did. A run started before then is carried on without them
+(`[genotype] slow_inputs = "excitatory"`, chosen by itself), and to fit them
+takes a new run. A sweep around the node of an older run can vary them with `--genotype.slow_inputs=all`. There are no S to S synapses or I-S gap junctions, which are not found in
 cortex, or hardly. Inhibition of S by VIP cells, probably its main source in the visual cortex, is not in the model.
 
 A run keeps its number of populations: phenotypes of one cannot be read by the other. The network programs take

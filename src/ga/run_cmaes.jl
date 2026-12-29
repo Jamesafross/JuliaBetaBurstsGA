@@ -44,7 +44,7 @@ function cmaes_settings_from_config(cfg::AbstractDict; project_root::AbstractStr
         full_start = find_generation_path(path_in_project(project_root, start_file))
         start_file = isdir(full_start) ? best_phenotype_file_in_generation(full_start) : full_start
     end
-    start = isempty(start_file) ? fill(0.5, n_genes) : chromosome_from_json(start_file, project_root)
+    start = isempty(start_file) ? fill(0.5, n_genes) : clamp.(chromosome_from_json(start_file, project_root), 0.0, 1.0)   # an older node can be outside today's bounds
     output = cfg["output"]
     return (
         num_generations   = section["num_generations"],

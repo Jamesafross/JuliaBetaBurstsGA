@@ -72,7 +72,7 @@ const CONFIG_SCHEMA = Dict{String,Vector{ConfigKey}}(
                   rule = "\"all\" or \"inhibitory\""),
         # 2: E and I; 3: also S, slow inhibition (set_populations!)
         ConfigKey("populations", Int, 2; check = in((2, 3)), rule = "2 or 3"),
-        # what S receives: "all", or "excitatory" for runs started before 29 Dec 2026 (set_slow_inputs!)
+        # how S is connected: "all", or "excitatory" for runs started before 29 Dec 2026 (set_slow_inputs!)
         ConfigKey("slow_inputs", String, "all"; check = in(("all", "excitatory")), rule = "\"all\" or \"excitatory\""),
     ],
     "ga" => [
@@ -423,7 +423,7 @@ function cross_checks(cfg)
         Symbol(name) in GAP_JUNCTION_CHOICES[cfg["genotype"]["gap_junctions"]] && push!(problems,
             "sweep.vary: \"$name\" is held at 0 by genotype.gap_junctions = \"$(cfg["genotype"]["gap_junctions"])\"")
         Symbol(name) in SLOW_INPUT_CHOICES[cfg["genotype"]["slow_inputs"]] && push!(problems,
-            "sweep.vary: \"$name\" is held at 0 by genotype.slow_inputs = \"$(cfg["genotype"]["slow_inputs"])\"")
+            "sweep.vary: \"$name\" is not free with genotype.slow_inputs = \"$(cfg["genotype"]["slow_inputs"])\"")
     end
 
     uses_excess_stats(cfg) && cfg["bursts"]["method"] != "threshold" && push!(problems,
@@ -813,9 +813,9 @@ end
     keep_slow_inputs_of_run!(cfg, run_dir; args = String[]) -> cfg
 
 When a run is carried on, keep the `[genotype] slow_inputs` it started with: the one in
-`run_dir/config_latest.toml`, or `"excitatory"` for a run saved before S got inhibition and gap
-junctions. `--genotype.slow_inputs=all` in `args` still wins: the run then goes on with those
-parameters starting at 0. Nothing changes if `run_dir` holds no saved config (a new run).
+`run_dir/config_latest.toml`, or `"excitatory"` for a run saved before S got inhibition, gap
+junctions and fast synapses onto I. `--genotype.slow_inputs=all` in `args` still wins, for a sweep of the new
+parameters around the node of an older run. Nothing changes if `run_dir` holds no saved config (a new run).
 """
 function keep_slow_inputs_of_run!(cfg::AbstractDict, run_dir::AbstractString; args = String[])
     saved_path = joinpath(run_dir, "config_latest.toml")
