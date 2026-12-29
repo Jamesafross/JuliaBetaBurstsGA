@@ -440,9 +440,9 @@ the differences between regions.
   the same FC term as the other network fits. It has no width terms, so do not
   compare its burst part with theirs.
 - **Which statistics.** By default those of the GA's fitness. With the threshold method, duration × rate is
-  the share of time above the threshold, which is nearly the same in every region, so the rate says nothing the
-  duration doesn't and fitting both counts it twice: use `--fit.regional_stats='["duration","power"]'`
-  (power is the burst amplitude).
+  the share of time above the threshold, which is nearly the same in every region, so fitting both counts the
+  duration twice. Give them half weights, so that they don't outweigh the amplitude (power):
+  `--fit.regional_stats='["duration","power","num_bursts"]' --fit.regional_weights='[0.5,1.0,0.5]'`.
 - **Search.** Every region has its own small CMA-ES, and all of them share the
   network runs: candidate network 5 is made of draw 5 of every region, and each
   region ranks the draws by its own fitness. A generation therefore costs as much

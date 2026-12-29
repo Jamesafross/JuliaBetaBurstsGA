@@ -893,7 +893,11 @@ end
     @test region_target_options((regional_stats = Symbol[],), ga_options) == ga_options
     two_stats = region_targets(meg, 3; region_target_options((regional_stats = [:duration, :power],), ga_options)...)
     @test two_stats.stats == (:duration, :power) && two_stats.weights == [1, 1] && size(two_stats.values) == (3, 2)
+    weighted = region_target_options((regional_stats = [:duration, :power, :num_bursts], regional_weights = [0.5, 1.0, 0.5]), ga_options)
+    @test weighted.weights == (0.5, 1.0, 0.5) && region_targets(meg, 3; weighted...).weights == [0.5, 1, 0.5]
     regional = ["--fit.regional_parameters=[\"ΔE\"]", "--fit.fixed_coupling=true"]
+    @test_throws ConfigError load_network_config(NETWORK_CONFIG_DIR; use_local = false,
+                                                 args = [regional; "--fit.regional_stats=[\"duration\"]"; "--fit.regional_weights=[0.5,1.0]"])
     chosen = load_network_config(NETWORK_CONFIG_DIR; args = [regional; "--fit.regional_stats=[\"duration\",\"power\"]"], use_local = false)
     @test network_fit_settings_from_config(chosen; project_root = mktempdir()).regional_stats == [:duration, :power]
     @test_throws ConfigError load_network_config(NETWORK_CONFIG_DIR; args = ["--fit.regional_stats=[\"duration\"]"], use_local = false)

@@ -101,8 +101,9 @@ save_config_used(ga_config, fit_settings.out_dir)   # the burst and fitness sett
 
 println("Network fit: $(number_of_regions(connectome)) regions, starting from $phenotype_file")
 if is_regional(fit_settings)
+    targeted = region_target_options(fit_settings, fitness_options)
     println("  fitting $(join((g.name for g in genes), ", ")) region by region ($(length(genes)) per region), each region ",
-            "to the $(join(region_target_options(fit_settings, fitness_options).stats, ", ")) of its own MEG region; ",
+            "to the $(join(("$name (weight $weight)" for (name, weight) in zip(targeted.stats, targeted.weights)), ", ")) of its own MEG region; ",
             "local_parameters and spread_parameters are not used")
     println("  long-range E-to-I strength ", fits_to_inhibitory(fit_settings) ? "fitted too, one value for the network, starting from " :
             "held at ", config["coupling"]["to_inhibitory"])

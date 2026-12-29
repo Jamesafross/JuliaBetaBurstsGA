@@ -108,12 +108,14 @@ end
     region_target_options(settings, fitness_options) -> NamedTuple
 
 The settings `region_targets` takes: those of the GA's fitness, but with the statistics
-in `[fit] regional_stats`, each with weight 1, if any are given.
+in `[fit] regional_stats`, if any are given, weighted by `[fit] regional_weights` (all 1 if empty).
 """
 function region_target_options(settings, fitness_options::NamedTuple)
     stats = get(settings, :regional_stats, Symbol[])
     isempty(stats) && return fitness_options
-    return merge(fitness_options, (stats = Tuple(stats), weights = ntuple(_ -> 1.0, length(stats))))
+    given = get(settings, :regional_weights, Float64[])
+    weights = isempty(given) ? ntuple(_ -> 1.0, length(stats)) : Tuple(given)
+    return merge(fitness_options, (; stats = Tuple(stats), weights))
 end
 
 """
