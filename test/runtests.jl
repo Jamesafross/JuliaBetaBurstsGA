@@ -2226,6 +2226,41 @@ end
     @test cmaes_score(d, 2) == 8
 end
 
+@testset "search: progress" begin
+    solver(trials, seconds) = SolverParameters(0.01, (0.0, 1000.0 * seconds), 0.0:2.0:(1000.0 * seconds - 2), trials)
+    settings = (start = "", n_starts = 2, first_generations = 3)
+    sweep = (n_screen = 40, n_samples = 10, solver_parameters = solver(2, 5))
+    cmaes = (num_generations = 5, population_size = 4, evaluate_mean = true, solver_parameters = solver(2, 10))
+    stages = search_stages(settings, sweep, cmaes)
+    @test [stage.kind for stage in stages] == [:screen, :sweep, :cmaes, :cmaes, :cmaes]
+    @test [stage.steps for stage in stages] == [40, 10, 15, 15, 10]        # 3 generations of 4 + the mean, then 2 more
+    @test [stage.cost for stage in stages] == [SCREEN_COST, 10, 20, 20, 20]
+    @test length(search_stages(merge(settings, (; start = "a,b,c")), sweep, cmaes)) == 4
+    @test only(search_stages(merge(settings, (; start = "a")), sweep, cmaes)).steps == 25    # one start: all generations
+    file = joinpath(mktempdir(), "progress")
+    progress = SEARCH_PROGRESS[] = SearchProgress(stages; file)
+    try
+        @test isnan(seconds_left(progress))
+        enter_stage!(progress, 1)
+        @test occursin("screen, 0 of 40", read(file, String)) && occursin("not known", read(file, String))
+        Threads.@threads for _ in 1:40; progress_step!(); end
+        @test stages[1].done == 40 && progress_fraction(progress) ≈ 100 / 1000
+        @test progress.work[:screen] == 39 * SCREEN_COST          # the first one, slow from compiling, is not used for the speed
+        # carried on: 5 nodes done before count as progress, not as speed
+        enter_stage!(progress, 4; done = 5)
+        progress.work = Dict(:cmaes => 40.0); progress.seconds = Dict(:cmaes => 4.0)
+        @test progress_fraction(progress) ≈ (100 + 100 + 300 + 100) / 1000
+        @test seconds_left(progress) ≈ (200 + 200) / 10
+        @test occursin("CMA-ES start 2 of 2, generation 2 of 3", progress_line_of(progress))
+        enter_stage!(progress, 6)
+        @test occursin("100%  finished", read(file, String))
+        progress_step!()                                          # after the end: nothing to count
+    finally
+        SEARCH_PROGRESS[] = nothing
+    end
+    @test progress_step!() === nothing && print_progress(devnull) === nothing
+end
+
 @testset "firing-rate term" begin
     @test rates_penalty((5.0, 10.0)) == 0 && rates_penalty((5.0, 10.0, 15.0)) == 0
     @test rates_penalty((8.0, 4.0)) ≈ 1                       # I at half of E

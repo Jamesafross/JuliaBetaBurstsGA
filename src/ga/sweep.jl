@@ -148,9 +148,13 @@ function screen_design(chromosomes::AbstractMatrix, n::Integer; options = fitnes
         "a screened sweep ranks nodes by the near-Hopf and firing-rate terms: set fitness.near_hopf_weight or fitness.rates_weight above 0"))
     start_time = time()
     penalties = zeros(size(chromosomes, 1))
+    n_done = Threads.Atomic{Int}(0)
     Threads.@threads :dynamic for i in axes(chromosomes, 1)
         phenotype = from_chromosome_phenotype(chromosomes[i, :], 0)
         penalties[i] = near_hopf_weight * near_hopf_of(phenotype; options) + rates_weight * rates_penalty_of(phenotype; options)
+        progress_step!()
+        done = Threads.atomic_add!(n_done, 1) + 1
+        print_progress_tenths(io, done - 1, done, length(penalties))
     end
     best = sortperm(penalties)[1:min(n, end)]
     println(io, "Screened $(length(penalties)) nodes without simulating in $(fmt_duration(time() - start_time)): ",
@@ -266,6 +270,7 @@ function run_sweep!(settings; io::IO = stdout)
     solver = settings.solver_parameters
     out_dir = settings.out_dir
     todo = [i for i in 1:n if !isfile(joinpath(out_dir, "Phenotype$i", "phenotype$i.json"))]
+    enter_stage!(SEARCH_PROGRESS[], 2; done = n - length(todo))        # in a search, the screen is done now
     n_concurrent = settings.concurrent > 0 ? settings.concurrent :
                    max(1, Threads.nthreads() ÷ solver.num_trials)
     around = settings.center === nothing ? "" : ", around a centre, width $(settings.width)"
@@ -321,6 +326,8 @@ function run_sweep!(settings; io::IO = stdout)
                         lpad(fmt_duration(time() - phenotype_start), 8), lpad(eta, 9))
                 flush(io)
                 log_info("Sweep $done/$(length(todo)) Phenotype$i: $(result.status) $(result.msg)")
+                progress_step!()
+                print_progress_tenths(io, done - 1, done, length(todo))
             end
         end
     end

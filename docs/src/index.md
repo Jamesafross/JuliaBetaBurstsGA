@@ -28,8 +28,9 @@ three quarters of the cores and at low priority, and carries on when the termina
 
     ./run --bg search programs/search.jl --search.start=CMAES_three_slow
     ./run --log search      # follow its output; Ctrl-C stops the following, not the run
+    ./run --progress search # a search's stage, percentage and time left, kept up to date on one line
     ./run --stop search
-    ./run --jobs            # all of them, and whether they are still going
+    ./run --jobs            # all of them: still going or not, and how far
 
 The output is kept in `logs/NAME.txt`.
 

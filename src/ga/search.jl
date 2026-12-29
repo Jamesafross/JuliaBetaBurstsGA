@@ -16,6 +16,7 @@ function search_starts(settings, sweep_settings; project_root::AbstractString, i
                 for path in split(settings.start, ",")]
     end
     println(io, "\nSteps 1 and 2: screen and sweep"); flush(io)
+    enter_stage!(SEARCH_PROGRESS[], 1; io)
     run_sweep!(sweep_settings; io)
     files, fitnesses, genes = scored_sweep_nodes(sweep_settings.out_dir)
     isempty(files) && error("no node of the sweep in $(sweep_settings.out_dir) could be scored: raise sweep.n_screen or search.n_sweep")
@@ -82,6 +83,7 @@ called for every folder made, so that each can be used as a run folder.
 """
 function run_search!(settings, sweep_settings, cmaes_settings; project_root::AbstractString, save_config = identity,
                      io::IO = stdout)
+    progress = SEARCH_PROGRESS[] = SearchProgress(search_stages(settings, sweep_settings, cmaes_settings))
     isempty(settings.start) && save_config(sweep_settings.out_dir)
     starts = search_starts(settings, sweep_settings; project_root, io)
     genes = [clamp.(chromosome_from_json(file, project_root), 0.0, 1.0) for file in starts]
@@ -89,22 +91,35 @@ function run_search!(settings, sweep_settings, cmaes_settings; project_root::Abs
     println(io, "\nCMA-ES from $(length(starts)) node$(length(starts) == 1 ? "" : "s"):")
     foreach((folder, file) -> println(io, "  $(basename(folder))  $file"), folders, starts)
     total = cmaes_settings.num_generations
-    first_part = length(starts) == 1 || settings.first_generations == 0 ? total : min(settings.first_generations, total)
+    first_part = first_part_generations(settings, cmaes_settings, length(starts))
+    n_before = isempty(settings.start) ? 2 : 0             # stages before CMA-ES; there can be fewer starts than asked for
+    progress.stages = vcat(progress.stages[1:n_before], cmaes_stages(settings, cmaes_settings, length(starts)))
+    group = progress.stages[end].group
     run_from(k, generations) = run_cmaes!(merge(cmaes_settings, (; start = genes[k], start_file = starts[k],
                                           out_dir = folders[k], num_generations = generations)); io)
     for k in eachindex(starts)
         println(io, "\nCMA-ES $k of $(length(starts)), to generation $first_part")
         save_config(folders[k])
+        enter_stage!(progress, n_before + k; done = group * generations_done(folders[k]), io)
         run_from(k, first_part)
     end
     scores = [cmaes_score(folder, first_part) for folder in folders]
     best = argmin(scores)
     if first_part < total
         println(io, "\n$(basename(folders[best])) is best after $first_part generations: carrying it on to $total")
+        enter_stage!(progress, n_before + length(starts) + 1; done = group * (generations_done(folders[best]) - first_part), io)
         run_from(best, total)
     end
+    enter_stage!(progress, length(progress.stages) + 1; io)
+    SEARCH_PROGRESS[] = nothing
     println(io, "\n", search_report(folders, scores, genes, best, first_part))
     return folders[best]
+end
+
+"""The generations a CMA-ES run has finished (0 if it has not started)."""
+function generations_done(run_dir::AbstractString)
+    path = joinpath(run_dir, "cmaes_state.json")
+    return isfile(path) ? load_cmaes_state(path)[2] : 0
 end
 
 """One line per CMA-ES run: its score, and how far its node is from the best run's (now, and when they started)."""
