@@ -52,7 +52,7 @@ save its state as a readable JSON file.
 | `num_generations` | 300 | generations to run |
 | `population_size` | 30 | candidates per generation `λ`; 0 means Hansen's textbook default `4 + ⌊3 ln n⌋`, 13 for 25 genes (see [Noisy fitness](@ref)) |
 | `sigma0` | 0.1 | initial step size in gene units (genes run 0 to 1); use 0.3 for a search from the centre |
-| `start` | `"ga_best"` | the best phenotype of the last finished GA generation (the centre of the gene box, with a warning, if there is no GA run yet); or a `phenotype<i>.json`; or `""` for the centre |
+| `start` | `"ga_best"` | the best phenotype of the last finished GA generation (the centre of the gene box, with a warning, if there is no GA run yet); or a `phenotype<i>.json`; or a run folder (its best phenotype, fitted with that run's settings); or `""` for the centre |
 | `evaluate_mean` | true | also score the distribution mean each generation, as `Phenotype1` |
 | `num_trials` | 0 | trials per phenotype; 0 means `[ga] num_trials` |
 | `seed` | 1 | seeds the candidates and the noise |
@@ -62,6 +62,29 @@ save its state as a readable JSON file.
 Overrides work as for the GA:
 
     julia -t auto programs/cmaes.jl --cmaes.population_size=40 --cmaes.start=GA_data/generations/Gen50/Phenotype3/phenotype3.json
+
+## From nothing to a node: `search.jl`
+
+CMA-ES only searches near its start. `programs/search.jl` finds the starts too, in one command:
+
+1. **Screen.** Draw `[sweep] n_screen` (100,000) random nodes and rank them by the two fitness terms that
+   come from the equations: how close the node is to a beta rhythm, and its firing rates.
+2. **Sweep.** Simulate the best `[search] n_sweep` (300) briefly (`[sweep]` trials) and score them against the MEG.
+3. **CMA-ES.** Start one from each of the best `n_starts` (4) nodes that are at least `min_distance` apart. Each
+   gets `first_generations` (20); then only the best goes on to `[cmaes] num_generations`.
+
+It ends with a table of the CMA-ES runs. Runs with about the same fitness whose nodes stay far apart mean that
+the MEG's bursts do not tell those nodes apart.
+
+    ./run programs/search.jl --search.settings_from=GA_data_three_pooled --search.out_dir=Search_three
+
+`settings_from` takes the trials, fitness, burst method and populations of an earlier run, so they don't have to be
+typed again. To skip the screen and the sweep, give it the node to start from:
+
+    ./run programs/search.jl --search.start=CMAES_three_slow --search.out_dir=Search_from_slow
+
+`start` can be a run folder (its best node, and its settings), a `Gen<g>` folder, a `phenotype<i>.json`, or
+several of these with commas between them. Rerunning the same command carries on a stopped search.
 
 ## Noisy fitness
 

@@ -15,6 +15,9 @@ email_test_log.txt
 email_test_log.txt.old
 gen_info.json
 /Sweep_data*/
+/Search_*/
+search_log.txt
+search_log.txt.old
 sweep_log.txt
 sweep_log.txt.old
 associations/
