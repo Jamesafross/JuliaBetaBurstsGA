@@ -887,6 +887,17 @@ end
     with_ssim = region_fitness(burst_values, targets, aec, meg_aec, ones(3), merge(no_extras, (fc_ssim_weight = 10.0,)))
     @test with_ssim[1:2] ≈ fill(10 * (1 - structural_similarity(aec, meg_aec)), 2)
 
+    # [fit] regional_stats: only those statistics, whatever the GA's fitness has
+    ga_options = (stats = (:duration, :power, :num_bursts), weights = (1.0, 1.0, 3.0), scale = :meg_std, recording = 0)
+    @test region_target_options((regional_stats = Symbol[],), ga_options) == ga_options
+    two_stats = region_targets(meg, 3; region_target_options((regional_stats = [:duration, :power],), ga_options)...)
+    @test two_stats.stats == (:duration, :power) && two_stats.weights == [1, 1] && size(two_stats.values) == (3, 2)
+    regional = ["--fit.regional_parameters=[\"ΔE\"]", "--fit.fixed_coupling=true"]
+    chosen = load_network_config(NETWORK_CONFIG_DIR; args = [regional; "--fit.regional_stats=[\"duration\",\"power\"]"], use_local = false)
+    @test network_fit_settings_from_config(chosen; project_root = mktempdir()).regional_stats == [:duration, :power]
+    @test_throws ConfigError load_network_config(NETWORK_CONFIG_DIR; args = ["--fit.regional_stats=[\"duration\"]"], use_local = false)
+    @test_throws ConfigError load_network_config(NETWORK_CONFIG_DIR; args = [regional; "--fit.regional_stats=[\"duration_excess\"]"], use_local = false)
+
     # a region pays for being away from the mean region (0.51 and 0.3 here), per gene
     @test region_difference_term([0.50, 0.3, 0.51, 0.3, 0.52, 0.3], 2, (difference_weight = 0.2,)) ≈ [0.2, 0, 0.2] atol = 1e-12
 
