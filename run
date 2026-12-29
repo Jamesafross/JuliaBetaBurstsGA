@@ -6,5 +6,81 @@
 #   ./run test/runtests.jl
 #
 # The same as `julia -t auto --project=<this folder> ...`.
+#
+# Long runs, in the background (they carry on when the terminal or VS Code closes):
+#
+#   ./run --bg NAME programs/search.jl ...   start it, on three quarters of the cores and at low priority
+#   ./run --log NAME                         follow its output (Ctrl-C stops the following, not the run)
+#   ./run --stop NAME                        stop it
+#   ./run --jobs                             the background runs, and whether they are still going
+#
+# NAME is any short name you choose. The output goes to logs/NAME.txt.
 
-exec julia -t auto --project="$(dirname "$0")" "$@"
+set -euo pipefail
+
+caller_dir="$PWD"
+repo_dir="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")" && pwd)"
+logs_dir="$repo_dir/logs"
+
+fail() { echo "run: $*" >&2; exit 1; }
+
+check_name() {
+    [[ "${1:-}" =~ ^[A-Za-z0-9_][A-Za-z0-9_.-]*$ ]] || fail "give the run a name of letters, digits, - and _, e.g. ./run $mode search"
+}
+
+# The process of background run $1, if it is still going. Its number can have been reused by
+# another program since, so the process must have been started with this run's name.
+running_pid() {
+    local pid
+    pid="$(cat "$logs_dir/$1.pid" 2>/dev/null)" || return 1
+    { tr '\0' '\n' < "/proc/$pid/environ"; } 2>/dev/null | grep -qxF "RUN_NAME=$repo_dir:$1" || return 1
+    echo "$pid"
+}
+
+mode="${1:-}"
+case "$mode" in
+--bg)
+    check_name "${2:-}"
+    name="$2"; shift 2
+    [[ $# -gt 0 ]] || fail "say what to run, e.g. ./run --bg $name programs/search.jl"
+    script="$1"; shift
+    [[ -f "$script" ]] || fail "there is no script $script here ($caller_dir)"
+    if pid="$(running_pid "$name")"; then fail "$name is already running: ./run --log $name to follow it, ./run --stop $name to stop it"; fi
+    mkdir -p "$logs_dir"
+    threads=$(( $(nproc) * 3 / 4 )); (( threads > 0 )) || threads=1
+    echo "=== $(date '+%Y-%m-%d %H:%M:%S')  $script $*" >> "$logs_dir/$name.txt"
+    # a session of its own, so that closing the terminal doesn't reach it
+    RUN_NAME="$repo_dir:$name" setsid nohup nice -n 19 julia -t "$threads" --project="$repo_dir" "$script" "$@" \
+        >> "$logs_dir/$name.txt" 2>&1 < /dev/null &
+    echo $! > "$logs_dir/$name.pid"
+    sleep 1
+    running_pid "$name" > /dev/null || { tail -n 5 "$logs_dir/$name.txt" >&2; fail "$name stopped straight away"; }
+    echo "Started $name on $threads threads. Follow it: ./run --log $name   Stop it: ./run --stop $name"
+    ;;
+--log)
+    check_name "${2:-}"
+    [[ -f "$logs_dir/$2.txt" ]] || fail "no background run called $2 (./run --jobs lists them)"
+    running_pid "$2" > /dev/null || echo "($2 is not running any more; Ctrl-C to leave)"
+    exec tail -n 40 -F "$logs_dir/$2.txt"
+    ;;
+--stop)
+    check_name "${2:-}"
+    pid="$(running_pid "$2")" || fail "$2 is not running"
+    kill -TERM -- "-$pid" 2>/dev/null || kill -TERM "$pid"
+    for _ in {1..20}; do running_pid "$2" > /dev/null || break; sleep 0.5; done
+    # Julia busy in its threads can hang after a polite stop; finished generations are saved anyway
+    if running_pid "$2" > /dev/null; then kill -KILL -- "-$pid" 2>/dev/null || kill -KILL "$pid"; fi
+    echo "Stopped $2. The same --bg command carries it on if its program can resume."
+    ;;
+--jobs)
+    shopt -s nullglob
+    for file in "$logs_dir"/*.pid; do
+        name="$(basename "$file" .pid)"
+        if running_pid "$name" > /dev/null; then state=running; else state="not running"; fi
+        printf '%-24s %-12s %s\n' "$name" "$state" "logs/$name.txt"
+    done
+    ;;
+*)
+    exec julia -t auto --project="$repo_dir" "$@"
+    ;;
+esac

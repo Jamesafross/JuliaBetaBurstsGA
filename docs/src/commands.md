@@ -304,7 +304,7 @@ julia programs/per_recording.jl 8 pooled rec2              # two runs, 8 threads
 tail -f GA_data_rec1/console.txt
 # stop all: Ctrl-C, or kill the PID it prints (also in per_recording_pid.txt)
 # keep it going after logging out: tmux/screen, or
-nohup julia programs/per_recording.jl > per_recording.txt 2>&1 &
+./run --bg recordings programs/per_recording.jl      # then ./run --log recordings, ./run --stop recordings
 
 # or one at a time
 cat meg_data/real_data_files.txt            # which recording is 1, 2, 3

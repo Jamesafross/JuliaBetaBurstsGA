@@ -27,7 +27,7 @@
 # log file) are global to a Julia session.
 #
 # Keep it going after logging out with tmux/screen, or:
-#   nohup julia programs/per_recording.jl > per_recording.txt 2>&1 &
+#   ./run --bg recordings programs/per_recording.jl
 
 const LOG_NAME = "per_recording_log.txt"
 const SINGLE_THREAD_OK = true   # the runs get the threads, not this process
