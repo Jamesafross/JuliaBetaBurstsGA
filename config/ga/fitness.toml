@@ -50,3 +50,11 @@ near_hopf_weight = 1.0     # > 0 adds a term (column Hopf) for a node close to s
                            # also the closest of 30 draws. 0: off (every run before 27 Dec 2026; restart.jl keeps the
                            # run's value).
 near_hopf_decay_rate = 3.0 # per second (3 = a push dies to a third in 0.33 s); as close on the growing side
+rates_weight = 1.0         # > 0 adds a term (column fire) for plausible firing rates, worked out from the equations without
+                           # simulating: how far the fast inhibitory cells (I) fire below the pyramidal cells (E), E
+                           # above max_rate_E and S above max_rate_S, each in doublings (1 = a factor of two, at most
+                           # 2). Without it the fit can choose inhibitory cells that fire more slowly than E
+                           # (src/model/firing_rates.jl). 0: off (every run before 29 Dec 2026; restart.jl keeps the
+                           # run's value).
+max_rate_E = 10.0          # Hz, a loose limit, not a measurement
+max_rate_S = 20.0          # Hz, the same (S only exists with [genotype] populations = 3)
