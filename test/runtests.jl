@@ -1719,7 +1719,7 @@ end
     # settings from [cmaes]
     cfg = load_config(GA_CONFIG_DIR; use_local = false)
     s = cmaes_settings_from_config(cfg; project_root = "/p")
-    @test s.population_size == 30 && s.out_dir == "/p/CMAES_from_ga" && s.sigma0 == 0.1
+    @test s.population_size == 60 && s.out_dir == "/p/CMAES_from_ga" && s.sigma0 == 0.04
     # start = "ga_best" with no GA run falls back to the centre, with a warning
     @test s.start == fill(0.5, 25) && s.start_file == ""
     c0 = load_config(GA_CONFIG_DIR; use_local = false, args = ["--cmaes.population_size=0"])
@@ -2168,7 +2168,7 @@ end
 
     # CMA-ES: same pipeline, 4 candidates + the mean, resumable
     cm = (num_generations = 2, population_size = 4, sigma0 = 0.2, start = fill(0.5, 25),
-          start_file = "", evaluate_mean = true, seed = 1, stop_spread = 0.0,
+          start_file = "", evaluate_mean = true, seed = 1, stop_spread = 0.0, stagnation_generations = 1,
           out_dir = joinpath(root, "CMAES"), solver_parameters = sp, sampling_rate = 100,
           meg_data_dir = meg, n_top = 3, plots = false,
           early_stop = (enabled = false, first_trials = 1, margin = 1.5, quantile = 0.75, min_reference = 5))
@@ -2191,6 +2191,8 @@ end
     @test occursin("generations 2-2", printed) && state2.updates == 2
     csv = readlines(joinpath(root, "CMAES", "progress.csv"))
     @test length(csv) == 3 && startswith(csv[1], "generation,mean_fitness")
+    @test isempty(stagnation_warning(joinpath(root, "CMAES"), 1, 1))        # too early to tell
+    @test occursin("not improving", stagnation_warning(joinpath(root, "CMAES"), 2, 1)) == occursin("WARNING: not improving", printed)
     # restarting at generation 2 again draws the same candidates and gets the same state
     state2b = run_cmaes!(cm; restart_gen = 2, io = out)
     @test state2b.mean ≈ state2.mean && state2b.sigma ≈ state2.sigma
@@ -2207,6 +2209,26 @@ end
     @test beta.peak_frequency ≈ 20 && beta.beta_share > 0.7
     @test gamma.peak_frequency ≈ 60 && gamma.beta_share < 0.2
     @test 0 < beta.decay_rate < 20
+end
+
+@testset "stagnation warning" begin
+    # the distribution mean's fitness in James's Search_three (29 Dec 2026, read off its plot), which went nowhere
+    fitness = [4.3, 5.5, 5.4, 5.3, 5.6, 5.0, 5.3, 5.4, 4.5, 4.5, 4.5, 4.35, 3.45, 4.3, 5.7, 4.25, 4.3, 4.85, 5.1, 4.9, 3.9, 4.1,
+               3.85, 4.65, 4.15, 4.0, 4.65, 4.9, 5.15, 4.4, 4.25, 4.35, 4.75, 4.25, 4.1]
+    growing, shrinking = range(0.08, 0.11, 35), range(0.1, 0.02, 35)
+    @test is_stagnating(fitness, growing, 10) && !is_stagnating(fitness[1:20], growing[1:20], 10)
+    @test !is_stagnating(fitness, shrinking, 10)                    # flat but closing in: converging
+    @test !is_stagnating(fitness, growing, 0) && !is_stagnating(fitness[1:19], growing[1:19], 10)
+    @test !is_stagnating(range(9.0, 5.0, 35), growing, 10)          # still improving
+    @test is_stagnating(fill(NaN, 20), fill(0.1, 20), 10)
+    # from progress.csv: a generation run again counts once, a failed mean not at all
+    dir = mktempdir()
+    rows = [(generation = g, mean_fitness = f, median_this_gen = f, spread = s) for (g, f, s) in zip(1:35, fitness, growing)]
+    foreach(row -> append_progress_csv(joinpath(dir, "progress.csv"), row), [rows[1:35]; rows[35]])
+    @test occursin("not improving", stagnation_warning(dir, 35, 10)) && isempty(stagnation_warning(dir, 20, 10))
+    @test isempty(stagnation_warning(dir, 35, 0))
+    append_progress_csv(joinpath(dir, "progress.csv"), (generation = 36, mean_fitness = PENALTY_FITNESS, median_this_gen = 5.0, spread = 0.11))
+    @test occursin("not improving", stagnation_warning(dir, 36, 10))
 end
 
 @testset "CMA-ES from a run folder" begin
@@ -2300,8 +2322,10 @@ end
         @test progress_fraction(progress) ≈ (100 + 100 + 300 + 100) / 1000
         @test seconds_left(progress) ≈ (200 + 200) / 10
         @test occursin("CMA-ES start 2 of 2, generation 2 of 3", progress_line_of(progress))
+        set_progress_warning!("NOT IMPROVING")
+        @test occursin("NOT IMPROVING", progress_line_of(progress))
         enter_stage!(progress, 6)
-        @test occursin("100%  finished", read(file, String))
+        @test occursin("100%  finished", read(file, String)) && isempty(progress.warning)
         progress_step!()                                          # after the end: nothing to count
     finally
         SEARCH_PROGRESS[] = nothing

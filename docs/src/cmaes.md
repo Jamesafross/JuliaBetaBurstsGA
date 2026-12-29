@@ -50,13 +50,14 @@ save its state as a readable JSON file.
 | key | default | meaning |
 |---|---|---|
 | `num_generations` | 300 | generations to run |
-| `population_size` | 30 | candidates per generation `λ`; 0 means Hansen's textbook default `4 + ⌊3 ln n⌋`, 13 for 25 genes (see [Noisy fitness](@ref)) |
-| `sigma0` | 0.1 | initial step size in gene units (genes run 0 to 1); use 0.3 for a search from the centre |
+| `population_size` | 60 | candidates per generation `λ`; 0 means Hansen's textbook default `4 + ⌊3 ln n⌋`, 13 for 25 genes (see [Noisy fitness](@ref)) |
+| `sigma0` | 0.04 | initial step size in gene units (genes run 0 to 1; see [Step size](@ref)); use 0.3 for a search from the centre |
 | `start` | `"ga_best"` | the best phenotype of the last finished GA generation (the centre of the gene box, with a warning, if there is no GA run yet); or a `phenotype<i>.json`; or a run folder (its best phenotype, fitted with that run's settings); or `""` for the centre |
 | `evaluate_mean` | true | also score the distribution mean each generation, as `Phenotype1` |
 | `num_trials` | 0 | trials per phenotype; 0 means `[ga] num_trials` |
 | `seed` | 1 | seeds the candidates and the noise |
 | `stop_spread` | 0.001 | stop once the distribution spreads less than this in every gene |
+| `stagnation_generations` | 10 | warn when the fitness has not improved for this long (see [Stuck?](@ref)); 0: never |
 | `out_dir` | `"CMAES_from_ga"` | output folder |
 
 Overrides work as for the GA:
@@ -98,14 +99,34 @@ The fitness of a phenotype changes from one set of trials to the next
 - **averaging over the best half**: the mean moves to a weighted average of
   `μ` candidates, which smooths out the noise in any one score. A larger
   `population_size` averages more and gives steadier progress for more
-  evaluations per generation. `config/ga/cmaes.toml` uses 30 (`μ` = 15 parents)
+  evaluations per generation. `config/ga/cmaes.toml` uses 60 (`μ` = 30 parents)
   rather than the textbook 13 (`μ` = 6), because with a fitness noise of a
   few % six parents let lucky scores pull the mean around, and the cost
-  per generation is still under a quarter of a GA generation; use
-  `--cmaes.population_size=0` for 13;
+  per generation is still under half a GA generation; use
+  `--cmaes.population_size=0` for 13. Runs before 29 Dec 2026 used 30;
 - **the mean is scored every generation** (`evaluate_mean`), so progress is
   read from one phenotype that moves slowly rather than from the best of
   many noisy scores, which is always a lucky one.
+
+## Step size
+
+Near a good node the fitness is steep: the beta rhythm is lost within a few percent of a gene's range in some
+directions. With `sigma0 = 0.1` and 37 genes most candidates land outside the good region, and so
+does their average, so the mean jumps about without improving. That is what happened to the first full
+search (29 Dec 2026), and in short fits from two starts near a good node (12 generations, 30 candidates, 8 trials) the mean
+ended at 7.3 and 5.7 with `sigma0 = 0.1`, against 4.1 and 4.9 with 0.04 (ends scored on 32 trials). With 60 candidates,
+from the first start only, 0.04 ended at 5.2: no better, in one run. It was
+not noise: scored twice on different noise, a node's fitness differed by about 4%, and eight nodes around it kept their
+order. The price of small steps is that CMA-ES can stop in a poor place near a poor start, so give a search from
+scratch several starts (`[search] n_starts`).
+
+## Stuck?
+
+After every generation the run checks whether it still improves. It warns when the median fitness of the
+distribution mean over the last `stagnation_generations` (10) is less than 3% below that of the 10 before, while the
+search still spreads as much as it did (a flat fitness with a shrinking spread is a run that converges).
+The warning is at the end of the generation's report, in the log and in `summary.txt`, and a search shows
+`NOT IMPROVING` in `./run --progress` and `./run --jobs`. The run is not stopped.
 
 ## Early stopping
 
@@ -169,7 +190,7 @@ about 5 to 35 at generation 8). The GA, with 140 phenotypes a generation
 spread over the whole box, is better at finding the right region.
 
 So by default CMA-ES starts from the GA's best phenotype with small first
-steps (`start = "ga_best"`, `sigma0 = 0.1`, output in `CMAES_from_ga/`):
+steps (`start = "ga_best"`, `sigma0 = 0.04`, output in `CMAES_from_ga/`):
 
     julia -t auto programs/cmaes.jl
 
@@ -214,7 +235,7 @@ time spent:
 It plots the GA's best elite mean fitness and the CMA-ES mean's fitness
 (solid) and each generation's best single score (dotted), against
 cumulative hours and against generations. Time is the fair budget: a GA
-generation scores 140 phenotypes, a CMA-ES generation 31 (30 + the mean), so per
+generation scores 140 phenotypes, a CMA-ES generation 61 (60 + the mean), so per
 generation they are not comparable.
 
 Last, score the final pick of each run again on the same fresh trials,
