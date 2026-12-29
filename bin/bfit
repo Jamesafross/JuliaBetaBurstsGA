@@ -23,7 +23,7 @@
 #
 # The project itself:
 #   bfit setup                   install or update the Julia packages
-#   bfit test [TOPIC ...]        run the tests, all or some (model settings bursts threshold fitness ga search network)
+#   bfit test [TOPIC ...]        run the tests, all or some (model settings bursts threshold fitness ga search gate network hcp)
 #   bfit test email              send a test email with the [email] settings
 #   bfit julia                   a Julia prompt with the project's packages
 #   bfit where                   the project folder

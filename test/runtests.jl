@@ -90,7 +90,7 @@ function bursty_signal(n, fs; rng)
     return x .+ 0.3 .* randn(rng, n) .+ 2.0 .* on .* sin.(2π * 20 .* t)
 end
 
-const TEST_FILES = ("model", "settings", "bursts", "threshold", "fitness", "ga", "search", "gate", "network")
+const TEST_FILES = ("model", "settings", "bursts", "threshold", "fitness", "ga", "search", "gate", "network", "hcp")
 const chosen_tests = isempty(ARGS) ? TEST_FILES : Tuple(ARGS)
 issubset(chosen_tests, TEST_FILES) || error("choose tests from: $(join(TEST_FILES, ", "))")
 
