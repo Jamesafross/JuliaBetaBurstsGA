@@ -79,7 +79,8 @@ the MEG's bursts do not tell those nodes apart.
     ./run programs/search.jl --search.settings_from=GA_data_three_pooled --search.out_dir=Search_three
 
 `settings_from` takes the trials, fitness, burst method and populations of an earlier run, so they don't have to be
-typed again. To skip the screen and the sweep, give it the node to start from:
+typed again. If that run is older than the firing-rate term, its floor or the half weights of duration and rate, the new fit
+has those as they are today. To skip the screen and the sweep, give it the node to start from:
 
     ./run programs/search.jl --search.start=CMAES_three_slow --search.out_dir=Search_from_slow
 

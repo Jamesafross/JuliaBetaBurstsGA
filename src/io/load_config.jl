@@ -844,16 +844,16 @@ function keep_slow_inputs_of_run!(cfg::AbstractDict, run_dir::AbstractString; ar
 end
 
 """
-    keep_trials_of_run!(cfg, run_dir; args = String[]) -> cfg
+    keep_trials_of_run!(cfg, run_dir; args = String[], carried_on = false) -> cfg
 
 Simulate as the run in `run_dir` did: its `[solver]` `dt`, `buffer_period`, `sampling_rate`
-and `trial_duration_ms`, and, if it was a CMA-ES run, its `[cmaes] num_trials`. A
+and `trial_duration_ms`, and, if it was a CMA-ES run or is `carried_on`, its `[cmaes] num_trials`. A
 `--<section>.<key>=...` in `args` still wins.
 """
-function keep_trials_of_run!(cfg::AbstractDict, run_dir::AbstractString; args = String[])
+function keep_trials_of_run!(cfg::AbstractDict, run_dir::AbstractString; args = String[], carried_on::Bool = false)
     saved = TOML.parsefile(joinpath(run_dir, "config_latest.toml"))
     kept = [("solver", key) for key in ("dt", "buffer_period", "sampling_rate", "trial_duration_ms")]
-    isfile(joinpath(run_dir, "cmaes_state.json")) && push!(kept, ("cmaes", "num_trials"))
+    (carried_on || isfile(joinpath(run_dir, "cmaes_state.json"))) && push!(kept, ("cmaes", "num_trials"))
     for (section, key) in kept
         any(arg -> startswith(arg, "--$section.$key="), args) && continue
         value = get(get(saved, section, Dict{String,Any}()), key, cfg[section][key])
@@ -888,15 +888,31 @@ function search_settings_run(cfg::AbstractDict, project_root::AbstractString)
 end
 
 """
-    use_rates_term_if_new!(cfg, run_dir, rates) -> cfg
+    update_old_fitness!(cfg, run_dir, today; args = String[]) -> cfg
 
-A new fit that takes its settings from the run in `run_dir` still gets the firing-rate term
-(`rates`: its `[fitness]` settings before that run's were taken) if that run is from before
-the term existed. A run that had it, or had it off, is followed.
+A new fit that takes its settings from the run in `run_dir` follows that run's fitness, except
+for what did not exist yet or was changed for good since. `today` is the `[fitness]` section
+before that run's settings were taken. From it come
+
+- the firing-rate settings (`rates_weight`, `max_rate_E`, `max_rate_S`, `min_rate`) that the run has not saved;
+- for a run from before `min_rate`, the weights of the statistics that `today` has too: since
+  then duration and rate, which are one statistic, count half.
+
+A run that has them all is followed. `--fitness.<key>=...` in `args` wins.
 """
-function use_rates_term_if_new!(cfg::AbstractDict, run_dir::AbstractString, rates::AbstractDict)
-    saved_fitness = get(TOML.parsefile(joinpath(run_dir, "config_latest.toml")), "fitness", Dict{String,Any}())
-    haskey(saved_fitness, "rates_weight") || merge!(cfg["fitness"], rates)
+function update_old_fitness!(cfg::AbstractDict, run_dir::AbstractString, today::AbstractDict; args = String[])
+    saved = get(TOML.parsefile(joinpath(run_dir, "config_latest.toml")), "fitness", Dict{String,Any}())
+    fitness = cfg["fitness"]
+    for key in ("rates_weight", "max_rate_E", "max_rate_S", "min_rate")
+        haskey(saved, key) || (fitness[key] = today[key])
+    end
+    given(key) = any(arg -> startswith(arg, "--fitness.$key="), args)
+    if !haskey(saved, "min_rate") && !given("weights")
+        todays_weights = Dict(zip(today["stats"], today["weights"]))
+        fitness["weights"] = [get(todays_weights, stat, weight) for (stat, weight) in zip(fitness["stats"], fitness["weights"])]
+        println("Fitness weights: ", join(("$stat $weight" for (stat, weight) in zip(fitness["stats"], fitness["weights"])), ", "),
+                " (today's, as $(basename(run_dir)) is from before they changed)")
+    end
     return cfg
 end
 

@@ -2181,12 +2181,26 @@ end
     @test search_settings_run(load("--search.start=CMAES_old"), root) == run_dir
     @test search_settings_run(load("--search.settings_from=CMAES_old", "--search.start=x.json"), root) == run_dir
     @test_throws ArgumentError search_settings_run(load("--search.settings_from=nothing_here"), root)
-    # a run from before the firing-rate term leaves it as it is by default; one with it off is followed
-    rates = Dict("rates_weight" => 1.0)
-    off() = (cfg = load(); cfg["fitness"]["rates_weight"] = 0.0; cfg)
-    @test use_rates_term_if_new!(off(), run_dir, rates)["fitness"]["rates_weight"] == 1
-    write(joinpath(run_dir, "config_latest.toml"), "[fitness]\nrates_weight = 0.0\n")
-    @test use_rates_term_if_new!(off(), run_dir, rates)["fitness"]["rates_weight"] == 0
+    @test keep_trials_of_run!(load(), run_dir; carried_on = true)["cmaes"]["num_trials"] == 7
+    # a new fit from an old run gets today's firing-rate settings and weights, but that run's statistics
+    fitness_from(saved, args...) = begin
+        write(joinpath(run_dir, "config_latest.toml"), "[fitness]\n" * saved)
+        cfg = load(args...)
+        today = deepcopy(cfg["fitness"])
+        keep_fitness_target_of_run!(cfg, run_dir; args)
+        keep_e_beta_of_run!(cfg, run_dir; args)
+        update_old_fitness!(cfg, run_dir, today; args)["fitness"]
+    end
+    stats = "stats = [\"duration\", \"power\", \"num_bursts\", \"power_excess\"]\nweights = [1.0, 1.0, 1.0, 0.7]\n"
+    fitness = fitness_from(stats)
+    @test fitness["weights"] == [0.5, 1.0, 0.5, 0.7] && length(fitness["stats"]) == 4
+    @test fitness["rates_weight"] == 1 && fitness["min_rate"] == 1
+    # one that has the term but not the floor keeps its weight for the term
+    @test (f = fitness_from(stats * "rates_weight = 2.0\n"); f["rates_weight"] == 2 && f["min_rate"] == 1)
+    # one that has them all is followed; the command line wins
+    fitness = fitness_from(stats * "rates_weight = 0.0\nmin_rate = 0.0\n")
+    @test fitness["weights"] == [1.0, 1.0, 1.0, 0.7] && fitness["rates_weight"] == 0 && fitness["min_rate"] == 0
+    @test fitness_from("", "--fitness.weights=[1.0, 2.0, 3.0]")["weights"] == [1.0, 2.0, 3.0]
 end
 
 @testset "search: screen and starts" begin
