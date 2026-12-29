@@ -177,7 +177,13 @@ For a search of the whole box from its centre instead:
 
     julia -t auto programs/cmaes.jl --cmaes.start= --cmaes.sigma0=0.3 --cmaes.out_dir=CMAES_centre
 
-Watch `mean_fitness`, `sigma` and `mean_step` in `progress.csv`: the mean's
+To see whether it is working, while it runs or afterwards:
+
+    python3 scripts/plot_fitness.py CMAES_from_ga      # or a search folder, e.g. Search_three
+
+It draws the fitness of the distribution mean (bold), the best and median of each generation, every fitness
+term, and how far the search still spreads, in `fitness_by_gen.png` in the run folder. The same numbers are
+`mean_fitness`, `sigma` and `mean_step` in `progress.csv`: the mean's
 fitness should fall and stay near the best, σ should shrink slowly, and
 `mean_step` should get smaller. A σ that grows while `mean_fitness` gets
 worse means the steps are too big for the landscape: restart with a smaller

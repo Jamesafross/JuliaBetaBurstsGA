@@ -251,7 +251,8 @@ python scripts/duration_vs_rate.py
 python scripts/plot_fitness.py                 # GA run, every generation so far
 python scripts/plot_fitness.py GA 40           # GA run up to generation 40
 python scripts/plot_fitness.py GA 40 --elite-means --noise-floor
-python scripts/plot_fitness.py CMAES 25 --top 3
+python scripts/plot_fitness.py Search_three    # the CMA-ES runs of a search, running or finished
+python scripts/plot_fitness.py CMAES 25         # CMA-ES up to generation 25: its mean (bold) and best (thin)
 python scripts/plot_fitness.py GA CMAES --x evals --out fitness.pdf   # GA vs CMA-ES, same budget
 ```
 

@@ -24,7 +24,8 @@
   as a step line, the population median and interquartile range, and one
   small panel per fitness term (duration, amplitude, rate, interval, E-beta) for the
   best phenotype and the population median
-  (`python scripts/plot_fitness.py GA 40`). Options: `--elite-means` (best
+  (`python scripts/plot_fitness.py GA 40`). For CMA-ES the bold line is the distribution
+  mean, and a search folder (`Search_three`) draws all its CMA-ES runs. Options: `--elite-means` (best
   long-run mean of phenotypes scored more than once), `--noise-floor`
   (fitness expected from trial noise alone, from the MEG values),
   `GA CMAES --x evals` (both runs against phenotype evaluations), `--top 3`,
