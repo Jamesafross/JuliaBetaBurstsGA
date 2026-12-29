@@ -72,6 +72,22 @@ function latest_generation(run_dir::AbstractString)
     return last(finished)
 end
 
+"""
+    node_of_generation(run_dir, generation) -> phenotype file or generation folder
+
+The answer of a run after a generation: the distribution mean (Phenotype1) of a CMA-ES run that scores it
+(`[cmaes] evaluate_mean`), unless it failed. Any other run: its generation folder, which stands for its best phenotype.
+"""
+function node_of_generation(run_dir::AbstractString, generation::Integer)
+    folder = generation_dir(run_dir, generation)
+    mean_file = joinpath(folder, "Phenotype1", "phenotype1.json")
+    isfile(joinpath(run_dir, "cmaes_state.json")) && isfile(mean_file) || return folder
+    saved = saved_settings(run_dir)
+    saved !== nothing && setting(saved, "cmaes", "evaluate_mean", true) || return folder
+    fitness = JSON3.read(read(mean_file, String)).current_fitness
+    return fitness !== nothing && fitness < PENALTY_FITNESS ? mean_file : folder
+end
+
 """The folders in `parent`, and in the searches there (`Search_x/CMAES_1`), that have a finished generation."""
 function finished_runs(parent::AbstractString)
     folders = filter(name -> isdir(joinpath(parent, name)), readdir(parent))

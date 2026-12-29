@@ -47,6 +47,7 @@ can copy are in [Command examples](@ref).
 | `bfit rescore_phenotypes FILE.json ...` | score saved phenotypes again on the same fresh trials, to compare runs fairly |
 | `bfit compare_optimisers` | GA vs CMA-ES progress against computing time (numpy, matplotlib) |
 | `bfit score_meg_recordings [RUN]` | each MEG recording scored against the other recordings as if it were a model, next to the run's best phenotype: how good a fitness a real person gets (numpy, matplotlib) |
+| `bfit fitness_floor RUN` | a fit's fitness, term by term, next to that of a perfect node, of one half of the MEG against the other and of one person against another (no simulation) |
 | `bfit plot_violins [RUN] [GEN]` | violin plots by hand (numpy, matplotlib), of the last finished generation if a run or search is named; with a gate per recording, each recording next to its own trials; see `--help` |
 | `bfit plot_fitness [RUN ...] [UP_TO_GEN]` | fitness by generation: best, ranks 2-5, best so far, population band, per-term panels (numpy, matplotlib); see `--help` |
 | `bfit param_associations Sweep_data` | how each parameter affects the burst statistics (numpy, pandas, scipy, matplotlib, scikit-learn) |

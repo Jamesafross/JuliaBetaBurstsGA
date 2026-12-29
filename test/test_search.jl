@@ -237,6 +237,16 @@ end
     search, best = joinpath(root, "Search_a"), joinpath(root, "Search_a", "CMAES_1")
     @test best_run_in(search) == best && best_run_in(best) == best && started_from_run("Search_a", root) == best
     @test finished_runs(root) == [joinpath("Search_a", "CMAES_1"), joinpath("Search_a", "CMAES_2")]
+    # a CMA-ES run stands for its distribution mean, unless that failed or was not scored
+    @test node_of_generation(best, 2) == generation_dir(best, 2)
+    write(joinpath(best, "cmaes_state.json"), "{}")
+    mean_file = joinpath(generation_dir(best, 2), "Phenotype1", "phenotype1.json")
+    for (fitness, config, expected) in ((2.5, "", mean_file), (PENALTY_FITNESS, "", generation_dir(best, 2)),
+                                        (2.5, "[cmaes]\nevaluate_mean = false\n", generation_dir(best, 2)))
+        write(mean_file, "{\"current_fitness\": $fitness}")
+        write(joinpath(best, "config_latest.toml"), config)
+        @test node_of_generation(best, 2) == expected
+    end
     mkpath(joinpath(root, "Search_b"))
     @test best_run_in(joinpath(root, "Search_b")) == joinpath(root, "Search_b")
     message = try load_phenotype_parameters(joinpath(root, "Search_b")) catch e; e.msg end
