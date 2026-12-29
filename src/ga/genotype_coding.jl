@@ -47,7 +47,7 @@ end
 """True if parameter `name` is coded on a log10 scale (one of S's: if its counterpart in E or I is)."""
 is_log_scaled(name::Symbol) = get(THIRD_POPULATION_LOG_SCALED, name, name) in LOG_SCALED
 
-"""The parameters held at a fixed value, which have no gene (set with `set_gap_junctions!` and `set_slow_inputs!`)."""
+"""The parameters held at a fixed value, which have no gene (set with `set_gap_junctions!`, `set_slow_inputs!` and `set_adaptation!`)."""
 const FIXED_PARAMS = Dict{Symbol,Float64}()
 
 """Parameters that have no gene because they always equal another one, their default (set with `set_slow_inputs!`)."""
@@ -114,6 +114,18 @@ function set_slow_inputs!(choice::AbstractString)
     choice == "excitatory" && (TIED_PARAMS[:αIS] = :αS)
     foreach(name -> delete!(FIXED_PARAMS, name), SLOW_INPUT_PARAMS)
     foreach(name -> haskey(TIED_PARAMS, name) || (FIXED_PARAMS[name] = 0.0), SLOW_INPUT_CHOICES[choice])
+    return FIXED_PARAMS
+end
+
+"""
+    set_adaptation!(on) -> FIXED_PARAMS
+
+Whether E has spike-frequency adaptation: `true`, the model, or `false`, which is there to carry on runs started
+before it was added on 29 Dec 2026. Then κAE is 0 and τAE, which does nothing, has no gene either.
+"""
+function set_adaptation!(on::Bool)
+    foreach(name -> delete!(FIXED_PARAMS, name), ADAPTATION_PARAMS)
+    on || merge!(FIXED_PARAMS, Dict(:κAE => 0.0, :τAE => 100.0))
     return FIXED_PARAMS
 end
 

@@ -140,6 +140,7 @@ Each topic has its own page in the documentation (also readable here in
 - [Drive plane](docs/src/dynamics.md): bifurcations and noise
 - [How HMMMAR.jl is used](docs/src/hmmmar.md)
 - [Threshold burst method, an alternative to the HMM](docs/src/threshold.md)
+- [Spike-frequency adaptation of E (Gast, Schmidt & Knösche 2020), and what differs from the paper](docs/src/adaptation.md)
 - [Scripts](docs/src/scripts.md) and [Cloud spot VM](docs/src/cloud.md)
 - [Folder layout](docs/src/index.md#Layout)
 

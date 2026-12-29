@@ -85,3 +85,5 @@ populations = 2            # 2: E and I; 3: also S, slow inhibition as from soma
 slow_inputs = "all"        # "all": S gets inhibition from I (κSSI) and gap junctions between its cells (κVSS), and acts fast on
                            # I (αIS). "excitatory": none of these, the model before 29 Dec 2026. A run started before
                            # then is carried on with "excitatory" by itself, so there is no need to change this.
+adaptation = true          # with populations = 3: spike-frequency adaptation of E, a slow K+ current (κAE, τAE; Gast et al. 2020).
+                           # A run started before it existed (29 Dec 2026) is carried on without it by itself.

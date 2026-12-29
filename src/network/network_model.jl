@@ -106,14 +106,14 @@ end
 The same with the third population S. S gets no long-range input of its own: like the rest of the
 region it feels the input through its own E population.
 """
-@inline function region_drift(u::SVector{25,Float64}, params, long_range_input::Float64,
+@inline function region_drift(u::SVector{27,Float64}, params, long_range_input::Float64,
                               extra_κSEI::Float64, extra_η_0E::Float64, settings::NetworkSettings)
     du = mass_model_drift(u, params)
     extra_pEE = params.αEE * settings.coupling_to_excitatory * long_range_input
     extra_pIE = params.αIE * settings.coupling_to_inhibitory * long_range_input
     extra_pEI = params.αEI * extra_κSEI * u[2]
-    return du + SVector{25,Float64}(0, 0, extra_η_0E / params.τE, 0, extra_pEE, 0, extra_pIE, 0, extra_pEI, 0, 0, 0, 0, 0,
-                                    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0)
+    return du + SVector{27,Float64}(0, 0, extra_η_0E / params.τE, 0, extra_pEE, 0, extra_pIE, 0, extra_pEI, 0, 0, 0, 0, 0,
+                                    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0)
 end
 
 """
@@ -159,7 +159,7 @@ one integration step at a time by `step_network!`.
 
 - `region_params`, `connections`, `settings`: what is simulated.
 - `param_columns`: `region_params` as one vector per parameter.
-- `states`: regions × state variables, 14 or, with the third population, 25 (columns in the
+- `states`: regions × state variables, 14 or, with the third population, 27 (columns in the
   order of `state_names`).
 - `rate_history`: past excitatory rates, coupling steps × regions, a ring
   buffer long enough for the longest delay. Every value is stored twice, one
@@ -242,10 +242,11 @@ function random_start_states(region_params::AbstractVector, dt::Real, rng::Abstr
     states = reduce(vcat, [permutedims(settled[params]) for params in region_params])
     factors = 0.5 .+ rand(rng, size(states, 1), min(n_variables, 21))
     # the synapses from I to S start as far from their mean as those from I to I, and those
-    # from S to I as those from S to E, so that nodes from before these had their own variables start as they always did
-    states .*= n_variables == 25 ? hcat(factors, factors[:, 11:12], factors[:, 19:20]) : factors
+    # from S to I as those from S to E, so that nodes from before these had their own variables start as they always did;
+    # the adaptation of E starts as far from its mean as E's rate
+    states .*= n_variables == 27 ? hcat(factors, factors[:, 11:12], factors[:, 19:20], factors[:, [1, 1]]) : factors
     states[:, 13:14] .= randn(rng, size(states, 1), 2)
-    n_variables == 25 && (states[:, 21] .= randn(rng, size(states, 1)))
+    n_variables == 27 && (states[:, 21] .= randn(rng, size(states, 1)))
     return states
 end
 
@@ -306,9 +307,9 @@ function step_network!(network::RunningNetwork)
     for i in eachindex(noise_E, noise_I)
         noise_E[i], noise_I[i] = randn(rng), randn(rng)
     end
-    if size(network.states, 2) == 25
+    if size(network.states, 2) == 27
         randn!(rng, noise_S)
-        step_regions!(network.states, Val(25), param_columns, network.long_range_input, network.extra_κSEI,
+        step_regions!(network.states, Val(27), param_columns, network.long_range_input, network.extra_κSEI,
                       network.extra_η_0E, noise_E, noise_I, noise_S, settings)
     else
         step_regions!(network.states, Val(14), param_columns, network.long_range_input, network.extra_κSEI,
@@ -333,10 +334,10 @@ function step_regions!(states, ::Val{N}, param_columns, long_range_input, extra_
         Base.Cartesian.@nexprs 12 variable -> states[i, variable] = next[variable]
         states[i, 13] = next[13] + params.σE * sqrt_dt * noise_E[i]
         states[i, 14] = next[14] + params.σI * sqrt_dt * noise_I[i]
-        if N == 25      # the third population
+        if N == 27      # the third population
             Base.Cartesian.@nexprs 6 k -> states[i, 14 + k] = next[14 + k]
             states[i, 21] = next[21] + params.σS * sqrt_dt * noise_S[i]
-            Base.Cartesian.@nexprs 4 k -> states[i, 21 + k] = next[21 + k]
+            Base.Cartesian.@nexprs 6 k -> states[i, 21 + k] = next[21 + k]
         end
     end
     return states
