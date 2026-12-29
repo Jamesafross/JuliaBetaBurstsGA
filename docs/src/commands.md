@@ -401,6 +401,9 @@ python scripts/plot_fitness.py GA_data_no_width
 ./run scripts/regional_parameter_check.jl --model.phenotype=GA_data_typical --coupling.global_coupling=1 --coupling.conduction_velocity=8 --sweep.duration_ms=120000 --sweep.num_trials=2
 ./run programs/network_fit.jl --model.phenotype=GA_data_typical --fit.regional_parameters='["αII","ΔE"]' --fit.fixed_coupling=true --fit.start_global_coupling=1 --coupling.conduction_velocity=8 --fit.fc_weight=10 --fit.start_sigma=0.007 --fit.population_size=14 --fit.out_dir=Network_fit_regional
 
+# the same without coupling: 78 separate nodes, each fitted to the burst duration and amplitude of its own MEG region
+./run programs/network_fit.jl --model.phenotype=GA_data_three --bursts.method=threshold --fit.regional_parameters='["ΔE","σE","η_0S"]' --fit.regional_stats='["duration","power"]' --fit.fixed_coupling=true --fit.start_global_coupling=0 --fit.save_fc=false --fit.difference_weight=0.002 --fit.beta_weight=2 --fit.population_size=31 --fit.num_trials=2 --fit.num_generations=12 --fit.out_dir=Network_fit_regional_G0
+
 # fit the network to the MEG burst statistics (CMA-ES), starting from GA generation 70
 julia -t auto programs/network_fit.jl --model.phenotype=GA_data/generations/Gen70
 julia -t auto programs/network_fit.jl --model.phenotype=GA_data/generations/Gen70 --fit.out_dir=Network_fit_G2 --fit.start_global_coupling=2

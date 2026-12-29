@@ -15,6 +15,10 @@ regional_parameters = []   # e.g. ["αII", "ΔE"]: every region gets its own val
                            # of its own MEG region (mean over recordings) at a fixed coupling; local_parameters and
                            # spread_parameters are then not used. Pick ones that leave the FC alone with
                            # scripts/regional_parameter_check.jl. The MEG rows must be in [connectome] region_order.
+regional_stats = []        # with regional_parameters: the burst statistics each region is fitted to, all with weight 1, e.g.
+                           # ["duration", "power"]. With the threshold method the rate is fixed by the duration (their
+                           # product is the share of time above the threshold), so fitting both counts it twice.
+                           # []: [fitness] stats and weights, as in the GA
 difference_weight = 0.1    # with regional_parameters: what a region pays for each parameter that is 0.01 (in genes) away from
                            # the mean region, growing with the square. Keeps noise from driving the regions apart
 fit_to_inhibitory = false  # with regional_parameters: also fit the strength of the long-range input onto I, one value

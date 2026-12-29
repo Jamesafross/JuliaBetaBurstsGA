@@ -439,6 +439,10 @@ the differences between regions.
   `fc_weight × (1 - r)`, so the network's fitness, the mean over its regions, has
   the same FC term as the other network fits. It has no width terms, so do not
   compare its burst part with theirs.
+- **Which statistics.** By default those of the GA's fitness. With the threshold method, duration × rate is
+  the share of time above the threshold, which is nearly the same in every region, so the rate says nothing the
+  duration doesn't and fitting both counts it twice: use `--fit.regional_stats='["duration","power"]'`
+  (power is the burst amplitude).
 - **Search.** Every region has its own small CMA-ES, and all of them share the
   network runs: candidate network 5 is made of draw 5 of every region, and each
   region ranks the draws by its own fitness. A generation therefore costs as much
@@ -461,7 +465,8 @@ the differences between regions.
   expect the fitted value to be uncertain; with `fc_ssim_weight` above 0 the size counts too.
 - **Without coupling first.** With `--fit.start_global_coupling=0` (and `fc_weight` 0, the default) the regions are 78
   separate nodes, so nothing holds back how far they may differ: `start_sigma` can be 0.03 and
-  `difference_weight` 0.01 (the default 0.1 can outweigh the bursts there). Then couple the regions it found with
+  `difference_weight` 0.002 (the default 0.1 outweighs the bursts there, and 0.01 still pulls the regions together by
+  about a sixth in a linear stand-in for the node). Then couple the regions it found with
   `--heterogeneity.region_file=<out_dir>/generations/Gen<g>/Phenotype1/regional_parameters.csv`. Choose the
   parameters with a sweep around the node ([Parameter sweep and analysis](@ref), "Combinations").
 - **Which parameters.** Regions with different beta frequencies lose their FC, so

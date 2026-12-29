@@ -13,7 +13,7 @@
 #
 # A region's fitness (`region_fitness`) is
 #
-#   Σ_stats weight × |model - MEG| / scale      its own burst statistics
+#   Σ_stats weight × |model - MEG| / scale      its own burst statistics ([fit] regional_stats)
 #   + fc_weight × its share of 1 - r            its row of the beta FC
 #   + fc_ssim_weight × (1 - SSIM)               of the whole network, the same for every region
 #   + beta_weight × (beta_target - its beta share), if that is lower
@@ -103,6 +103,18 @@ end
 # ---------------------------------------------------------------------------
 # The fitness of each region
 # ---------------------------------------------------------------------------
+
+"""
+    region_target_options(settings, fitness_options) -> NamedTuple
+
+The settings `region_targets` takes: those of the GA's fitness, but with the statistics
+in `[fit] regional_stats`, each with weight 1, if any are given.
+"""
+function region_target_options(settings, fitness_options::NamedTuple)
+    stats = get(settings, :regional_stats, Symbol[])
+    isempty(stats) && return fitness_options
+    return merge(fitness_options, (stats = Tuple(stats), weights = ntuple(_ -> 1.0, length(stats))))
+end
 
 """
     region_targets(meg_data_dir, n_regions; stats, scale, weights, recording, ...) -> NamedTuple
