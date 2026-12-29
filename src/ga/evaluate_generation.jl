@@ -344,6 +344,7 @@ function evaluate_generation!(
         print_phenotype_result(io, gen, i, n, phenotype, outcome.fitness, outcome.terms, outcome.err, best,
                                time_taken, elapsed, stats; done = n_done, stopped = outcome.stopped,
                                partial = outcome.partial)
+        progress_step!()
     end
     staged && log_info("Generation $gen: $(count(stopped)) of $n phenotypes stopped early")
     return fitnesses, stopped, partials

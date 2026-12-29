@@ -11,8 +11,9 @@
 #
 #   ./run --bg NAME programs/search.jl ...   start it, on three quarters of the cores and at low priority
 #   ./run --log NAME                         follow its output (Ctrl-C stops the following, not the run)
+#   ./run --progress NAME                    how far a search is, kept up to date on one line (Ctrl-C leaves it)
 #   ./run --stop NAME                        stop it
-#   ./run --jobs                             the background runs, and whether they are still going
+#   ./run --jobs                             the background runs: still going or not, and how far
 #
 # NAME is any short name you choose. The output goes to logs/NAME.txt.
 
@@ -33,7 +34,8 @@ check_name() {
 running_pid() {
     local pid
     pid="$(cat "$logs_dir/$1.pid" 2>/dev/null)" || return 1
-    { tr '\0' '\n' < "/proc/$pid/environ"; } 2>/dev/null | grep -qxF "RUN_NAME=$repo_dir:$1" || return 1
+    # one command, not a pipe: with pipefail, a pipe into `grep -q` fails now and then although it found the name
+    grep -zqxF "RUN_NAME=$repo_dir:$1" "/proc/$pid/environ" 2>/dev/null || return 1
     echo "$pid"
 }
 
@@ -50,7 +52,8 @@ case "$mode" in
     threads=$(( $(nproc) * 3 / 4 )); (( threads > 0 )) || threads=1
     echo "=== $(date '+%Y-%m-%d %H:%M:%S')  $script $*" >> "$logs_dir/$name.txt"
     # a session of its own, so that closing the terminal doesn't reach it
-    RUN_NAME="$repo_dir:$name" setsid nohup nice -n 19 julia -t "$threads" --project="$repo_dir" "$script" "$@" \
+    rm -f "$logs_dir/$name.progress"
+    RUN_NAME="$repo_dir:$name" RUN_PROGRESS_FILE="$logs_dir/$name.progress" setsid nohup nice -n 19 julia -t "$threads" --project="$repo_dir" "$script" "$@" \
         >> "$logs_dir/$name.txt" 2>&1 < /dev/null &
     echo $! > "$logs_dir/$name.pid"
     sleep 1
@@ -62,6 +65,21 @@ case "$mode" in
     [[ -f "$logs_dir/$2.txt" ]] || fail "no background run called $2 (./run --jobs lists them)"
     running_pid "$2" > /dev/null || echo "($2 is not running any more; Ctrl-C to leave)"
     exec tail -n 40 -F "$logs_dir/$2.txt"
+    ;;
+--progress)
+    check_name "${2:-}"
+    [[ -f "$logs_dir/$2.txt" ]] || fail "no background run called $2 (./run --jobs lists them)"
+    clear_line=""; [[ -t 1 ]] && clear_line=$'\r\033[K'
+    while true; do
+        if running_pid "$2" > /dev/null; then state=""; else state="  (not running)"; fi
+        line="$(cat "$logs_dir/$2.progress" 2>/dev/null || echo "no progress yet: it is starting, or it is not a search (./run --log $2)")$state"
+        # on one line of the terminal, whatever its width: a longer one would not be cleared
+        [[ -n "$clear_line" ]] && line="${line:0:$(( $(tput cols 2>/dev/null || echo 80) - 1 ))}"
+        printf '%s%s' "$clear_line" "$line"
+        [[ -n "$clear_line" && -z "$state" ]] || break
+        sleep 2
+    done
+    echo
     ;;
 --stop)
     check_name "${2:-}"
@@ -77,7 +95,7 @@ case "$mode" in
     for file in "$logs_dir"/*.pid; do
         name="$(basename "$file" .pid)"
         if running_pid "$name" > /dev/null; then state=running; else state="not running"; fi
-        printf '%-24s %-12s %s\n' "$name" "$state" "logs/$name.txt"
+        printf '%-24s %-12s %s\n' "$name" "$state" "$(cat "$logs_dir/$name.progress" 2>/dev/null || echo "logs/$name.txt")"
     done
     ;;
 *)

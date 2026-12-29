@@ -255,6 +255,7 @@ function run_cmaes!(settings; restart_gen = nothing, io::IO = stdout)
 
         save_cmaes_state_files("cmaes_state.json", settings.out_dir, gen_dir, state;
                                generation = gen, settings_id = cmaes_settings_id())
+        print_progress(io)
 
         if spread_in_genes(state) < settings.stop_spread
             println(io, "CMA-ES converged: spread $(fmt(spread_in_genes(state))) < stop_spread $(settings.stop_spread)")
