@@ -221,10 +221,10 @@ function plain_network_simulation(region_params, connectome, weights, settings; 
             inputs = [settings.global_coupling * sum(weights[i, j] * rate(j, delay_steps[i, j]) for j in 1:n) for i in 1:n]
         end
         normal_draws = [(randn(rng), randn(rng)) for _ in 1:n]
-        draws_S = size(start_states, 2) == 21 ? randn(rng, n) : zeros(n)     # after those of E and I
+        draws_S = size(start_states, 2) == 25 ? randn(rng, n) : zeros(n)     # after those of E and I
         for i in 1:n
             p = region_params[i]
-            noise = [zeros(12); p.σE * normal_draws[i][1]; p.σI * normal_draws[i][2]; zeros(6); p.σS * draws_S[i]]
+            noise = [zeros(12); p.σE * normal_draws[i][1]; p.σI * normal_draws[i][2]; zeros(6); p.σS * draws_S[i]; 0; 0; 0; 0]
             noise = SVector{size(start_states, 2)}(noise[1:size(start_states, 2)]) * sqrt(settings.dt)
             states[i] += settings.dt * region_drift(states[i], p, inputs[i], 0.0, 0.0, settings) + noise
         end
@@ -251,6 +251,7 @@ end
     finally
         set_populations!(2)
     end
+    three_populations = [MassModelParameters(p; κSSI = 3.0 + i / 10, κVSS = 0.3, αIS = 0.6) for (i, p) in enumerate(three_populations)]
     @test allunique(p.κSES for p in three_populations) && all(has_third_population, three_populations)
     for region_params in (two_populations, three_populations), (velocity, to_inhibitory) in ((7.5, 0.0), (Inf, 0.4))
         start_states = random_start_states(region_params, 0.01, Xoshiro(9))
@@ -932,6 +933,21 @@ end
     aec, meg_aec = [0 0.4 0.2; 0.4 0 0.6; 0.2 0.6 0], [0 0.2 0.1; 0.2 0 0.3; 0.1 0.3 0]
     with_ssim = region_fitness(burst_values, targets, aec, meg_aec, ones(3), merge(no_extras, (fc_ssim_weight = 10.0,)))
     @test with_ssim[1:2] ≈ fill(10 * (1 - structural_similarity(aec, meg_aec)), 2)
+
+    # [fit] regional_stats: only those statistics, whatever the GA's fitness has
+    ga_options = (stats = (:duration, :power, :num_bursts), weights = (1.0, 1.0, 3.0), scale = :meg_std, recording = 0)
+    @test region_target_options((regional_stats = Symbol[],), ga_options) == ga_options
+    two_stats = region_targets(meg, 3; region_target_options((regional_stats = [:duration, :power],), ga_options)...)
+    @test two_stats.stats == (:duration, :power) && two_stats.weights == [1, 1] && size(two_stats.values) == (3, 2)
+    weighted = region_target_options((regional_stats = [:duration, :power, :num_bursts], regional_weights = [0.5, 1.0, 0.5]), ga_options)
+    @test weighted.weights == (0.5, 1.0, 0.5) && region_targets(meg, 3; weighted...).weights == [0.5, 1, 0.5]
+    regional = ["--fit.regional_parameters=[\"ΔE\"]", "--fit.fixed_coupling=true"]
+    @test_throws ConfigError load_network_config(NETWORK_CONFIG_DIR; use_local = false,
+                                                 args = [regional; "--fit.regional_stats=[\"duration\"]"; "--fit.regional_weights=[0.5,1.0]"])
+    chosen = load_network_config(NETWORK_CONFIG_DIR; args = [regional; "--fit.regional_stats=[\"duration\",\"power\"]"], use_local = false)
+    @test network_fit_settings_from_config(chosen; project_root = mktempdir()).regional_stats == [:duration, :power]
+    @test_throws ConfigError load_network_config(NETWORK_CONFIG_DIR; args = ["--fit.regional_stats=[\"duration\"]"], use_local = false)
+    @test_throws ConfigError load_network_config(NETWORK_CONFIG_DIR; args = [regional; "--fit.regional_stats=[\"duration_excess\"]"], use_local = false)
 
     # a region pays for being away from the mean region (0.51 and 0.3 here), per gene
     @test region_difference_term([0.50, 0.3, 0.51, 0.3, 0.52, 0.3], 2, (difference_weight = 0.2,)) ≈ [0.2, 0, 0.2] atol = 1e-12

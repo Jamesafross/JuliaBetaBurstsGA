@@ -64,7 +64,8 @@ function score_table(phenotypes, solver::SolverParameters, meg, repeats::Integer
         seed = hash(("trial_noise", r))      # all phenotypes of repeat r share its noise
         signals, e_beta = simulate_trials(phenotype, solver, trials; seed)
         all(isfinite, signals) || continue
-        stats = burst_stats_of_trials(signals, sampling_rate, trials; e_beta, near_hopf = near_hopf_of(phenotype))
+        stats = burst_stats_of_trials(signals, sampling_rate, trials; e_beta, near_hopf = near_hopf_of(phenotype),
+                                      rates = rates_penalty_of(phenotype))
         for (c, n) in enumerate(trial_counts)
             scores[c, p, r] = fitness_of_trials(meg, stats, collect(1:n))
         end

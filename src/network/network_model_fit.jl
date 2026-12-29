@@ -112,6 +112,8 @@ function network_fit_settings_from_config(config::AbstractDict; project_root::Ab
                   beta_weight = fit["beta_weight"], beta_target = fit["beta_target"],
                   fixed_coupling = fit["fixed_coupling"],
                   regional_parameters = Symbol.(fit["regional_parameters"]),
+                  regional_stats = Symbol.(fit["regional_stats"]),
+                  regional_weights = fit["regional_weights"],
                   difference_weight = fit["difference_weight"],
                   fit_to_inhibitory = fit["fit_to_inhibitory"],
                   start_to_inhibitory = config["coupling"]["to_inhibitory"],
@@ -581,7 +583,7 @@ function evaluate_network_generation(candidates_x::Vector{Vector{Float64}}, gen_
     fc_matches = fill(NO_FC_MATCH, n)
     mean_beta_shares = fill(NaN, n)
     n_regions = number_of_regions(setup.connectome)
-    targets = is_regional(setup.settings) ? region_targets(setup.meg_data_dir, n_regions; fitness_options...) : nothing
+    targets = is_regional(setup.settings) ? region_targets(setup.meg_data_dir, n_regions; region_target_options(setup.settings, fitness_options)...) : nothing
     region_fitnesses = targets === nothing ? nothing : fill(PENALTY_FITNESS, n_regions, n)
     fc_settings = get(setup, :fc, nothing)
     stats = fitness_options_term_names()
@@ -837,6 +839,11 @@ function run_network_fit!(setup; io::IO = stdout)
     settings_id = fit_settings_id(genes)
     is_regional(settings) && (settings_id["region by region"] =
         "start file '$(settings.heterogeneity.region_file)', difference_weight $(settings.difference_weight)")
+    # (left out when empty, so older runs still resume)
+    regional_stats = get(settings, :regional_stats, Symbol[])
+    is_regional(settings) && !isempty(regional_stats) && (settings_id["regional_stats"] = join(regional_stats, ", "))
+    regional_weights = get(settings, :regional_weights, Float64[])
+    is_regional(settings) && !isempty(regional_weights) && (settings_id["regional_weights"] = join(regional_weights, ", "))
     fits_to_inhibitory(settings) && (settings_id["to_inhibitory"] = "fitted, from $(settings.start_to_inhibitory)")
     # another FC weight is another fitness (left out when 0, so older runs still resume)
     fc_weight = get(settings, :fc_weight, 0.0)
@@ -856,7 +863,7 @@ function run_network_fit!(setup; io::IO = stdout)
         (settings_id["weight_exponent"] = settings.start_weight_exponent)
     add_plasticity_to_settings_id!(settings_id, settings.inhibitory_plasticity)
     state, first_gen = resume_or_start_fit(setup, settings_id; name = "network fit",
-        other_settings_message = "was saved with other fitted genes, fixed G or velocity, weight exponent, fc_weight, fc_pattern_weight, fc_ssim_weight, beta_weight, beta_target or inhibitory plasticity; use a new --fit.out_dir")
+        other_settings_message = "was saved with other fitted genes, fixed G or velocity, weight exponent, regional_stats, regional_weights, fc_weight, fc_pattern_weight, fc_ssim_weight, beta_weight, beta_target or inhibitory plasticity; use a new --fit.out_dir")
     setup = keep_start_params_of_fit(setup, first_gen; name = "network fit")
     fc_settings = get(setup, :fc, nothing)
     fc_settings === nothing || save_fc_reference(settings.out_dir, setup.connectome, fc_settings)

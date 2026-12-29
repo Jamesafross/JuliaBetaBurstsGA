@@ -13,7 +13,8 @@
 # different ones (`stat_distance`). Optionally ([fitness] e_beta_weight
 # > 0) an E-beta term asks the E population to take part in the beta rhythm
 # (src/model/e_beta.jl), and ([fitness] near_hopf_weight > 0) a near-Hopf term for a
-# node close to the onset of a beta oscillation (src/model/near_hopf.jl).
+# node close to the onset of a beta oscillation (src/model/near_hopf.jl), and ([fitness]
+# rates_weight > 0) one for plausible firing rates (src/model/firing_rates.jl).
 #
 # Each statistic can be the raw one ("duration") or its excess over noise with
 # the signal's own spectrum ("duration_excess", src/bursts/burst_noise.jl), for
@@ -107,6 +108,9 @@ Fitness settings from the optional `[fitness]` section in config/ga/fitness.toml
   `e_beta_band` as its band), named `near_hopf`. 0 (the default without a
   `[fitness]` section) turns it off.
 - `near_hopf_decay_rate`: the decay rate (per second) up to which that term is 0.
+- `rates_weight`: the weight of the firing-rate term (`rates_penalty`), named `rates`. 0 (the
+  default without a `[fitness]` section) turns it off.
+- `max_rate_E`, `max_rate_S`: the rates (Hz) of E and S above which that term grows.
 
 `[fitness] width_from_generation` is not in here: the GA reads it
 (`ga_settings_from_config`) and switches the width terms on with
@@ -127,8 +131,11 @@ function fitness_options_from_config(cfg::AbstractDict)
     beta_share_target = Float64(get(section, "beta_share_target", 0.0))
     near_hopf_weight = Float64(get(section, "near_hopf_weight", 0.0))
     near_hopf_decay_rate = Float64(get(section, "near_hopf_decay_rate", 3.0))
+    rates_weight = Float64(get(section, "rates_weight", 0.0))
+    max_rate_E = Float64(get(section, "max_rate_E", 10.0))
+    max_rate_S = Float64(get(section, "max_rate_S", 20.0))
     return (; stats, match, scale, weights, recording, width_weight, width_weights, e_beta_weight, e_beta_band,
-            beta_share_target, near_hopf_weight, near_hopf_decay_rate)
+            beta_share_target, near_hopf_weight, near_hopf_decay_rate, rates_weight, max_rate_E, max_rate_S)
 end
 
 """
@@ -155,17 +162,20 @@ function fitness_total(terms::NamedTuple)
 end
 
 """
-    fitness_term_names(stats, width_weight, e_beta_weight = 0, near_hopf_weight = 0) -> Tuple of Symbols
+    fitness_term_names(stats, width_weight, e_beta_weight = 0, near_hopf_weight = 0, rates_weight = 0) -> Tuple of Symbols
 
 The names of the separate fitness terms, in order: one per statistic in
 `stats`, then, if `width_weight > 0`, one width term per statistic named
 `<stat>_width` (e.g. `:duration_width`), then, if `e_beta_weight > 0`, the
-E-beta term `:e_beta`, then, if `near_hopf_weight > 0`, the near-Hopf term `:near_hopf`.
+E-beta term `:e_beta`, then, if `near_hopf_weight > 0`, the near-Hopf term `:near_hopf`,
+then, if `rates_weight > 0`, the firing-rate term `:rates`.
 """
-function fitness_term_names(stats, width_weight::Real, e_beta_weight::Real = 0.0, near_hopf_weight::Real = 0.0)
+function fitness_term_names(stats, width_weight::Real, e_beta_weight::Real = 0.0, near_hopf_weight::Real = 0.0,
+                            rates_weight::Real = 0.0)
     names = width_weight > 0 ? (Tuple(stats)..., (width_term_name(name) for name in stats)...) : Tuple(stats)
     e_beta_weight > 0 && (names = (names..., :e_beta))
-    return near_hopf_weight > 0 ? (names..., :near_hopf) : names
+    near_hopf_weight > 0 && (names = (names..., :near_hopf))
+    return rates_weight > 0 ? (names..., :rates) : names
 end
 
 """The name of the width term of statistic `name`, e.g. `:duration` -> `:duration_width`."""
@@ -229,7 +239,7 @@ end
 """
     fitness_terms(meg_data_dir, model_data_dir; stats, match, scale, weights, recording, width_weight,
                   width_weights, e_beta_weight, e_beta_band, beta_share_target,
-                  near_hopf_weight, near_hopf_decay_rate) -> NamedTuple
+                  near_hopf_weight, near_hopf_decay_rate, rates_weight, max_rate_E, max_rate_S) -> NamedTuple
 
 The weighted, scaled distance between the MEG and model values of each
 statistic in `stats` (`stat_distance`: Wasserstein-1 between the distributions,
@@ -240,9 +250,11 @@ its `width_weights` factor), named `<stat>_width`. If `e_beta_weight > 0`,
 also the E-beta term, `e_beta_weight` × `e_beta_term` of the ratios saved in
 `model_data_dir/E_BETA_FILE`, named `e_beta` (`e_beta_band` and `beta_share_target`
 are used when the ratios are computed, not here). The names are
-`fitness_term_names(stats, width_weight, e_beta_weight, near_hopf_weight)`. If
-`near_hopf_weight > 0`, the last term is `near_hopf_weight` × the penalty saved in
-`model_data_dir/NEAR_HOPF_FILE`, named `near_hopf`.
+`fitness_term_names(stats, width_weight, e_beta_weight, near_hopf_weight, rates_weight)`. If
+`near_hopf_weight > 0`, the next term is `near_hopf_weight` × the penalty saved in
+`model_data_dir/NEAR_HOPF_FILE`, named `near_hopf`, and if `rates_weight > 0` the last one is
+`rates_weight` × the penalty in `model_data_dir/RATES_FILE`, named `rates` (its limits are used
+when the penalty is computed, not here).
 """
 function fitness_terms(meg_data_dir::AbstractString, model_data_dir::AbstractString;
                        stats = (:duration, :power, :num_bursts), match::Symbol = :distribution,
@@ -250,7 +262,8 @@ function fitness_terms(meg_data_dir::AbstractString, model_data_dir::AbstractStr
                        weights = ntuple(_ -> 1.0, length(stats)), recording::Integer = 0,
                        width_weight::Real = 0.0, width_weights = ntuple(_ -> 1.0, length(stats)),
                        e_beta_weight::Real = 0.0, e_beta_band = (13.0, 30.0), beta_share_target::Real = 0.0,
-                       near_hopf_weight::Real = 0.0, near_hopf_decay_rate::Real = 3.0)
+                       near_hopf_weight::Real = 0.0, near_hopf_decay_rate::Real = 3.0,
+                       rates_weight::Real = 0.0, max_rate_E::Real = 10.0, max_rate_S::Real = 20.0)
     length(weights) == length(stats) || throw(ArgumentError(
         "fitness weights ($(length(weights))) and stats ($(length(stats))) differ in length"))
     length(width_weights) == length(stats) || throw(ArgumentError(
@@ -275,8 +288,10 @@ function fitness_terms(meg_data_dir::AbstractString, model_data_dir::AbstractStr
     end
     near_hopf_terms = near_hopf_weight > 0 ?
         [near_hopf_weight * mean(readdlm(joinpath(model_data_dir, NEAR_HOPF_FILE)))] : Float64[]
-    names = fitness_term_names(stats, width_weight, e_beta_weight, near_hopf_weight)
-    return NamedTuple{names}(Tuple(vcat(distance_terms, width_terms, e_beta_terms, near_hopf_terms)))
+    rates_terms = rates_weight > 0 ?
+        [rates_weight * mean(readdlm(joinpath(model_data_dir, RATES_FILE)))] : Float64[]
+    names = fitness_term_names(stats, width_weight, e_beta_weight, near_hopf_weight, rates_weight)
+    return NamedTuple{names}(Tuple(vcat(distance_terms, width_terms, e_beta_terms, near_hopf_terms, rates_terms)))
 end
 
 """

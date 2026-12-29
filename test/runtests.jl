@@ -216,26 +216,26 @@ end
     bounds = THREE_POPULATION_BOUNDS
     @test bounds[:τI][2] <= min(bounds[:τE][1], bounds[:τS][1])
     @test bounds[:αS][2] < min(bounds[:αEI][1], bounds[:αII][1])
-    @test bounds[:αS][2] < min(bounds[:αEE][1], bounds[:αIE][1], bounds[:αSE][1])
+    @test bounds[:αS][2] < min(bounds[:αEE][1], bounds[:αIE][1], bounds[:αSE][1], bounds[:αIS][1])
     two = random_mass_model_parameters(MersenneTwister(3))
     @test !has_third_population(two) && number_of_states(two) == 14 && state_names(two) == MASS_MODEL_STATE_NAMES
     @test_throws ArgumentError set_populations!(1)
     dir = mktempdir()
     try
         set_populations!(3)
-        @test length(param_order()) == 36 && fmt_populations() == "E, I and S (slow inhibition)"
-        @test length(fitted_params()) == 36 && allunique(fitted_params())
+        @test length(param_order()) == 39 && fmt_populations() == "E, I and S (slow inhibition)"
+        @test length(fitted_params()) == 39 && allunique(fitted_params())
         @test is_log_scaled(:αS) && !is_log_scaled(:κSES)
         phenotype = random_phenotype(; options = (;))
         p = phenotype.params
-        @test has_third_population(p) && number_of_states(p) == 21 && length(state_names(p)) == 21
+        @test has_third_population(p) && number_of_states(p) == 25 && length(state_names(p)) == 25
         @test all(PARAM_BOUNDS[name][1] <= getfield(p, name) <= PARAM_BOUNDS[name][2] for name in param_order())
         @test params_to_vector(decode_params(phenotype.chromosome)) ≈ phenotype.param_vec
         @test params_to_vector(vector_to_params(phenotype.param_vec)) == phenotype.param_vec
         # values from a two-population run do not fit
         @test_throws ArgumentError vector_to_params(params_to_vector(two)[1:25])
         set_gap_junctions!("inhibitory")
-        @test length(fitted_params()) == 34
+        @test length(fitted_params()) == 37 && fmt_gap_junctions() == "I-I, S-S"
         set_gap_junctions!("all")
 
         # a sweep can be centred on a run folder: its latest generation's best node
@@ -264,37 +264,38 @@ end
 
         # the equations, written out with every conductance by its own name
         rng = MersenneTwister(5)
-        u = randn(rng, 21)
-        du = mass_model_drift(SVector{21}(u), p)
+        u = randn(rng, 25)
+        du = mass_model_drift(SVector{25}(u), p)
         rE, rI, vE, vI = u[1:4]
-        rS, vS, pSE, gSE, pS, gS, xS = u[15:21]
+        rS, vS, pSE, gSE, pS, gS, xS, pSI, gSI, pIS, gIS = u[15:25]
         base = zeros(14)
         reference_f!(base, u[1:14], p, 0.0)
-        expected = [base; (-gSE * rS + 2rS * vS + p.ΔS / (p.τS * π)) / p.τS;
-                    (gSE * (p.VsynSE - vS) - (π * p.τS * rS)^2 + vS^2 + p.η_0S + xS) / p.τS;
-                    p.αSE * (p.κSSE * rE - pSE); p.αSE * (pSE - gSE); p.αS * (rS - pS); p.αS * (pS - gS); -xS / p.τxS]
+        expected = [base; (-gSE * rS - gSI * rS - p.κVSS * rS + 2rS * vS + p.ΔS / (p.τS * π)) / p.τS;
+                    (gSE * (p.VsynSE - vS) + gSI * (p.VsynII - vS) - (π * p.τS * rS)^2 + vS^2 + p.η_0S + xS) / p.τS;
+                    p.αSE * (p.κSSE * rE - pSE); p.αSE * (pSE - gSE); p.αS * (rS - pS); p.αS * (pS - gS); -xS / p.τxS;
+                    p.αII * (p.κSSI * rI - pSI); p.αII * (pSI - gSI); p.αIS * (rS - pIS); p.αIS * (pIS - gIS)]
         expected[1] -= p.κSES * gS * rE / p.τE
-        expected[2] -= p.κSIS * gS * rI / p.τI
+        expected[2] -= p.κSIS * gIS * rI / p.τI
         expected[3] += p.κSES * gS * (p.VsynEI - vE) / p.τE
-        expected[4] += p.κSIS * gS * (p.VsynII - vI) / p.τI
+        expected[4] += p.κSIS * gIS * (p.VsynII - vI) / p.τI
         @test du ≈ expected
         onto_E = u[6] * (p.VsynEE - vE) + (u[10] + p.κSES * gS) * (p.VsynEI - vE)
-        onto_I = u[8] * (p.VsynIE - vI) + (u[12] + p.κSIS * gS) * (p.VsynII - vI)
-        @test mass_model_current(SVector{21}(u), p) ≈ onto_E + (OUTPUT_CURRENTS[] === :all ? onto_I : 0)
+        onto_I = u[8] * (p.VsynIE - vI) + (u[12] + p.κSIS * gIS) * (p.VsynII - vI)
+        @test mass_model_current(SVector{25}(u), p) ≈ onto_E + (OUTPUT_CURRENTS[] === :all ? onto_I : 0)
 
         # without S's effect on E and I, they do exactly what the two-population node does, noise apart
         changed(; kwargs...) = MassModelParameters(; (k => getfield(p, k) for k in param_order())..., kwargs...)
         quiet = (σE = 0.0, σI = 0.0, σS = 0.0)
         cut, none = changed(; quiet..., κSES = 0.0, κSIS = 0.0), changed(; quiet..., κSES = 0.0, κSIS = 0.0, κSSE = 0.0)
-        @test number_of_states(cut) == 21 && number_of_states(none) == 14
+        @test number_of_states(cut) == 25 && number_of_states(none) == 14
         times = collect(1.0:1.0:200.0)
-        @test isequal(run_mass_model(zeros(21), 0.01, times, cut, (0.0, 200.0)), run_mass_model(zeros(14), 0.01, times, none, (0.0, 200.0)))
+        @test isequal(run_mass_model(zeros(25), 0.01, times, cut, (0.0, 200.0)), run_mass_model(zeros(14), 0.01, times, none, (0.0, 200.0)))
         @test_throws ArgumentError run_mass_model(zeros(14), 0.01, times, p, (0.0, 200.0))
         start = noisy_rest_state(p, MersenneTwister(1))
         _, states = run_mass_model_states(start, 0.01, 200.0, p; rng = MersenneTwister(2))
         output = run_mass_model(start, 0.01, times, p, (0.0, 200.0); rng = MersenneTwister(2))
-        @test size(states) == (201, 21)
-        @test isequal([mass_model_current(SVector{21,Float64}(states[k, :]), p) for k in 2:201], output) || any(isnan, output)
+        @test size(states) == (201, 25)
+        @test isequal([mass_model_current(SVector{25,Float64}(states[k, :]), p) for k in 2:201], output) || any(isnan, output)
         @test isequal(monte_carlo_loop(phenotype, 0.01, times, (0.0, 200.0), 2; seed = 3),
                       monte_carlo_loop(phenotype, 0.01, times, (0.0, 200.0), 2; seed = 3))
 
@@ -305,6 +306,33 @@ end
             @test maximum(abs, mass_model_drift(settled_state(z, p), p)) < 1e-6
         end
         @test 0 <= near_hopf_penalty(p) <= WORST_NEAR_HOPF_PENALTY
+
+        # inhibition from I and gap junctions between S cells each quieten S, and only S if it is not connected back
+        lone(; kwargs...) = changed(; quiet..., κSES = 0.0, κSIS = 0.0, kwargs...)
+        rates_of(q) = vec(mean(run_mass_model_states(zeros(25), 0.01, 500.0, q)[2][251:end, [1, 2, 15]]; dims = 1))
+        node, _ = load_phenotype_parameters(joinpath(@__DIR__, "..", "config", "nodes", "three_populations.json"))
+        @test node.κSSI == 0 && node.κVSS == 0 && node.αIS == node.αS        # saved before they existed
+        p_random, p = p, node
+        plain = rates_of(lone())
+        for with in (lone(κSSI = 5.0), lone(κVSS = 0.5))
+            @test rates_of(with)[1:2] == plain[1:2] && 0 < rates_of(with)[3] < 0.99 * plain[3]
+            @test all(z -> maximum(abs, mass_model_drift(settled_state(z, with), with)) < 1e-6, find_fixed_points(with))
+        end
+        p = p_random
+
+        # runs from before those two: held at 0, they have no gene, and the saved values still fit
+        old_values = params_to_vector(node)[1:36]
+        @test vector_to_params(old_values) == node && vector_to_params([old_values; 0; 0]) == node && vector_to_params(params_to_vector(p)) == p
+        set_slow_inputs!("excitatory"); set_gap_junctions!("inhibitory")
+        @test length(fitted_params()) == 34 && fmt_gap_junctions() == "I-I"
+        @test params_to_vector(decode_params(encode_params(node))) ≈ params_to_vector(node)
+        @test PARAM_BOUNDS[:κSSE] == (0.0, 20.0)
+        old_draw = drawn_phenotype(0).params
+        @test old_draw.κSSI == 0 && old_draw.κVSS == 0 && old_draw.αIS == old_draw.αS && old_draw.κVII > 0
+        set_slow_inputs!("all"); set_gap_junctions!("all")
+        @test length(fitted_params()) == 39 && isempty(TIED_PARAMS)
+        @test PARAM_BOUNDS == merge(TWO_POPULATION_BOUNDS, THREE_POPULATION_BOUNDS) && PARAM_BOUNDS[:κSSE][1] > 0 && PARAM_BOUNDS[:κSSI][1] == 0
+        @test_throws ArgumentError set_slow_inputs!("some")
 
         # saved and read back
         phenotype.fitness_history = [1.0]
@@ -320,6 +348,7 @@ end
         @test_throws ArgumentError make_population_from_data(dir, 1)
     finally
         set_gap_junctions!("all")
+        set_slow_inputs!("all")
         set_populations!(2)
     end
     @test length(fitted_params()) == 25 && PARAM_BOUNDS == TWO_POPULATION_BOUNDS
@@ -331,6 +360,13 @@ end
     write(joinpath(run_dir, "config_latest.toml"), "[genotype]\npopulations = 3\n")
     @test kept() == 3 && kept(three) == 3
     @test_throws ArgumentError kept(["--genotype.populations=2"])
+    # and what S receives: only excitation if it started before there was more, unless told otherwise
+    slow(dir, args = String[]) = keep_slow_inputs_of_run!(load_config(; use_local = false, args), dir; args)["genotype"]["slow_inputs"]
+    @test slow(mktempdir()) == "all" && slow(run_dir) == "excitatory" && slow(run_dir, ["--genotype.slow_inputs=all"]) == "all"
+    new_run = mktempdir()
+    save_config_used(load_config(; use_local = false, args = three), new_run)
+    @test slow(new_run) == "all"
+    @test_throws ConfigError load_config(; use_local = false, args = [three; "--genotype.slow_inputs=excitatory"; "--sweep.vary=[\"κVSS\"]"])
     write(joinpath(run_dir, "config_latest.toml"), "[genotype]\ngap_junctions = \"all\"\n")
     @test kept() == 2
     @test_throws ArgumentError kept(three)
@@ -1200,13 +1236,15 @@ end
     @test o == (stats = (:duration, :power, :num_bursts), match = :distribution, scale = :meg_std, weights = (1.0, 1.0, 1.0),
                 recording = 0, width_weight = 0.0, width_weights = (1.0, 1.0, 1.0),
                 e_beta_weight = 0.0, e_beta_band = (13.0, 30.0), beta_share_target = 0.0,
-                near_hopf_weight = 0.0, near_hopf_decay_rate = 3.0)
+                near_hopf_weight = 0.0, near_hopf_decay_rate = 3.0,
+                rates_weight = 0.0, max_rate_E = 10.0, max_rate_S = 20.0)
     o = fitness_options_from_config(Dict("fitness" => Dict("stats" => ["duration", "interval"],
                                                             "scale" => "none", "weights" => [2, 1],
                                                             "recording" => 2, "width_weight" => 0.5)))
     @test o == (stats = (:duration, :interval), match = :distribution, scale = :none, weights = (2.0, 1.0), recording = 2,
                 width_weight = 0.5, width_weights = (1.0, 1.0), e_beta_weight = 0.0, e_beta_band = (13.0, 30.0), beta_share_target = 0.0,
-                near_hopf_weight = 0.0, near_hopf_decay_rate = 3.0)
+                near_hopf_weight = 0.0, near_hopf_decay_rate = 3.0,
+                rates_weight = 0.0, max_rate_E = 10.0, max_rate_S = 20.0)
     o = fitness_options_from_config(Dict("fitness" => Dict("width_weight" => 1.0, "width_weights" => [1, 0, 1])))
     @test o.width_weights == (1.0, 0.0, 1.0)
     # the typical region has no width terms, whatever width_weight says
@@ -1263,10 +1301,11 @@ end
     @test fitness_options_from_config(cfg).e_beta_band == (13.0, 30.0)
     @test fitness_options_from_config(cfg).beta_share_target == 0.5
     @test fitness_options_from_config(cfg).near_hopf_weight == 1.0
+    @test fitness_options_from_config(cfg).rates_weight == 1.0
     write(joinpath(run_dir, "config_latest.toml"), "[fitness]\nwidth_weight = 1.0\n")
     keep_e_beta_of_run!(cfg, run_dir)
     @test cfg["fitness"]["e_beta_weight"] == 0.0 && cfg["fitness"]["beta_share_target"] == 0.0
-    @test cfg["fitness"]["near_hopf_weight"] == 0.0
+    @test cfg["fitness"]["near_hopf_weight"] == 0.0 && cfg["fitness"]["rates_weight"] == 0.0
     write(joinpath(run_dir, "config_latest.toml"), "[fitness]\ne_beta_weight = 0.5\ne_beta_band = [15.0, 25.0]\n")
     keep_e_beta_of_run!(cfg, run_dir)
     @test cfg["fitness"]["e_beta_weight"] == 0.5 && cfg["fitness"]["e_beta_band"] == [15.0, 25.0]
@@ -1465,14 +1504,14 @@ end
     write_burst_stats(model, stats)
     chosen = fitness_options_from_config(cfg)
     @test check_meg_reference(meg; stats = chosen.stats) === nothing
-    terms = fitness_terms(meg, model; chosen..., e_beta_weight = 0.0, near_hopf_weight = 0.0)
+    terms = fitness_terms(meg, model; chosen..., e_beta_weight = 0.0, near_hopf_weight = 0.0, rates_weight = 0.0)
     @test keys(terms) == (:duration_excess, :power_excess, :num_bursts,
                           :duration_excess_width, :power_excess_width, :num_bursts_width)
     @test sum(terms) ≈ 0 atol = 1e-10
     write_burst_stats(model, map(values -> values isa Vector{Float64} ? values .+ 1 : values, stats))
-    reference = meg_reference(meg; chosen..., e_beta_weight = 0.0, near_hopf_weight = 0.0)
+    reference = meg_reference(meg; chosen..., e_beta_weight = 0.0, near_hopf_weight = 0.0, rates_weight = 0.0)
     @test fitness_of_trials(reference, map(values -> values isa Vector{Float64} ? values .+ 1 : values, stats), 1:8) ≈
-          calculate_fitness(meg, model; chosen..., e_beta_weight = 0.0, near_hopf_weight = 0.0)
+          calculate_fitness(meg, model; chosen..., e_beta_weight = 0.0, near_hopf_weight = 0.0, rates_weight = 0.0)
     @test short_stat(:duration_excess) == "durx" && short_stat(:num_bursts_excess_width) == "ratx_w"
 
     # the reference must be made with as many noises as the model's, but only when the excess is used
@@ -2120,6 +2159,31 @@ end
     @test beta.peak_frequency ≈ 20 && beta.beta_share > 0.7
     @test gamma.peak_frequency ≈ 60 && gamma.beta_share < 0.2
     @test 0 < beta.decay_rate < 20
+end
+
+@testset "firing-rate term" begin
+    @test rates_penalty((5.0, 10.0)) == 0 && rates_penalty((5.0, 10.0, 15.0)) == 0
+    @test rates_penalty((8.0, 4.0)) ≈ 1                       # I at half of E
+    @test rates_penalty((20.0, 40.0, 40.0)) ≈ 2               # E and S at twice their limits
+    @test rates_penalty((20.0, 40.0, 40.0); max_rate_E = 20, max_rate_S = 40) == 0
+    @test rates_penalty((500.0, 0.1, 500.0)) == WORST_RATES_PENALTY
+    params, _ = load_phenotype_parameters(joinpath(@__DIR__, "..", "config", "nodes", "igaps_fc.json"))
+    rates = resting_rates(params)
+    @test length(only(rates)) == 2 && rates_penalty(params) == rates_penalty(only(rates))
+    # in the fitness: read from the saved penalty; off by default; racing agrees
+    @test fitness_term_names((:duration,), 0.0, 1.0, 1.0, 1.0) == (:duration, :e_beta, :near_hopf, :rates)
+    @test short_stat(:rates) == "fire"
+    rng, d = MersenneTwister(5), mktempdir()
+    for suffix in ("burst_duration", "burst_power", "num_bursts")
+        writedlm(joinpath(d, "real_data_$suffix.txt"), rand(rng, 2, 6), ' ')
+    end
+    stats = (duration = rand(rng, 4), power = rand(rng, 4), num_bursts = rand(rng, 4), interval = fill(1.0, 4),
+             rates = fill(0.4, 4))
+    write_burst_stats(d, stats)
+    @test :rates ∉ keys(fitness_terms(d, d))
+    @test fitness_terms(d, d; rates_weight = 2.0).rates ≈ 0.8
+    @test fitness_of_trials(meg_reference(d; rates_weight = 2.0), stats, 1:4) ≈
+          calculate_fitness(d, d; rates_weight = 2.0)
 end
 
 @testset "near-Hopf term" begin

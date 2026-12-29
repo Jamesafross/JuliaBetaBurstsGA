@@ -235,6 +235,9 @@ python scripts/score_meg_recordings.py GA_data_three_pooled
 # which regions have bursts longer than 230 ms in each recording, and a map of them
 python scripts/burst_regions.py meg_data/threshold --longer-than 230
 
+# do burst duration and rate say the same thing in the MEG?
+python scripts/duration_vs_rate.py
+
 # fitness by generation: best (bold), ranks 2-5 (thin), best so far, population
 # median + IQR, and one small panel per fitness term
 python scripts/plot_fitness.py                 # GA run, every generation so far
@@ -378,6 +381,9 @@ python scripts/plot_fitness.py GA_data_no_width
 # otherwise a node that runs at 70 Hz can score well. Raise e_beta_weight to make the whole term count more.
 # [fitness] near_hopf_weight (1) asks for a node near the onset of a beta oscillation (a Hopf bifurcation): with the
 # noise off, its beta should die away at no more than near_hopf_decay_rate (3) per second (src/model/near_hopf.jl).
+# [fitness] rates_weight (1) asks for plausible firing rates (column fire): I at least as fast as E, E at most max_rate_E
+# (10 Hz) and S at most max_rate_S (20 Hz), each counted in doublings (src/model/firing_rates.jl). restart.jl keeps
+# the run's value (0 for older runs), so start a new run folder to use it.
 # ΔI now starts at 1 (was 0.02), so start a new run folder: old chromosomes decode to other ΔI values.
 ./run programs/main.jl --output.out_dir=GA_data_e_beta
 ./run programs/main.jl --fitness.e_beta_weight=0 --output.out_dir=GA_data_no_e_beta
@@ -400,6 +406,9 @@ python scripts/plot_fitness.py GA_data_no_width
 # fit the network region by region, at a fixed coupling: first see which parameters leave the FC alone, then fit them
 ./run scripts/regional_parameter_check.jl --model.phenotype=GA_data_typical --coupling.global_coupling=1 --coupling.conduction_velocity=8 --sweep.duration_ms=120000 --sweep.num_trials=2
 ./run programs/network_fit.jl --model.phenotype=GA_data_typical --fit.regional_parameters='["αII","ΔE"]' --fit.fixed_coupling=true --fit.start_global_coupling=1 --coupling.conduction_velocity=8 --fit.fc_weight=10 --fit.start_sigma=0.007 --fit.population_size=14 --fit.out_dir=Network_fit_regional
+
+# the same without coupling: 78 separate nodes, each fitted to the bursts of its own MEG region
+./run programs/network_fit.jl --model.phenotype=GA_data_three --bursts.method=threshold --fit.regional_parameters='["ΔE","σE","η_0S"]' --fit.regional_stats='["duration","power","num_bursts"]' --fit.regional_weights='[0.5,1.0,0.5]' --fit.fixed_coupling=true --fit.start_global_coupling=0 --fit.save_fc=false --fit.difference_weight=0.002 --fit.beta_weight=2 --fit.population_size=31 --fit.num_trials=2 --fit.num_generations=12 --fit.out_dir=Network_fit_regional_G0
 
 # fit the network to the MEG burst statistics (CMA-ES), starting from GA generation 70
 julia -t auto programs/network_fit.jl --model.phenotype=GA_data/generations/Gen70

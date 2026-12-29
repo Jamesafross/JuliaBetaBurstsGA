@@ -82,7 +82,8 @@ function sweep_settings_from_config(cfg::AbstractDict; project_root::AbstractStr
     center = isempty(sweep["center"]) ? nothing : sweep_center(path_in_project(project_root, sweep["center"]))
     not_fitted = setdiff(Symbol.(sweep["vary"]), fitted_params())
     isempty(not_fitted) || throw(ArgumentError("sweep.vary: $(join(not_fitted, ", ")) cannot vary in a node with " *
-        "$(POPULATIONS[]) populations and genotype.gap_junctions = \"$(cfg["genotype"]["gap_junctions"])\""))
+        "$(POPULATIONS[]) populations and genotype.gap_junctions = \"$(cfg["genotype"]["gap_junctions"])\"" *
+        (POPULATIONS[] == 3 ? " and genotype.slow_inputs = \"$(cfg["genotype"]["slow_inputs"])\"" : "")))
     vary = isempty(sweep["vary"]) ? trues(length(fitted_params())) :
            [string(name) in sweep["vary"] for name in fitted_params()]
     any(vary) || throw(ArgumentError("sweep.vary names none of the parameters"))
@@ -184,6 +185,7 @@ function sweep_phenotype(phenotype::Phenotype, phenotype_dir::AbstractString, se
     signals, e_beta = simulate_unfiltered_trials(phenotype, solver, 1:solver.num_trials; seed)
     write_e_beta(phenotype_dir, e_beta)
     write_near_hopf(phenotype_dir, near_hopf_of(phenotype))
+    write_rates_penalty(phenotype_dir, rates_penalty_of(phenotype))
     n_blown_up = count(trial -> !all(isfinite, trial), eachrow(signals))
     n_blown_up > 0 && return (status = "blew_up", means = no_burst_stats(), rhythm = no_rhythm(), n_valid = 0, fitness = NaN,
                               msg = "$n_blown_up/$(solver.num_trials) trials blew up")

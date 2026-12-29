@@ -6,6 +6,10 @@
 
 const ORTHOGONALISATION_METHODS = ("pairwise", "symmetric", "none")
 
+# [fit] regional_stats: the statistics that need no noise copies (the `_excess` ones are only measured when
+# [fitness] stats asks for them)
+const REGIONAL_STAT_NAMES = filter(!endswith("_excess"), FITNESS_STAT_NAMES)
+
 # [fc_fit] choices (see src/network/structure_fc_fit.jl and structure_function.jl)
 const FC_TARGETS = ("structure", "meg", "fmri")
 const SIMILARITY_MEASURES = ("pearson", "spearman", "eigenmodes")
@@ -92,6 +96,11 @@ const NETWORK_CONFIG_SCHEMA = Dict{String,Vector{ConfigKey}}(
         ConfigKey("regional_parameters", Vector{String}, String[];
                   check = v -> all(in(string.(ALL_PARAMS)), v) && allunique(v),
                   rule = "distinct model parameter names ($(join(ALL_PARAMS, ", ")))"),
+        ConfigKey("regional_stats", Vector{String}, String[];
+                  check = v -> allunique(v) && all(in(REGIONAL_STAT_NAMES), v),
+                  rule = "distinct, from $(join(REGIONAL_STAT_NAMES, ", ")) (empty = those of [fitness] stats)"),
+        ConfigKey("regional_weights", Vector{Float64}, Float64[]; check = v -> all(>=(0), v),
+                  rule = "all ≥ 0, one per regional_stats (empty = all 1)"),
         ConfigKey("difference_weight", Float64, 0.1; check = >=(0), rule = "≥ 0"),
         ConfigKey("fit_to_inhibitory", Bool, false),
         ConfigKey("spread_parameters", Vector{String}, ["η_0E", "η_0I"];
@@ -250,6 +259,10 @@ function check_network_config(raw::AbstractDict)
             push!(problems, "fit: regional_parameters are fitted at one coupling and velocity, so set fixed_coupling = true")
         isempty(f["regional_parameters"]) || !checked["inhibitory_plasticity"]["enabled"] ||
             push!(problems, "fit: regional_parameters cannot be combined with inhibitory_plasticity, which tunes the regions itself")
+        isempty(f["regional_stats"]) || !isempty(f["regional_parameters"]) ||
+            push!(problems, "fit: regional_stats only counts in a fit region by region, so set regional_parameters too")
+        length(f["regional_weights"]) in (0, length(f["regional_stats"])) ||
+            push!(problems, "fit: give one of regional_weights per statistic in regional_stats")
         if f["fit_to_inhibitory"]
             isempty(f["regional_parameters"]) &&
                 push!(problems, "fit: fit_to_inhibitory only works in a fit region by region, so set regional_parameters too")

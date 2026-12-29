@@ -72,6 +72,8 @@ const CONFIG_SCHEMA = Dict{String,Vector{ConfigKey}}(
                   rule = "\"all\" or \"inhibitory\""),
         # 2: E and I; 3: also S, slow inhibition (set_populations!)
         ConfigKey("populations", Int, 2; check = in((2, 3)), rule = "2 or 3"),
+        # how S is connected: "all", or "excitatory" for runs started before 29 Dec 2026 (set_slow_inputs!)
+        ConfigKey("slow_inputs", String, "all"; check = in(("all", "excitatory")), rule = "\"all\" or \"excitatory\""),
     ],
     "ga" => [
         ConfigKey("num_generations", Int, REQUIRED; check = >=(1), rule = "≥ 1"),
@@ -198,6 +200,9 @@ const CONFIG_SCHEMA = Dict{String,Vector{ConfigKey}}(
         ConfigKey("beta_share_target", Float64, 0.0; check = x -> 0 <= x <= 1, rule = "in [0, 1] (0 = not asked for)"),
         ConfigKey("near_hopf_weight", Float64, 0.0; check = >=(0), rule = "≥ 0 (0 = no near-Hopf term)"),
         ConfigKey("near_hopf_decay_rate", Float64, 3.0; check = >(0), rule = "> 0, per second"),
+        ConfigKey("rates_weight", Float64, 0.0; check = >=(0), rule = "≥ 0 (0 = no firing-rate term)"),
+        ConfigKey("max_rate_E", Float64, 10.0; check = >(0), rule = "> 0, Hz"),
+        ConfigKey("max_rate_S", Float64, 20.0; check = >(0), rule = "> 0, Hz"),
     ],
     "output" => [
         ConfigKey("save_timeseries", Bool, false),
@@ -420,6 +425,8 @@ function cross_checks(cfg)
             "sweep.vary: \"$name\" belongs to the third population, which genotype.populations = 2 leaves out")
         Symbol(name) in GAP_JUNCTION_CHOICES[cfg["genotype"]["gap_junctions"]] && push!(problems,
             "sweep.vary: \"$name\" is held at 0 by genotype.gap_junctions = \"$(cfg["genotype"]["gap_junctions"])\"")
+        Symbol(name) in SLOW_INPUT_CHOICES[cfg["genotype"]["slow_inputs"]] && push!(problems,
+            "sweep.vary: \"$name\" is not free with genotype.slow_inputs = \"$(cfg["genotype"]["slow_inputs"])\"")
     end
 
     uses_excess_stats(cfg) && cfg["bursts"]["method"] != "threshold" && push!(problems,
@@ -621,8 +628,9 @@ end
     keep_e_beta_of_run!(cfg, run_dir; args = String[]) -> cfg
 
 When a run is carried on (restart.jl, pipeline.jl), keep the `[fitness]`
-E-beta and near-Hopf settings it started with, so its fitness values stay comparable:
-`e_beta_weight`, `e_beta_band`, `beta_share_target`, `near_hopf_weight` and `near_hopf_decay_rate` as saved in `run_dir/config_latest.toml`,
+E-beta, near-Hopf and firing-rate settings it started with, so its fitness values stay comparable:
+`e_beta_weight`, `e_beta_band`, `beta_share_target`, `near_hopf_weight`, `near_hopf_decay_rate`,
+`rates_weight`, `max_rate_E` and `max_rate_S` as saved in `run_dir/config_latest.toml`,
 or none of it (0) for a run saved before the setting existed. A
 `--fitness.<key>=...` in `args` still wins for that key. Nothing changes if
 `run_dir` holds no saved config (a new run).
@@ -632,7 +640,8 @@ function keep_e_beta_of_run!(cfg::AbstractDict, run_dir::AbstractString; args = 
     isfile(saved_path) || return cfg
     saved_fitness = get(TOML.parsefile(saved_path), "fitness", Dict{String,Any}())
     for (key, default) in ("e_beta_weight" => 0.0, "e_beta_band" => [13.0, 30.0], "beta_share_target" => 0.0,
-                           "near_hopf_weight" => 0.0, "near_hopf_decay_rate" => 3.0)
+                           "near_hopf_weight" => 0.0, "near_hopf_decay_rate" => 3.0,
+                           "rates_weight" => 0.0, "max_rate_E" => 10.0, "max_rate_S" => 20.0)
         any(arg -> startswith(arg, "--fitness.$key="), args) && continue
         value = get(saved_fitness, key, default)
         cfg["fitness"][key] = default isa Vector ? Float64.(value) : Float64(value)
@@ -802,6 +811,23 @@ function keep_populations_of_run!(cfg::AbstractDict, run_dir::AbstractString; ar
         throw(ArgumentError("the run in $run_dir has $populations populations: start a new one, with another " *
                             "output.out_dir, for $(cfg["genotype"]["populations"])"))
     cfg["genotype"]["populations"] = populations
+    return cfg
+end
+
+"""
+    keep_slow_inputs_of_run!(cfg, run_dir; args = String[]) -> cfg
+
+When a run is carried on, keep the `[genotype] slow_inputs` it started with: the one in
+`run_dir/config_latest.toml`, or `"excitatory"` for a run saved before S got inhibition, gap
+junctions and fast synapses onto I. `--genotype.slow_inputs=all` in `args` still wins, for a sweep of the new
+parameters around the node of an older run. Nothing changes if `run_dir` holds no saved config (a new run).
+"""
+function keep_slow_inputs_of_run!(cfg::AbstractDict, run_dir::AbstractString; args = String[])
+    saved_path = joinpath(run_dir, "config_latest.toml")
+    isfile(saved_path) || return cfg
+    any(arg -> startswith(arg, "--genotype.slow_inputs="), args) && return cfg
+    saved_genotype = get(TOML.parsefile(saved_path), "genotype", Dict{String,Any}())
+    cfg["genotype"]["slow_inputs"] = get(saved_genotype, "slow_inputs", "excitatory")
     return cfg
 end
 
