@@ -108,7 +108,7 @@ end
     @test load_config(; use_local = false, args = [three; "--sweep.vary=[\"τS\"]"])["sweep"]["vary"] == ["τS"]
     @test TWO_POPULATION_BOUNDS == PARAM_BOUNDS
     @test isempty(intersect(GA_PARAM_ORDER, THIRD_POPULATION_PARAMS))
-    @test Set(fieldnames(MassModelParameters)) == Set((GA_PARAM_ORDER..., THIRD_POPULATION_PARAMS...))
+    @test Set(fieldnames(MassModelParameters)) == Set((GA_PARAM_ORDER..., THIRD_POPULATION_PARAMS..., :dG, :τG, :gates))
     # each population keeps its own time scale: I's membrane is the fastest, and I's synapses beat all of S's
     bounds = THREE_POPULATION_BOUNDS
     @test bounds[:τI][2] <= min(bounds[:τE][1], bounds[:τS][1])

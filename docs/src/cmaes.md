@@ -68,8 +68,9 @@ Overrides work as for the GA:
 
 CMA-ES only searches near its start. `programs/search.jl` finds the starts too, in one command:
 
-1. **Screen.** Draw `[sweep] n_screen` (100,000) random nodes and rank them by the two fitness terms that
-   come from the equations: how close the node is to a beta rhythm, and its firing rates.
+1. **Screen.** Draw `[sweep] n_screen` (100,000) random nodes and rank them by the fitness terms that
+   come from the equations: how close the node is to a beta rhythm, and its firing rates. With `beta_spread` in the fitness
+   also how broad its beta is (see [Slow gate on the noise](@ref)).
 2. **Sweep.** Simulate the best `[search] n_sweep` (300) briefly (`[sweep]` trials) and score them against the MEG.
 3. **CMA-ES.** Start one from each of the best `n_starts` (4) nodes that are at least `min_distance` apart. Each
    gets `first_generations` (20); then only the best goes on to `[cmaes] num_generations`.
@@ -86,7 +87,7 @@ has those as they are today. To skip the screen and the sweep, give it the node 
     bfit search --search.start=CMAES_three_slow --search.out_dir=Search_from_slow
 
 `start` can be a run folder (its best node, and its settings), a `Gen<g>` folder, a `phenotype<i>.json`, or
-several of these with commas between them. Rerunning the same command carries on a stopped search.
+several of these with commas between them. `--search.change="ΔE=1.0, κSEE=2"` changes parameters of that node before the fit. Rerunning the same command carries on a stopped search.
 
 ## Noisy fitness
 

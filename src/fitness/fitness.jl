@@ -35,20 +35,41 @@ function read_burst_stat(path::AbstractString)
 end
 
 """
-    read_meg_stat(path, recording) -> Vector{Float64}
+    read_meg_stat(path, recording; regions = :all, long_burst_ms = 230) -> Vector{Float64}
 
 The MEG values of one burst statistic: every region of every recording
 (`recording = 0`), or only the regions of recording number `recording`
 (row `recording` of the file: one row per recording, in the order of
-meg_data/real_data_files.txt). NaN/Inf values are dropped.
+meg_data/real_data_files.txt). With `regions = :long`, only those whose bursts last longer than
+`long_burst_ms` on average in that recording. NaN/Inf values are dropped.
 """
-function read_meg_stat(path::AbstractString, recording::Integer)
-    recording == 0 && return read_burst_stat(path)
+function read_meg_stat(path::AbstractString, recording::Integer; regions::Symbol = :all, long_burst_ms::Real = 230.0)
+    recording == 0 && regions === :all && return read_burst_stat(path)
     rows = readdlm(path)
-    1 <= recording <= size(rows, 1) || throw(ArgumentError(
-        "[fitness] recording = $recording, but $path has $(size(rows, 1)) recordings (rows)"))
-    values = filter(isfinite, Float64.(rows[recording, :]))
-    isempty(values) && throw(ArgumentError("no finite values for recording $recording in $path"))
+    0 <= recording <= size(rows, 1) || throw(ArgumentError(
+        "recording $recording is asked for ([fitness] recording or [gate] recordings), but $path has $(size(rows, 1)) recordings (rows)"))
+    chosen = trues(size(rows))
+    recording == 0 || (chosen[setdiff(axes(rows, 1), recording), :] .= false)
+    if regions === :long
+        durations = readdlm(joinpath(dirname(path), "real_data_$(stat_suffix(:duration)).txt"))
+        chosen .&= durations .> long_burst_ms
+    end
+    values = filter(isfinite, Float64.(rows[chosen]))
+    which = (regions === :long ? "regions with bursts over $long_burst_ms ms, " : "") * "recording $recording"
+    isempty(values) && throw(ArgumentError("no MEG values for $which in $path"))
+    return values
+end
+
+"""
+    read_model_stat(path, recording, recordings) -> Vector{Float64}
+
+The model's values of one burst statistic (one per trial), as `read_burst_stat`. With more than one of `recordings`,
+only the trials that stand for recording number `recording` (`recording_of_trial`).
+"""
+function read_model_stat(path::AbstractString, recording::Integer, recordings::Integer)
+    recordings > 1 || return read_burst_stat(path)
+    values = filter(isfinite, vec(Float64.(readdlm(path)))[recording:recordings:end])
+    isempty(values) && throw(ArgumentError("no finite values in $path for recording $recording"))
     return values
 end
 
@@ -89,6 +110,11 @@ Fitness settings from the optional `[fitness]` section in config/ga/fitness.toml
 - `recording`: 0 (default) compares with every MEG recording pooled; k
   compares with recording k only (row k of meg_data/real_data_*.txt, named
   in real_data_files.txt), to fit one person at a time.
+- `regions`: `"all"` (default) compares with every region, `"long"` only with those whose bursts last longer than
+  `long_burst_ms`. The scale is still that of all regions.
+- `recordings`: how many recordings one node is fitted to at once, each with a gate of its own
+  (`[gate] mode = "per_recording"`), otherwise 1. Every trial is compared with its own recording
+  (`recording_of_trial`), and each term is the mean over the recordings.
 - `width_weight`: the weight of an extra width term per
   statistic, `|IQR(model) - IQR(MEG)| / IQR(MEG)` (`width_term`), times the
   statistic's weight. The width terms show up as their own fitness terms,
@@ -124,6 +150,10 @@ function fitness_options_from_config(cfg::AbstractDict)
     scale = Symbol(get(section, "scale", "meg_std"))
     weights = Tuple(Float64.(get(section, "weights", ones(length(stats)))))
     recording = Int(get(section, "recording", 0))
+    regions = Symbol(get(section, "regions", "all"))
+    long_burst_ms = Float64(get(section, "long_burst_ms", 230.0))
+    gate = get(cfg, "gate", Dict{String,Any}())
+    recordings = get(gate, "mode", "off") == "per_recording" ? Int(gate["recordings"]) : 1
     width_weight = match === :typical ? 0.0 : Float64(get(section, "width_weight", 0.0))
     width_weights = Tuple(Float64.(get(section, "width_weights", Float64[])))
     isempty(width_weights) && (width_weights = ntuple(_ -> 1.0, length(stats)))
@@ -136,7 +166,7 @@ function fitness_options_from_config(cfg::AbstractDict)
     max_rate_E = Float64(get(section, "max_rate_E", 10.0))
     max_rate_S = Float64(get(section, "max_rate_S", 20.0))
     min_rate = Float64(get(section, "min_rate", 0.0))
-    return (; stats, match, scale, weights, recording, width_weight, width_weights, e_beta_weight, e_beta_band,
+    return (; stats, match, scale, weights, recording, regions, long_burst_ms, recordings, width_weight, width_weights, e_beta_weight, e_beta_band,
             beta_share_target, near_hopf_weight, near_hopf_decay_rate, rates_weight, max_rate_E, max_rate_S, min_rate)
 end
 
@@ -239,8 +269,8 @@ function check_meg_reference(meg_data_dir::AbstractString; stats = (:duration, :
 end
 
 """
-    fitness_terms(meg_data_dir, model_data_dir; stats, match, scale, weights, recording, width_weight,
-                  width_weights, e_beta_weight, e_beta_band, beta_share_target,
+    fitness_terms(meg_data_dir, model_data_dir; stats, match, scale, weights, recording, regions, long_burst_ms,
+                  recordings, width_weight, width_weights, e_beta_weight, e_beta_band, beta_share_target,
                   near_hopf_weight, near_hopf_decay_rate, rates_weight, max_rate_E, max_rate_S, min_rate) -> NamedTuple
 
 The weighted, scaled distance between the MEG and model values of each
@@ -256,12 +286,14 @@ are used when the ratios are computed, not here). The names are
 `near_hopf_weight > 0`, the next term is `near_hopf_weight` × the penalty saved in
 `model_data_dir/NEAR_HOPF_FILE`, named `near_hopf`, and if `rates_weight > 0` the last one is
 `rates_weight` × the penalty in `model_data_dir/RATES_FILE`, named `rates` (its limits are used
-when the penalty is computed, not here).
+when the penalty is computed, not here). With more than one of `recordings` the terms of the statistics
+are the means of `terms_by_recording`.
 """
 function fitness_terms(meg_data_dir::AbstractString, model_data_dir::AbstractString;
                        stats = (:duration, :power, :num_bursts), match::Symbol = :distribution,
                        scale::Symbol = :meg_std,
                        weights = ntuple(_ -> 1.0, length(stats)), recording::Integer = 0,
+                       regions::Symbol = :all, long_burst_ms::Real = 230.0, recordings::Integer = 1,
                        width_weight::Real = 0.0, width_weights = ntuple(_ -> 1.0, length(stats)),
                        e_beta_weight::Real = 0.0, e_beta_band = (13.0, 30.0), beta_share_target::Real = 0.0,
                        near_hopf_weight::Real = 0.0, near_hopf_decay_rate::Real = 3.0,
@@ -270,19 +302,8 @@ function fitness_terms(meg_data_dir::AbstractString, model_data_dir::AbstractStr
         "fitness weights ($(length(weights))) and stats ($(length(stats))) differ in length"))
     length(width_weights) == length(stats) || throw(ArgumentError(
         "fitness width_weights ($(length(width_weights))) and stats ($(length(stats))) differ in length"))
-    distance_terms = Float64[]
-    width_terms = Float64[]
-    for (name, weight, width_factor) in zip(stats, weights, width_weights)
-        suffix = stat_suffix(name)
-        meg_values   = read_meg_stat(joinpath(meg_data_dir, "real_data_$(suffix).txt"), recording)
-        model_values = read_burst_stat(joinpath(model_data_dir, "pop_current_$(suffix).txt"))
-        divisor = stat_scale(meg_values, scale)
-        (isfinite(divisor) && divisor > 0) || throw(ArgumentError(
-            "cannot scale $name by :$scale (MEG value $divisor)"))
-        push!(distance_terms, weight * stat_distance(meg_values, model_values, match) / divisor)
-        width_weight > 0 && push!(width_terms,
-                                  weight * width_weight * width_factor * width_term(meg_values, model_values))
-    end
+    stat_terms = mean(terms_by_recording(meg_data_dir, model_data_dir; stats, match, scale, weights, recording, regions,
+                                         long_burst_ms, recordings, width_weight, width_weights))
     e_beta_terms = Float64[]
     if e_beta_weight > 0
         ratios = vec(Float64.(readdlm(joinpath(model_data_dir, E_BETA_FILE))))
@@ -293,7 +314,32 @@ function fitness_terms(meg_data_dir::AbstractString, model_data_dir::AbstractStr
     rates_terms = rates_weight > 0 ?
         [rates_weight * mean(readdlm(joinpath(model_data_dir, RATES_FILE)))] : Float64[]
     names = fitness_term_names(stats, width_weight, e_beta_weight, near_hopf_weight, rates_weight)
-    return NamedTuple{names}(Tuple(vcat(distance_terms, width_terms, e_beta_terms, near_hopf_terms, rates_terms)))
+    return NamedTuple{names}(Tuple(vcat(stat_terms, e_beta_terms, near_hopf_terms, rates_terms)))
+end
+
+"""
+    terms_by_recording(meg_data_dir, model_data_dir; stats, ...) -> Vector of Vectors
+
+The terms of the burst statistics (then their width terms) for each recording the node is fitted to at once, or a single
+set of terms if `recordings` is 1. Keyword arguments as `fitness_terms`, which averages them.
+"""
+function terms_by_recording(meg_data_dir::AbstractString, model_data_dir::AbstractString; stats, match, scale, weights, recording,
+                            regions, long_burst_ms, recordings, width_weight, width_weights, other...)
+    return map(1:recordings) do k
+        meg_recording = recordings > 1 ? k : recording
+        distance_terms, width_terms = Float64[], Float64[]
+        for (name, weight, width_factor) in zip(stats, weights, width_weights)
+            suffix = stat_suffix(name)
+            meg_file = joinpath(meg_data_dir, "real_data_$(suffix).txt")
+            meg_values = read_meg_stat(meg_file, meg_recording; regions, long_burst_ms)
+            model_values = read_model_stat(joinpath(model_data_dir, "pop_current_$(suffix).txt"), k, recordings)
+            divisor = stat_scale(read_meg_stat(meg_file, meg_recording), scale)
+            (isfinite(divisor) && divisor > 0) || throw(ArgumentError("cannot scale $name by :$scale (MEG value $divisor)"))
+            push!(distance_terms, weight * stat_distance(meg_values, model_values, match) / divisor)
+            width_weight > 0 && push!(width_terms, weight * width_weight * width_factor * width_term(meg_values, model_values))
+        end
+        vcat(distance_terms, width_terms)
+    end
 end
 
 """
@@ -320,14 +366,16 @@ statistics held in memory (`fitness_of_trials`). Keyword arguments as in
 """
 function meg_reference(meg_data_dir::AbstractString; stats = (:duration, :power, :num_bursts),
                        match::Symbol = :distribution, scale::Symbol = :meg_std, weights = ntuple(_ -> 1.0, length(stats)),
-                       recording::Integer = 0, width_weight::Real = 0.0,
-                       width_weights = ntuple(_ -> 1.0, length(stats)), e_beta_weight::Real = 0.0,
+                       recording::Integer = 0, regions::Symbol = :all, long_burst_ms::Real = 230.0, recordings::Integer = 1,
+                       width_weight::Real = 0.0, width_weights = ntuple(_ -> 1.0, length(stats)), e_beta_weight::Real = 0.0,
                        e_beta_band = (13.0, 30.0), beta_share_target::Real = 0.0,
                        near_hopf_weight::Real = 0.0, near_hopf_decay_rate::Real = 3.0,
                        rates_weight::Real = 0.0, max_rate_E::Real = 10.0, max_rate_S::Real = 20.0, min_rate::Real = 0.0)
-    values = [read_meg_stat(joinpath(meg_data_dir, "real_data_$(stat_suffix(name)).txt"), recording)
-              for name in stats]
-    divisors = [stat_scale(v, scale) for v in values]
+    # one set of values and one divisor per statistic and recording
+    chosen = recordings > 1 ? (1:recordings) : (recording:recording)
+    meg_file(name) = joinpath(meg_data_dir, "real_data_$(stat_suffix(name)).txt")
+    values = [read_meg_stat(meg_file(name), k; regions, long_burst_ms) for name in stats, k in chosen]
+    divisors = [stat_scale(read_meg_stat(meg_file(name), k), scale) for name in stats, k in chosen]
     return (; stats = Tuple(stats), match, values, divisors, weights = collect(Float64, weights),
             width_weight = Float64(width_weight), width_weights = collect(Float64, width_weights),
             e_beta_weight = Float64(e_beta_weight), near_hopf_weight = Float64(near_hopf_weight),
@@ -339,20 +387,52 @@ end
 
 The summed fitness (as `calculate_fitness`) of a phenotype's burst
 statistics (one value per trial, as `burst_stats` returns them) using
-only the trials at positions `trials`, which may repeat. `Inf` if a statistic has no finite value in those trials.
+only the trials at positions `trials`, which may repeat (position 1 is trial 1). `Inf` if a statistic has no finite value in those trials.
 """
 function fitness_of_trials(meg, burst_stats, trials::AbstractVector{<:Integer})
     total = 0.0
-    for (k, name) in enumerate(meg.stats)
-        model_values = filter(isfinite, getproperty(burst_stats, name)[trials])
+    recordings = size(meg.values, 2)
+    for r in 1:recordings, (k, name) in enumerate(meg.stats)
+        of_recording = filter(trial -> recording_of_trial(trial, recordings) == r, trials)
+        model_values = filter(isfinite, getproperty(burst_stats, name)[of_recording])
         isempty(model_values) && return Inf
-        total += meg.weights[k] * stat_distance(meg.values[k], model_values, meg.match) / meg.divisors[k]
+        total += meg.weights[k] * stat_distance(meg.values[k, r], model_values, meg.match) / meg.divisors[k, r] / recordings
         if meg.width_weight > 0 && WIDTH_TERMS_COUNT[]
-            total += meg.weights[k] * meg.width_weight * meg.width_weights[k] * width_term(meg.values[k], model_values)
+            total += meg.weights[k] * meg.width_weight * meg.width_weights[k] * width_term(meg.values[k, r], model_values) / recordings
         end
     end
     meg.e_beta_weight > 0 && (total += meg.e_beta_weight * e_beta_term(burst_stats.e_beta[trials]))
     meg.near_hopf_weight > 0 && (total += meg.near_hopf_weight * mean(burst_stats.near_hopf[trials]))
     meg.rates_weight > 0 && (total += meg.rates_weight * mean(burst_stats.rates[trials]))
     return total
+end
+
+"""
+    shape_targets(meg_data_dir; options = fitness_options) -> Vector of (spread, scale)
+
+The MEG's median beta spread and its scale (as in the fitness) for each recording a node is fitted to, or one for all
+together. Empty if the fitness has no `beta_spread`.
+"""
+function shape_targets(meg_data_dir::AbstractString; options = fitness_options)
+    :beta_spread in get(options, :stats, ()) || return NamedTuple{(:spread, :scale),NTuple{2,Float64}}[]
+    meg = meg_reference(meg_data_dir; options..., stats = (:beta_spread,), weights = (1.0,), width_weights = (1.0,))
+    return [(spread = median(meg.values[1, r]), scale = meg.divisors[1, r]) for r in axes(meg.values, 2)]
+end
+
+"""
+    shape_penalty(params, targets; options = fitness_options) -> Float64
+
+What the beta-spread term and the beta-share part of the E-beta term would be for this node, worked out without
+simulating (`beta_spread_and_share`): how the search's screen finds nodes as damped as the MEG's broad spectrum
+asks for. With several resting points the worst one counts; a node without one gets the values of a node with no beta. 0 without `targets`.
+"""
+function shape_penalty(params, targets; options = fitness_options)
+    isempty(targets) && return 0.0
+    spread_weight = options.weights[findfirst(==(:beta_spread), options.stats)]
+    share_target = get(options, :beta_share_target, 0.0)
+    share_weight = share_target > 0 ? get(options, :e_beta_weight, 0.0) : 0.0
+    penalty(spread, share) = spread_weight * mean(abs(spread - target.spread) / target.scale for target in targets) +
+                             (share_weight > 0 ? share_weight * max(0.0, 1 - share / share_target) : 0.0)
+    return maximum((penalty(spread, share) for (spread, share) in beta_spread_and_share(params)); init = -Inf) |>
+           worst -> isfinite(worst) ? worst : penalty(0.0, 0.0)
 end

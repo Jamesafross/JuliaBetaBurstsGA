@@ -6,7 +6,7 @@
 #
 #   bfit sweep [--sweep.key=value ...]
 
-"""Ways of sampling the parameter space: Latin hypercube or uniform random."""
+"""Ways of sampling the parameter space: Latin hypercube, uniform random, or the best of many random nodes (`screen_design`)."""
 const SWEEP_DESIGNS = ("lhs", "random", "screened")
 
 """
@@ -125,7 +125,12 @@ function load_or_make_design(settings)
     design = sweep_design(screened ? settings.n_screen : settings.n_samples, length(fitted_params());
                           design = screened ? "random" : settings.design, seed = settings.seed, center = settings.center,
                           width = settings.width, vary = settings.vary)
-    screened && (design = screen_design(design, settings.n_samples))
+    if screened
+        # every node starts with the same gates, so that the sweep compares the nodes and not their luck with the gate
+        gate_genes = findall(is_gate_param, fitted_params())
+        design[:, gate_genes] .= [encode_param(name, start_value(name)) for name in fitted_params()[gate_genes]]'
+        design = screen_design(design, settings.n_samples; targets = shape_targets(settings.meg_data_dir))
+    end
     mkpath(settings.out_dir)
     open(path, "w") do io
         println(io, "# ", settings_line)
@@ -136,29 +141,33 @@ function load_or_make_design(settings)
 end
 
 """
-    screen_design(chromosomes, n; options = fitness_options, io = stdout) -> Matrix
+    screen_design(chromosomes, n; options = fitness_options, targets = [], io = stdout) -> Matrix
 
-The `n` rows of `chromosomes` (one node each) with the lowest sum of the two fitness terms
+The `n` rows of `chromosomes` (one node each) with the lowest sum of the fitness terms
 that need no simulation: near-Hopf (`near_hopf_of`) and firing rates (`rates_penalty_of`),
-each times its weight. Best first; nodes that tie keep their (random) order.
+each times its weight, and with `targets` (`shape_targets`) how broad the node's beta is (`shape_penalty`). Best first; nodes that tie keep their (random) order.
 """
-function screen_design(chromosomes::AbstractMatrix, n::Integer; options = fitness_options, io::IO = stdout)
+function screen_design(chromosomes::AbstractMatrix, n::Integer; options = fitness_options, targets = [], io::IO = stdout)
     near_hopf_weight, rates_weight = get(options, :near_hopf_weight, 0.0), get(options, :rates_weight, 0.0)
-    near_hopf_weight > 0 || rates_weight > 0 || throw(ArgumentError(
-        "a screened sweep ranks nodes by the near-Hopf and firing-rate terms: set fitness.near_hopf_weight or fitness.rates_weight above 0"))
+    near_hopf_weight > 0 || rates_weight > 0 || !isempty(targets) || throw(ArgumentError(
+        "a screened sweep ranks nodes by the near-Hopf, firing-rate and beta-spread terms: set fitness.near_hopf_weight or " *
+        "fitness.rates_weight above 0, or add beta_spread to fitness.stats"))
+    asked = join([name for (name, on) in ("near-Hopf" => near_hopf_weight > 0, "beta-spread" => !isempty(targets),
+                                           "firing-rate" => rates_weight > 0) if on], ", ", " and ")
     start_time = time()
     penalties = zeros(size(chromosomes, 1))
     n_done = Threads.Atomic{Int}(0)
     Threads.@threads :dynamic for i in axes(chromosomes, 1)
         phenotype = from_chromosome_phenotype(chromosomes[i, :], 0)
-        penalties[i] = near_hopf_weight * near_hopf_of(phenotype; options) + rates_weight * rates_penalty_of(phenotype; options)
+        penalties[i] = near_hopf_weight * near_hopf_of(phenotype; options) + rates_weight * rates_penalty_of(phenotype; options) +
+                       shape_penalty(phenotype.params, targets; options)
         progress_step!()
         done = Threads.atomic_add!(n_done, 1) + 1
         print_progress_tenths(io, done - 1, done, length(penalties))
     end
     best = sortperm(penalties)[1:min(n, end)]
     println(io, "Screened $(length(penalties)) nodes without simulating in $(fmt_duration(time() - start_time)): ",
-            "$(count(==(0), penalties)) meet the near-Hopf and firing-rate targets; ",
+            "$(count(==(0), penalties)) meet the $asked targets exactly; ",
             "of the $(length(best)) kept, the worst penalty is $(fmt(penalties[best[end]]))")
     return chromosomes[best, :]
 end

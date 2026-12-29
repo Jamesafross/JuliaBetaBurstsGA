@@ -10,8 +10,8 @@ write. Structs become dictionaries of their fields.
 function to_jsonable(x)
     if x isa Number || x isa AbstractString || x isa Bool || x === nothing
         return x
-    elseif x isa AbstractArray
-        return [to_jsonable(element) for element in x]
+    elseif x isa Union{AbstractArray,Tuple}
+        return Any[to_jsonable(element) for element in x]
     elseif x isa Dict
         return Dict(string(key) => to_jsonable(value) for (key, value) in x)
     else

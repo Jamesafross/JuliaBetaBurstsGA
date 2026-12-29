@@ -98,7 +98,7 @@ Burst statistics for each MEG file (one row of 78 regions per file). With
 `outdir`, writes `real_data_<suffix>.txt`, one row per file, in the format
 `calculate_fitness` reads, and `real_data_files.txt` with the file names in
 row order. With `burst_options.n_surrogates` above 0 the excess statistics
-(`excess_over_noise`) are included.
+(`excess_over_noise`) are included, and with `burst_options.shape_stats` the `beta_shape_stats`.
 """
 function meg_reference_stats(files::AbstractVector{<:AbstractString}, fs::Real, burst_options::NamedTuple;
                              varname = nothing, outdir = nothing)

@@ -209,14 +209,14 @@ end
 @testset "fitness options from config" begin
     o = fitness_options_from_config(Dict{String,Any}())
     @test o == (stats = (:duration, :power, :num_bursts), match = :distribution, scale = :meg_std, weights = (1.0, 1.0, 1.0),
-                recording = 0, width_weight = 0.0, width_weights = (1.0, 1.0, 1.0),
+                recording = 0, regions = :all, long_burst_ms = 230.0, recordings = 1, width_weight = 0.0, width_weights = (1.0, 1.0, 1.0),
                 e_beta_weight = 0.0, e_beta_band = (13.0, 30.0), beta_share_target = 0.0,
                 near_hopf_weight = 0.0, near_hopf_decay_rate = 3.0,
                 rates_weight = 0.0, max_rate_E = 10.0, max_rate_S = 20.0, min_rate = 0.0)
     o = fitness_options_from_config(Dict("fitness" => Dict("stats" => ["duration", "interval"],
                                                             "scale" => "none", "weights" => [2, 1],
                                                             "recording" => 2, "width_weight" => 0.5)))
-    @test o == (stats = (:duration, :interval), match = :distribution, scale = :none, weights = (2.0, 1.0), recording = 2,
+    @test o == (stats = (:duration, :interval), match = :distribution, scale = :none, weights = (2.0, 1.0), recording = 2, regions = :all, long_burst_ms = 230.0, recordings = 1,
                 width_weight = 0.5, width_weights = (1.0, 1.0), e_beta_weight = 0.0, e_beta_band = (13.0, 30.0), beta_share_target = 0.0,
                 near_hopf_weight = 0.0, near_hopf_decay_rate = 3.0,
                 rates_weight = 0.0, max_rate_E = 10.0, max_rate_S = 20.0, min_rate = 0.0)

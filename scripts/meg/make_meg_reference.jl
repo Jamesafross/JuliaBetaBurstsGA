@@ -13,7 +13,8 @@
 #
 # With the threshold method it also saves how far each region is above noise with its own
 # spectrum (real_data_*_excess.txt, [bursts] n_surrogates copies per region), for a
-# fitness on the excess ([fitness] stats = ["duration_excess", ...]), and prints it.
+# fitness on the excess ([fitness] stats = ["duration_excess", ...]), and prints it. With either method it
+# saves how broad beta is and how slowly it waxes and wanes (beta_spread and similarity_*, src/bursts/beta_shape.jl).
 
 include(joinpath(@__DIR__, "..", "..", "src", "setup", "init.jl"))
 
@@ -27,8 +28,8 @@ println("MEG reference from $(length(files)) files in $raw_dir at $meg_fs Hz, bu
 foreach(f -> println("  ", basename(f)), files)
 
 # the excess is cheap with the threshold method, so it is always there to switch to
-options = burst_options.method === :threshold ?
-          merge(burst_options, (; n_surrogates = cfg["bursts"]["n_surrogates"])) : burst_options
+options = merge(burst_options, (; shape_stats = true))
+options.method === :threshold && (options = merge(options, (; n_surrogates = cfg["bursts"]["n_surrogates"])))
 reference = meg_reference_stats(files, meg_fs, options; varname, outdir = meg_data_dir)
 save_reference_settings(meg_data_dir, cfg)
 println("Wrote real_data_*.txt to $meg_data_dir")
@@ -42,4 +43,14 @@ if haskey(reference, :duration_excess)
         println(rpad(title, 12), rpad(fmt(median(filter(isfinite, vec(reference[name])))), 12),
                 rpad(fmt(median(excess)), 15), rpad(fmt(std(excess)), 11), "$(round(Int, 100 * mean(excess .> 0)))%")
     end
+end
+
+println("\nBeta spread (Hz) and similarity of the beta envelope with itself later, median over the regions with bursts longer than ",
+        "$(round(Int, cfg["fitness"]["long_burst_ms"])) ms / all regions:")
+println(rpad("", 24), rpad("spread", 18), join(rpad("$(gap / 1000) s", 18) for gap in SIMILARITY_GAPS_MS))
+for (k, file) in enumerate(files)
+    long = reference.duration[k, :] .> cfg["fitness"]["long_burst_ms"]
+    middle(values) = (values = filter(isfinite, values); isempty(values) ? NaN : median(values))
+    cells = [(values = reference[name][k, :]; "$(fmt(middle(values[long]); d = 2)) / $(fmt(middle(values); d = 2))") for name in keys(SHAPE_STAT_SUFFIXES)]
+    println(rpad(first(basename(file), 22), 24), join(rpad.(cells, 18)))
 end

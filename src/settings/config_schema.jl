@@ -25,9 +25,12 @@ struct ConfigKey
 end
 ConfigKey(name, type, default; check = _ -> true, rule = "") = ConfigKey(name, type, default, check, rule)
 
+"""The statistics of beta's spectrum and envelope, rather than of its bursts (`beta_shape_stats`)."""
+const SHAPE_STAT_NAMES = ("beta_spread", "similarity_300", "similarity_500", "similarity_1000", "similarity_2000")
+
 """Burst statistics the fitness can compare."""
 const FITNESS_STAT_NAMES = ("duration", "power", "num_bursts", "interval",
-                            "duration_excess", "power_excess", "num_bursts_excess", "interval_excess")
+                            "duration_excess", "power_excess", "num_bursts_excess", "interval_excess", SHAPE_STAT_NAMES...)
 
 """How many noise copies of each signal the excess statistics are measured against by default."""
 const DEFAULT_N_SURROGATES = 5
@@ -35,6 +38,10 @@ const DEFAULT_N_SURROGATES = 5
 """Whether the fitness of `cfg` uses a statistic's excess over noise (a name ending in `_excess`)."""
 uses_excess_stats(cfg::AbstractDict) =
     any(endswith("_excess"), get(get(cfg, "fitness", Dict{String,Any}()), "stats", String[]))
+
+"""Whether the fitness of `cfg` uses one of the `SHAPE_STAT_NAMES`."""
+uses_shape_stats(cfg::AbstractDict) =
+    any(in(SHAPE_STAT_NAMES), get(get(cfg, "fitness", Dict{String,Any}()), "stats", String[]))
 
 """Every section of the GA settings (config/ga) and the keys it may contain."""
 const CONFIG_SCHEMA = Dict{String,Vector{ConfigKey}}(
@@ -61,6 +68,18 @@ const CONFIG_SCHEMA = Dict{String,Vector{ConfigKey}}(
         ConfigKey("populations", Int, 2; check = in((2, 3)), rule = "2 or 3"),
         # how S is connected: "all", or "excitatory" for runs started before 29 Dec 2026 (set_slow_inputs!)
         ConfigKey("slow_inputs", String, "all"; check = in(("all", "excitatory")), rule = "\"all\" or \"excitatory\""),
+    ],
+    # the slow gate on the noise and how a fit treats it (noise_gate.jl)
+    "gate" => [
+        ConfigKey("mode", String, "off"; check = in(("off", "shared", "per_recording")),
+                  rule = "\"off\", \"shared\" or \"per_recording\""),
+        ConfigKey("recordings", Int, 3; check = >=(2), rule = "≥ 2"),
+        ConfigKey("start_depth", Vector{Float64}, [0.2];
+                  check = v -> !isempty(v) && all(d -> GATE_DEPTH_BOUNDS[1] <= d <= GATE_DEPTH_BOUNDS[2], v),
+                  rule = "one or more values from $(GATE_DEPTH_BOUNDS[1]) to $(GATE_DEPTH_BOUNDS[2])"),
+        ConfigKey("start_timescale", Vector{Float64}, [500.0];
+                  check = v -> !isempty(v) && all(t -> GATE_TIMESCALE_BOUNDS[1] <= t <= GATE_TIMESCALE_BOUNDS[2], v),
+                  rule = "one or more values from $(GATE_TIMESCALE_BOUNDS[1]) to $(GATE_TIMESCALE_BOUNDS[2]) ms"),
     ],
     "ga" => [
         ConfigKey("num_generations", Int, REQUIRED; check = >=(1), rule = "≥ 1"),
@@ -168,6 +187,9 @@ const CONFIG_SCHEMA = Dict{String,Vector{ConfigKey}}(
                   rule = "\"meg_std\", \"meg_mean\" or \"none\""),
         ConfigKey("weights", Vector{Float64}, Float64[]; check = v -> all(>=(0), v), rule = "all ≥ 0"),
         ConfigKey("recording", Int, 0; check = >=(0), rule = "≥ 0 (0 = all recordings pooled)"),
+        # which MEG regions the model is compared with: every one, or those with long bursts
+        ConfigKey("regions", String, "all"; check = in(("all", "long")), rule = "\"all\" or \"long\""),
+        ConfigKey("long_burst_ms", Float64, 230.0; check = >(0), rule = "> 0"),
         ConfigKey("width_weight", Float64, 1.0; check = >=(0), rule = "≥ 0 (0 = no width terms)"),
         ConfigKey("width_weights", Vector{Float64}, Float64[]; check = v -> all(>=(0), v),
                   rule = "all ≥ 0 (empty = all 1)"),
@@ -237,6 +259,7 @@ const CONFIG_SCHEMA = Dict{String,Vector{ConfigKey}}(
     "search" => [
         ConfigKey("start", String, ""),
         ConfigKey("settings_from", String, ""),
+        ConfigKey("change", String, ""),
         ConfigKey("n_sweep", Int, 300; check = >=(2), rule = "≥ 2"),
         ConfigKey("n_starts", Int, 4; check = >=(1), rule = "≥ 1"),
         ConfigKey("min_distance", Float64, 0.2; check = >=(0), rule = "≥ 0"),
@@ -436,7 +459,7 @@ function cross_checks(cfg)
         "sweep.trial_duration_ms is shorter than two HMM dummy trials " *
         "(hmm.trial_length = $(hmm["trial_length"]) s)")
     for name in sweep["vary"]
-        name in string.(ALL_PARAMS) || push!(problems, "sweep.vary: unknown parameter \"$name\"")
+        name in string.(ALL_PARAMS) || is_gate_param(Symbol(name)) || push!(problems, "sweep.vary: unknown parameter \"$name\"")
         # around a phenotype of a run, these settings come from that run (init.jl): sweep_settings_from_config checks then
         isempty(sweep["center"]) || continue
         Symbol(name) in THIRD_POPULATION_PARAMS && cfg["genotype"]["populations"] == 2 && push!(problems,
@@ -445,6 +468,30 @@ function cross_checks(cfg)
             "sweep.vary: \"$name\" is held at 0 by genotype.gap_junctions = \"$(cfg["genotype"]["gap_junctions"])\"")
         Symbol(name) in SLOW_INPUT_CHOICES[cfg["genotype"]["slow_inputs"]] && push!(problems,
             "sweep.vary: \"$name\" is not free with genotype.slow_inputs = \"$(cfg["genotype"]["slow_inputs"])\"")
+    end
+
+    gate = cfg["gate"]
+    if gate["mode"] == "per_recording"
+        n = gate["recordings"]
+        fitness["recording"] == 0 || push!(problems,
+            "gate.mode = \"per_recording\" fits all recordings at once: leave fitness.recording at 0, or use gate.mode = \"shared\"")
+        for (name, trials) in ("ga.num_trials" => ga["num_trials"], "cmaes.num_trials" => cfg["cmaes"]["num_trials"],
+                               "sweep.num_trials" => sweep["num_trials"],
+                               "early_stop.first_trials" => early_stop["enabled"] ? early_stop["first_trials"] : 0)
+            0 < trials < n && push!(problems, "$name ($trials) must be at least gate.recordings ($n): each recording needs trials of its own")
+        end
+        for key in ("start_depth", "start_timescale")
+            length(gate[key]) in (1, n) || push!(problems, "gate.$key has $(length(gate[key])) values for $n recordings")
+        end
+    end
+    search = cfg["search"]
+    if !isempty(search["change"])
+        isempty(search["start"]) && push!(problems, "search.change changes the starting node: it needs search.start")
+        try
+            parse_changes(search["change"])
+        catch e
+            push!(problems, "search.change: $(sprint(showerror, e))")
+        end
     end
 
     uses_excess_stats(cfg) && cfg["bursts"]["method"] != "threshold" && push!(problems,

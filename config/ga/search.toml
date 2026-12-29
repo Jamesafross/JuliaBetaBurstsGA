@@ -2,7 +2,7 @@
 
 [search]
 # 1. Screen: draw sweep.n_screen random nodes and rank them, without simulating, by the near-Hopf and firing-rate
-#    terms of the fitness. 2. Sweep: simulate the best n_sweep of them briefly ([sweep] trials) and score them
+#    terms of the fitness, and if fitness.stats has beta_spread by how broad their beta is. 2. Sweep: simulate the best n_sweep of them briefly ([sweep] trials) and score them
 #    against the MEG. 3. CMA-ES ([cmaes] settings) from the best n_starts that differ from each other: each runs
 #    for first_generations, then only the best one goes on to cmaes.num_generations. Rerun the same command to
 #    carry on a stopped search.
@@ -10,6 +10,7 @@ start = ""                   # "": all three steps. Otherwise the node(s) to sta
                              # phenotype<i>.json, a Gen<g> folder or a run folder (its best node); several with commas
 settings_from = ""           # a run folder whose settings to use (trials, fitness, bursts, populations, ...). "": those
                              # of start if that is a run folder, otherwise this config. A --flag always wins
+change = ""                  # parameters to change in the node(s) of start before the fit, e.g. "ΔE=1.0" (more damped), "ΔE=1.0, κSEE=2"
 n_sweep = 300                # nodes simulated in step 2
 n_starts = 4                 # CMA-ES runs in step 3
 min_distance = 0.2           # how far apart the starts must be: root mean square difference of the genes (0-1);

@@ -79,8 +79,7 @@ function chromosome_from_json(path::AbstractString, project_root::AbstractString
     full_path = path_in_project(project_root, path)
     isfile(full_path) || throw(ArgumentError("no phenotype file $full_path"))
     saved = JSON3.read(read(full_path, String))
-    haskey(saved, :param_vec) || return Float64.(saved.chromosome)
-    return encode_params(vector_to_params(Float64.(saved.param_vec)))
+    return chromosome_from_saved(saved)
 end
 
 """
@@ -348,4 +347,4 @@ end
 
 """Parameters as `name=value` pairs to 4 significant digits, on one line."""
 fmt_params(params::MassModelParameters) =
-    join(("$name=$(round(getfield(params, name); sigdigits = 4))" for name in param_order()), " ")
+    join(("$name=$(round(param_value(params, name); sigdigits = 4))" for name in param_order()), " ")
