@@ -449,7 +449,7 @@ end
             JLD2.jldsave(joinpath(dir, "recording$file.jld2"); recording)
         end
         output_path = joinpath(dir, "meg_fc.jld2")
-        script = joinpath(@__DIR__, "..", "scripts", "meg_functional_connectivity.jl")
+        script = joinpath(@__DIR__, "..", "scripts", "meg", "meg_functional_connectivity.jl")
         run(pipeline(`$(Base.julia_cmd()) $script $dir --analysis.bursts=false --analysis.meg_fc=$output_path`;
                      stdout = devnull))
 
