@@ -220,6 +220,29 @@ end
     @test fitness_from("", "--fitness.weights=[1.0, 2.0, 3.0]")["weights"] == [1.0, 2.0, 3.0]
 end
 
+@testset "the folder of a search as a start" begin
+    root = mktempdir()
+    @test best_run_in(joinpath(root, "none")) == joinpath(root, "none")
+    # CMAES_1 is the better one after the same number of generations; CMAES_3 has got nowhere
+    for (name, fitness, generations) in (("CMAES_1", 2.0, 2), ("CMAES_2", 3.0, 2), ("CMAES_3", 1.0, 0))
+        run = mkpath(joinpath(root, "Search_a", name))
+        rows = ["generation,mean_fitness,median_this_gen"; ["$g,$fitness,$fitness" for g in 1:generations]]
+        write(joinpath(run, "progress.csv"), join(rows, "\n") * "\n")
+        write(joinpath(run, "config_latest.toml"), "")
+        for g in 1:generations
+            write(joinpath(mkpath(joinpath(run, "generations", "Gen$g", "Phenotype1")), "phenotype1.json"), "{}")
+            write(joinpath(run, "generations", "Gen$g", "gen_info.json"), "{}")
+        end
+    end
+    search, best = joinpath(root, "Search_a"), joinpath(root, "Search_a", "CMAES_1")
+    @test best_run_in(search) == best && best_run_in(best) == best && started_from_run("Search_a", root) == best
+    @test finished_runs(root) == [joinpath("Search_a", "CMAES_1"), joinpath("Search_a", "CMAES_2")]
+    mkpath(joinpath(root, "Search_b"))
+    @test best_run_in(joinpath(root, "Search_b")) == joinpath(root, "Search_b")
+    message = try load_phenotype_parameters(joinpath(root, "Search_b")) catch e; e.msg end
+    @test occursin("no finished generation", message) && occursin(joinpath("Search_a", "CMAES_1"), message)
+end
+
 @testset "search: screen and starts" begin
     n_genes = length(fitted_params())
     chromosomes = rand(MersenneTwister(2), 60, n_genes)

@@ -17,11 +17,11 @@ end
 """
     params_from_json(saved) -> MassModelParameters
 
-The parameters in a saved `phenotype<i>.json` by their names. S's and the gate's are not in files from before they existed.
+The parameters in a saved `phenotype<i>.json` by their names. S's, the gate's and the thalamic input's are not in files from before they existed.
 """
 function params_from_json(saved)
     check_no_adaptation(get(saved.params, :κAE, 0))
-    params = MassModelParameters(; (name => Float64(saved.params[name]) for name in (ALL_PARAMS..., :dG, :τG)
+    params = MassModelParameters(; (name => Float64(saved.params[name]) for name in (ALL_PARAMS..., :dG, :τG, :cT)
                                     if name in GA_PARAM_ORDER || haskey(saved.params, name))...)
     gates = get(saved.params, :gates, [])
     return isempty(gates) ? params : with_gates(params, gates)
@@ -30,15 +30,14 @@ end
 """
     vector_to_params(values) -> MassModelParameters
 
-Parameters from a vector of values in `param_order()`, or without the gate's, which come last: those are then
-the ones a fit starts with (`with_gates_of_fit`). Values of a node with S saved before it had
+Parameters from a vector of values in `param_order()`, or without the `input_params`, which come last: those are then
+the ones a fit starts with (`with_inputs_of_fit`). Values of a node with S saved before it had
 `SLOW_INPUT_PARAMS`, which come last, are read with those at their defaults: 0, and `αS` for `αIS`.
 Nodes saved on 29 Dec 2026 can have two more values, E's adaptation, which was removed
 (`check_no_adaptation`).
 """
 function vector_to_params(values::AbstractVector{<:Real})
-    n_gate = length(gate_params())
-    n_gate > 0 && length(values) == length(param_order()) &&
+    isempty(input_params()) || length(values) != length(param_order()) ||
         return params_from_values(name => Float64(value) for (name, value) in zip(param_order(), values))
     names = node_param_order()
     if POPULATIONS[] == 3 && length(values) == length(names) + 2
@@ -50,7 +49,7 @@ function vector_to_params(values::AbstractVector{<:Real})
     complete || throw(ArgumentError(
         "$(length(values)) parameter values for a node of $(POPULATIONS[]) populations, which has $(length(names)). " *
         "Is it from a run with another [genotype] populations? (--preset=old: 2)"))
-    return with_gates_of_fit(params_from_values(name => Float64(value) for (name, value) in zip(names, values)))
+    return with_inputs_of_fit(params_from_values(name => Float64(value) for (name, value) in zip(names, values)))
 end
 
 """Stop if a saved node was fitted with the spike-frequency adaptation of E (`strength` κAE), which the model no longer has."""

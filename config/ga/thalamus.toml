@@ -1,0 +1,9 @@
+# A thalamic pair, relay and reticular cells, that drives the node (src/model/thalamic_pair.jl, docs/src/thalamus.md).
+
+[thalamus]
+# The pair fires in irregular bursts by itself. Its rate excites E, and I half as strongly. Nothing goes back to it. The pair is one
+# fixed example; only the strength of its input, cT, is fitted (how much one SD of its rate adds to the drive of E).
+mode = "off"               # "off": none. "pair": cT is fitted with the node. A new cmaes.jl or search.jl fit then gets the same
+                           # fitness as one with a gate per recording ([gate] in gate.toml). It can be used with a gate or instead of one,
+                           # and is the same for all recordings. A run that is carried on keeps its value.
+start_strength = 0.4       # where the fit starts if the starting node has none

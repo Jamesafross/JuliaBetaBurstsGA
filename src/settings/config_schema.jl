@@ -81,6 +81,12 @@ const CONFIG_SCHEMA = Dict{String,Vector{ConfigKey}}(
                   check = v -> !isempty(v) && all(t -> GATE_TIMESCALE_BOUNDS[1] <= t <= GATE_TIMESCALE_BOUNDS[2], v),
                   rule = "one or more values from $(GATE_TIMESCALE_BOUNDS[1]) to $(GATE_TIMESCALE_BOUNDS[2]) ms"),
     ],
+    # input from a thalamic pair (thalamic_pair.jl)
+    "thalamus" => [
+        ConfigKey("mode", String, "off"; check = in(("off", "pair")), rule = "\"off\" or \"pair\""),
+        ConfigKey("start_strength", Float64, 0.4; check = x -> 0 < x <= THALAMIC_STRENGTH_BOUNDS[2],
+                  rule = "above 0, at most $(THALAMIC_STRENGTH_BOUNDS[2])"),
+    ],
     "ga" => [
         ConfigKey("num_generations", Int, REQUIRED; check = >=(1), rule = "≥ 1"),
         ConfigKey("population_size", Int, REQUIRED; check = >=(2), rule = "≥ 2"),
@@ -459,7 +465,7 @@ function cross_checks(cfg)
         "sweep.trial_duration_ms is shorter than two HMM dummy trials " *
         "(hmm.trial_length = $(hmm["trial_length"]) s)")
     for name in sweep["vary"]
-        name in string.(ALL_PARAMS) || is_gate_param(Symbol(name)) || push!(problems, "sweep.vary: unknown parameter \"$name\"")
+        name in string.(ALL_PARAMS) || is_gate_param(Symbol(name)) || name == "cT" || push!(problems, "sweep.vary: unknown parameter \"$name\"")
         # around a phenotype of a run, these settings come from that run (init.jl): sweep_settings_from_config checks then
         isempty(sweep["center"]) || continue
         Symbol(name) in THIRD_POPULATION_PARAMS && cfg["genotype"]["populations"] == 2 && push!(problems,

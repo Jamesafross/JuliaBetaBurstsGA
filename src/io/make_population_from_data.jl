@@ -7,9 +7,9 @@ The genes of a saved phenotype (the contents of its JSON file) in the coding in 
 """
 function chromosome_from_saved(saved)
     haskey(saved, :param_vec) || return Float64.(saved.chromosome)
-    # a file from a fit with a gate has more values than one without: by name there is no mixing them up
-    has_gate = haskey(saved, :params) && get(saved.params, :dG, 0) != 0
-    params = has_gate ? with_gates_of_fit(params_from_json(saved)) : vector_to_params(Float64.(saved.param_vec))
+    # a file from a fit with a gate or thalamic input has more values than one without: by name there is no mixing them up
+    has_input = haskey(saved, :params) && any(name -> get(saved.params, name, 0) != 0, (:dG, :cT))
+    params = has_input ? with_inputs_of_fit(params_from_json(saved)) : vector_to_params(Float64.(saved.param_vec))
     return encode_params(params)
 end
 

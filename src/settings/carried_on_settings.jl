@@ -40,6 +40,8 @@ const KEPT_SETTINGS = [
     ("gate", "recordings") => nothing,
     ("gate", "start_depth") => nothing,
     ("gate", "start_timescale") => nothing,
+    ("thalamus", "mode") => "off",
+    ("thalamus", "start_strength") => nothing,
 ]
 
 """The settings that say how trials are simulated. A new fit from an older run takes them from that run."""
@@ -117,13 +119,13 @@ end
     keep_node_of_run!(cfg, run_dir; args = String[]) -> cfg
 
 Only the settings that say which parameters a node has (`[genotype] populations`, `gap_junctions`
-and `slow_inputs`, and `[gate]`), from the run in `run_dir`: for a new fit that starts from one of its nodes.
-A `--genotype.<key>=...` or `--gate.<key>=...` in `args` wins.
+and `slow_inputs`, `[gate]` and `[thalamus]`), from the run in `run_dir`: for a new fit that starts from one of its nodes.
+A `--genotype.<key>=...` `--gate.<key>=...` or `--thalamus.<key>=...` in `args` wins.
 """
 function keep_node_of_run!(cfg::AbstractDict, run_dir::AbstractString; args = String[])
     saved = saved_settings(run_dir)
     saved === nothing && return cfg
-    node_settings = filter(kept -> first(first(kept)) in ("genotype", "gate"), KEPT_SETTINGS)
+    node_settings = filter(kept -> first(first(kept)) in ("genotype", "gate", "thalamus"), KEPT_SETTINGS)
     return keep_settings!(cfg, saved, [node_settings; ("genotype", "populations") => 2]; args)
 end
 
@@ -174,12 +176,13 @@ end
 """
     started_from_run(start, project_root) -> run folder or nothing
 
-The run folder that `start` (`[cmaes] start` or `[search] start`) names, or `nothing` if it is
+The run folder that `start` (`[cmaes] start` or `[search] start`) names (the best CMA-ES run of a search's folder), or `nothing` if it is
 anything else (a phenotype file, a `Gen<g>` folder, several nodes, ...).
 """
 function started_from_run(start::AbstractString, project_root::AbstractString)
     start in ("", "ga_best") && return nothing
     folder = path_in_project(project_root, start)
+    folder = best_run_in(folder)
     return isfile(joinpath(folder, "config_latest.toml")) ? folder : nothing
 end
 
@@ -238,17 +241,18 @@ const GATE_DECAY_RATE = 15.0
 """
     use_gate_fitness!(cfg; args = String[]) -> cfg
 
-The fitness of a new fit with a gate ([gate] mode), except for what a `--fitness.<key>=...` in `args` says:
+The fitness of a new fit with a gate ([gate] mode) or thalamic input ([thalamus] mode), except for what a `--fitness.<key>=...` in `args` says:
 
 - the `GATE_FITNESS_STATS` are added to the statistics;
 - the near-Hopf term allows a beta rhythm that dies away at up to `GATE_DECAY_RATE`, not 3 per second. Closer to a rhythm of its own
   a node has a sharp spectrum, the opposite of `beta_spread`. Without the term the best nodes have no beta rhythm at
   all: they only filter the gated noise;
-- with a gate per recording, medians are compared (one node with one gate can't spread like 78 regions), and those of the
+- with a gate per recording or the thalamic pair, medians are compared (one node with one gate or one strength of input can't
+  spread like 78 regions), and those of the
   regions with long bursts, where there is waxing and waning to fit.
 """
 function use_gate_fitness!(cfg::AbstractDict; args = String[])
-    cfg["gate"]["mode"] == "off" && return cfg
+    cfg["gate"]["mode"] == "off" && cfg["thalamus"]["mode"] == "off" && return cfg
     fitness = cfg["fitness"]
     given(key) = is_given(args, "fitness", key)
     if !given("stats") && !given("weights")
@@ -260,12 +264,12 @@ function use_gate_fitness!(cfg::AbstractDict; args = String[])
         end
     end
     given("near_hopf_decay_rate") || (fitness["near_hopf_decay_rate"] = max(fitness["near_hopf_decay_rate"], GATE_DECAY_RATE))
-    if cfg["gate"]["mode"] == "per_recording"
+    if cfg["gate"]["mode"] == "per_recording" || cfg["thalamus"]["mode"] == "pair"
         given("match") || (fitness["match"] = "typical")
         given("regions") || (fitness["regions"] = "long")
         given("recording") || (fitness["recording"] = 0)
     end
-    println("Fitness for a node with a gate: ", join(fitness["stats"], ", "), "; a beta rhythm that dies away at up to ",
+    println("Fitness for a node with slow input: ", join(fitness["stats"], ", "), "; a beta rhythm that dies away at up to ",
             fitness["near_hopf_decay_rate"], "/s (weight ", fitness["near_hopf_weight"], "); ", fitness["match"], " values of ", fitness["regions"] == "long" ? "the regions with long bursts" : "all regions")
     return cfg
 end
