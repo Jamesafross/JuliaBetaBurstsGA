@@ -7,7 +7,9 @@
 n_samples = 2000
 num_trials = 10              # trials per phenotype (0: same as ga.num_trials)
 trial_duration_ms = 60000    # length of each trial (0: same as solver.trial_duration_ms)
-design = "lhs"               # "lhs" (Latin hypercube) or "random"
+design = "lhs"               # "lhs" (Latin hypercube), "random", or "screened": the best n_samples of n_screen random
+                             # nodes by the near-Hopf and firing-rate terms, which need no simulation (used by search.jl)
+n_screen = 100000            # nodes drawn for design = "screened"
 seed = 1
 common_noise = true          # every phenotype gets the same noise draws
 concurrent = 0               # phenotypes run at once (0: threads ÷ num_trials)

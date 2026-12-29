@@ -154,6 +154,14 @@ julia -t auto programs/cmaes.jl --cmaes.start= --cmaes.sigma0=0.3 --cmaes.out_di
 # start from a chosen phenotype instead
 julia -t auto programs/cmaes.jl --cmaes.start=GA_data/generations/Gen40/Phenotype3/phenotype3.json --cmaes.sigma0=0.1
 
+# from a run folder: its best phenotype, with that run's settings (trials, fitness, bursts, populations); any --flag still wins.
+julia -t auto programs/cmaes.jl --cmaes.start=CMAES_three_slow --cmaes.out_dir=CMAES_three_rates
+
+# find a node without a GA: screen random nodes, sweep the best, CMA-ES from the best few (settings: [search])
+./run programs/search.jl --search.settings_from=GA_data_three_pooled --search.out_dir=Search_three
+# or only the CMA-ES, from a given node (a run folder, a Gen<g> folder or a phenotype<i>.json)
+./run programs/search.jl --search.start=CMAES_three_slow --search.out_dir=Search_from_slow
+
 # a second, separate run (fresh start, another folder and seed)
 julia -t auto programs/cmaes.jl --cmaes.out_dir=CMAES_run2 --cmaes.seed=2
 

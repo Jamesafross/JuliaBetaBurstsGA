@@ -19,6 +19,7 @@ pipeline, cmaes, abc, sweep and the scripts).
 | `output.toml`     | `[output]` `[email]`                              | what each run saves, summary emails |
 | `pipeline.toml`   | `[pipeline]`                                      | GA then network fit (pipeline.jl) |
 | `cmaes.toml`      | `[cmaes]`                                         | CMA-ES (cmaes.jl) |
+| `search.toml`     | `[search]`                                        | screen, sweep, then CMA-ES (search.jl) |
 | `abc.toml`        | `[abc]`                                           | ABC-SMC, a cloud of acceptable parameter sets (abc.jl) |
 | `sweep.toml`      | `[sweep]`                                         | parameter sweep (sweep.jl) |
 

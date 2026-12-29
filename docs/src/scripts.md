@@ -12,6 +12,7 @@ the same `--section.key=value` overrides. Examples you can copy are in
 | `julia -t auto programs/main.jl` | run the GA from a random population |
 | `julia -t auto programs/restart.jl GEN` | restart from `GA_data/generations/Gen<GEN-1>` |
 | `julia -t auto programs/cmaes.jl [GEN]` | fit with CMA-ES instead of the GA (resumable); see [CMA-ES: a second optimiser](@ref) |
+| `julia -t auto programs/search.jl` | find a node without a GA: screen, sweep, then CMA-ES; or only CMA-ES from a given node (resumable); see [From nothing to a node: `search.jl`](@ref) |
 | `julia -t auto programs/abc.jl [GEN]` | ABC-SMC: a weighted cloud of parameter sets that all fit acceptably (resumable); see [ABC-SMC: a cloud of parameter sets that fit](@ref) |
 | `julia -t auto programs/sweep.jl` | parameter sweep with no selection (resumable) |
 | `julia -t auto programs/network.jl` | one run of the 78-region network |

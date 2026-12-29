@@ -7,7 +7,7 @@
 #   julia -t auto programs/sweep.jl [--sweep.key=value ...]
 
 """Ways of sampling the parameter space: Latin hypercube or uniform random."""
-const SWEEP_DESIGNS = ("lhs", "random")
+const SWEEP_DESIGNS = ("lhs", "random", "screened")
 
 """
     latin_hypercube(rng, n, d) -> Matrix (n × d)
@@ -90,7 +90,7 @@ function sweep_settings_from_config(cfg::AbstractDict; project_root::AbstractStr
     !all(vary) && center === nothing &&
         throw(ArgumentError("sweep.vary holds some parameters fixed: give sweep.center to fix them at"))
     return (
-        n_samples = sweep["n_samples"], design = sweep["design"], seed = sweep["seed"],
+        n_samples = sweep["n_samples"], n_screen = sweep["n_screen"], design = sweep["design"], seed = sweep["seed"],
         common_noise = sweep["common_noise"], concurrent = sweep["concurrent"],
         center, width = sweep["width"], vary, out_dir,
         solver_parameters = solver_parameters_from_config(solver_cfg),
@@ -111,7 +111,8 @@ function load_or_make_design(settings)
     path = joinpath(settings.out_dir, "design.csv")
     center_id = settings.center === nothing ? "none" : hash(settings.center)
     settings_line = "n_samples=$(settings.n_samples) design=$(settings.design) seed=$(settings.seed) " *
-                    "width=$(settings.width) center=$center_id vary=$(hash(settings.vary))"
+                    "width=$(settings.width) center=$center_id vary=$(hash(settings.vary))" *
+                    (settings.design == "screened" ? " n_screen=$(settings.n_screen)" : "")
     if isfile(path)
         lines = readlines(path)
         saved_settings = replace(lines[1], "# " => "")
@@ -120,9 +121,11 @@ function load_or_make_design(settings)
             "use a new --sweep.out_dir or delete that folder"))
         return readdlm(IOBuffer(join(lines[3:end], "\n")), ',', Float64)
     end
-    design = sweep_design(settings.n_samples, length(fitted_params()); design = settings.design,
-                          seed = settings.seed, center = settings.center,
+    screened = settings.design == "screened"
+    design = sweep_design(screened ? settings.n_screen : settings.n_samples, length(fitted_params());
+                          design = screened ? "random" : settings.design, seed = settings.seed, center = settings.center,
                           width = settings.width, vary = settings.vary)
+    screened && (design = screen_design(design, settings.n_samples))
     mkpath(settings.out_dir)
     open(path, "w") do io
         println(io, "# ", settings_line)
@@ -130,6 +133,30 @@ function load_or_make_design(settings)
         writedlm(io, design, ',')
     end
     return design
+end
+
+"""
+    screen_design(chromosomes, n; options = fitness_options, io = stdout) -> Matrix
+
+The `n` rows of `chromosomes` (one node each) with the lowest sum of the two fitness terms
+that need no simulation: near-Hopf (`near_hopf_of`) and firing rates (`rates_penalty_of`),
+each times its weight. Best first; nodes that tie keep their (random) order.
+"""
+function screen_design(chromosomes::AbstractMatrix, n::Integer; options = fitness_options, io::IO = stdout)
+    near_hopf_weight, rates_weight = get(options, :near_hopf_weight, 0.0), get(options, :rates_weight, 0.0)
+    near_hopf_weight > 0 || rates_weight > 0 || throw(ArgumentError(
+        "a screened sweep ranks nodes by the near-Hopf and firing-rate terms: set fitness.near_hopf_weight or fitness.rates_weight above 0"))
+    start_time = time()
+    penalties = zeros(size(chromosomes, 1))
+    Threads.@threads :dynamic for i in axes(chromosomes, 1)
+        phenotype = from_chromosome_phenotype(chromosomes[i, :], 0)
+        penalties[i] = near_hopf_weight * near_hopf_of(phenotype; options) + rates_weight * rates_penalty_of(phenotype; options)
+    end
+    best = sortperm(penalties)[1:min(n, end)]
+    println(io, "Screened $(length(penalties)) nodes without simulating in $(fmt_duration(time() - start_time)): ",
+            "$(count(==(0), penalties)) meet the near-Hopf and firing-rate targets; ",
+            "of the $(length(best)) kept, the worst penalty is $(fmt(penalties[best[end]]))")
+    return chromosomes[best, :]
 end
 
 """Noise seed of sweep phenotype `i`: shared by all (common random numbers) or its own."""

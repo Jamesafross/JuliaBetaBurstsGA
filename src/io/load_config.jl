@@ -269,7 +269,9 @@ const CONFIG_SCHEMA = Dict{String,Vector{ConfigKey}}(
         ConfigKey("n_samples", Int, 2000; check = >=(2), rule = "≥ 2"),
         ConfigKey("num_trials", Int, 10; check = >=(0), rule = "≥ 0 (0: ga.num_trials)"),
         ConfigKey("trial_duration_ms", Float64, 60_000.0; check = >=(0), rule = "≥ 0 (0: solver.trial_duration_ms)"),
-        ConfigKey("design", String, "lhs"; check = in(("lhs", "random")), rule = "\"lhs\" or \"random\""),
+        ConfigKey("design", String, "lhs"; check = in(("lhs", "random", "screened")),
+                  rule = "\"lhs\", \"random\" or \"screened\""),
+        ConfigKey("n_screen", Int, 100_000; check = >=(2), rule = "≥ 2"),
         ConfigKey("seed", Int, 1),
         ConfigKey("common_noise", Bool, true),
         ConfigKey("concurrent", Int, 0; check = >=(0), rule = "≥ 0 (0: automatic)"),
@@ -277,6 +279,15 @@ const CONFIG_SCHEMA = Dict{String,Vector{ConfigKey}}(
         ConfigKey("center", String, ""),
         ConfigKey("width", Float64, 1.0; check = x -> 0 < x <= 1, rule = "in (0, 1]"),
         ConfigKey("vary", Vector{String}, String[]),
+    ],
+    "search" => [
+        ConfigKey("start", String, ""),
+        ConfigKey("settings_from", String, ""),
+        ConfigKey("n_sweep", Int, 300; check = >=(2), rule = "≥ 2"),
+        ConfigKey("n_starts", Int, 4; check = >=(1), rule = "≥ 1"),
+        ConfigKey("min_distance", Float64, 0.2; check = >=(0), rule = "≥ 0"),
+        ConfigKey("first_generations", Int, 20; check = >=(0), rule = "≥ 0 (0: all to the end)"),
+        ConfigKey("out_dir", String, "Search_data"; check = !isempty, rule = "non-empty"),
     ],
 )
 
@@ -828,6 +839,63 @@ function keep_slow_inputs_of_run!(cfg::AbstractDict, run_dir::AbstractString; ar
     any(arg -> startswith(arg, "--genotype.slow_inputs="), args) && return cfg
     saved_genotype = get(TOML.parsefile(saved_path), "genotype", Dict{String,Any}())
     cfg["genotype"]["slow_inputs"] = get(saved_genotype, "slow_inputs", "excitatory")
+    return cfg
+end
+
+"""
+    keep_trials_of_run!(cfg, run_dir; args = String[]) -> cfg
+
+Simulate as the run in `run_dir` did: its `[solver]` `dt`, `buffer_period`, `sampling_rate`
+and `trial_duration_ms`, and, if it was a CMA-ES run, its `[cmaes] num_trials`. A
+`--<section>.<key>=...` in `args` still wins.
+"""
+function keep_trials_of_run!(cfg::AbstractDict, run_dir::AbstractString; args = String[])
+    saved = TOML.parsefile(joinpath(run_dir, "config_latest.toml"))
+    kept = [("solver", key) for key in ("dt", "buffer_period", "sampling_rate", "trial_duration_ms")]
+    isfile(joinpath(run_dir, "cmaes_state.json")) && push!(kept, ("cmaes", "num_trials"))
+    for (section, key) in kept
+        any(arg -> startswith(arg, "--$section.$key="), args) && continue
+        value = get(get(saved, section, Dict{String,Any}()), key, cfg[section][key])
+        cfg[section][key] = convert(typeof(cfg[section][key]), value)
+    end
+    return cfg
+end
+
+"""
+    started_from_run(start, project_root) -> run folder or nothing
+
+The run folder that `start` (`[cmaes] start` or `[search] start`) names, or `nothing` if it is
+anything else (a phenotype file, a `Gen<g>` folder, several nodes, ...).
+"""
+function started_from_run(start::AbstractString, project_root::AbstractString)
+    start in ("", "ga_best") && return nothing
+    folder = path_in_project(project_root, start)
+    return isfile(joinpath(folder, "config_latest.toml")) ? folder : nothing
+end
+
+"""
+    search_settings_run(cfg, project_root) -> run folder or nothing
+
+The run whose settings search.jl uses: `[search] settings_from`, or else `start` if that is a run folder.
+"""
+function search_settings_run(cfg::AbstractDict, project_root::AbstractString)
+    from = cfg["search"]["settings_from"]
+    isempty(from) && return started_from_run(cfg["search"]["start"], project_root)
+    folder = started_from_run(from, project_root)
+    folder === nothing && throw(ArgumentError("search.settings_from: $from is not a run folder (it has no config_latest.toml)"))
+    return folder
+end
+
+"""
+    use_rates_term_if_new!(cfg, run_dir, rates) -> cfg
+
+A new fit that takes its settings from the run in `run_dir` still gets the firing-rate term
+(`rates`: its `[fitness]` settings before that run's were taken) if that run is from before
+the term existed. A run that had it, or had it off, is followed.
+"""
+function use_rates_term_if_new!(cfg::AbstractDict, run_dir::AbstractString, rates::AbstractDict)
+    saved_fitness = get(TOML.parsefile(joinpath(run_dir, "config_latest.toml")), "fitness", Dict{String,Any}())
+    haskey(saved_fitness, "rates_weight") || merge!(cfg["fitness"], rates)
     return cfg
 end
 

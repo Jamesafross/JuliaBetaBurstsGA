@@ -68,6 +68,7 @@ Copyable examples of every command are in [Command examples](@ref); the other to
       per_recording.jl     one GA per MEG recording, side by side
       pipeline.jl          GA, then the network fit
       cmaes.jl             CMA-ES
+      search.jl            screen, sweep, then CMA-ES; or CMA-ES from a given node
       abc.jl               ABC-SMC: a cloud of acceptable parameter sets
       sweep.jl             parameter sweep
       network.jl           one network run

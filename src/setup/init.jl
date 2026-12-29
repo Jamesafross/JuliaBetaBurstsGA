@@ -37,23 +37,32 @@ const cfg = load_config(; args = ARGS)
 # keep_width_weight_of_run!, keep_e_beta_of_run!, keep_output_currents_of_run!,
 # keep_bursts_of_run! and keep_gap_junctions_of_run!), and always its number of
 # populations (keep_populations_of_run!) and, unless told otherwise, how S is connected (keep_slow_inputs_of_run!).
-# A sweep around a phenotype of a run (sweep.jl with sweep.center) takes all of these from that run.
+# A sweep around a phenotype of a run (sweep.jl with sweep.center) takes all of these from that run, and so does
+# CMA-ES started from a run folder (cmaes.jl with cmaes.start) and search.jl (search_settings_run), with its trials
+# too (keep_trials_of_run!).
 const run_with_settings =
     basename(PROGRAM_FILE) in ("restart.jl", "pipeline.jl") ? joinpath(project_root, cfg["output"]["out_dir"]) :
     basename(PROGRAM_FILE) == "sweep.jl" && !isempty(cfg["sweep"]["center"]) ?
-        run_folder_of(path_in_project(project_root, cfg["sweep"]["center"])) : nothing
+        run_folder_of(path_in_project(project_root, cfg["sweep"]["center"])) :
+    basename(PROGRAM_FILE) == "cmaes.jl" ? started_from_run(cfg["cmaes"]["start"], project_root) :
+    basename(PROGRAM_FILE) == "search.jl" ? search_settings_run(cfg, project_root) : nothing
 if run_with_settings !== nothing
+    rates_settings = Dict(key => cfg["fitness"][key] for key in ("rates_weight", "max_rate_E", "max_rate_S"))
     for keep! in (keep_fitness_target_of_run!, keep_width_weight_of_run!, keep_e_beta_of_run!, keep_output_currents_of_run!,
                   keep_output_band_of_run!, keep_bursts_of_run!, keep_gap_junctions_of_run!, keep_populations_of_run!,
                   keep_slow_inputs_of_run!)
         keep!(cfg, run_with_settings; args = ARGS)
+    end
+    if basename(PROGRAM_FILE) in ("cmaes.jl", "search.jl")      # a new fit, simulated like that run
+        keep_trials_of_run!(cfg, run_with_settings; args = ARGS)
+        use_rates_term_if_new!(cfg, run_with_settings, rates_settings)
     end
 end
 
 # These carry on by themselves when their output folder already holds a run,
 # so they keep its output filter and how S is connected too.
 const RESUMABLE_PROGRAMS = Dict("restart.jl" => "output", "pipeline.jl" => "output", "cmaes.jl" => "cmaes",
-                                "abc.jl" => "abc", "sweep.jl" => "sweep")    # program => section with its out_dir
+                                "abc.jl" => "abc", "sweep.jl" => "sweep", "search.jl" => "search")    # program => section with its out_dir
 if haskey(RESUMABLE_PROGRAMS, basename(PROGRAM_FILE))
     section = RESUMABLE_PROGRAMS[basename(PROGRAM_FILE)]
     keep_output_band_of_run!(cfg, joinpath(project_root, cfg[section]["out_dir"]); args = ARGS)

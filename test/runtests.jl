@@ -2161,6 +2161,57 @@ end
     @test 0 < beta.decay_rate < 20
 end
 
+@testset "CMA-ES from a run folder" begin
+    root = mktempdir()
+    run_dir = mkpath(joinpath(root, "CMAES_old"))
+    write(joinpath(run_dir, "config_latest.toml"), "[solver]\ndt = 0.02\ntrial_duration_ms = 8000.0\n[cmaes]\nnum_trials = 7\n")
+    load(args...) = load_config(GA_CONFIG_DIR; use_local = false, args = collect(args))
+    @test started_from_run("CMAES_old", root) == run_dir
+    @test started_from_run("CMAES_old/generations/Gen1", root) === nothing
+    @test started_from_run("ga_best", root) === nothing && started_from_run("", root) === nothing
+    cfg = keep_trials_of_run!(load(), run_dir)
+    @test cfg["solver"]["dt"] == 0.02 && cfg["solver"]["trial_duration_ms"] == 8000 && cfg["cmaes"]["num_trials"] == 0
+    write(joinpath(run_dir, "cmaes_state.json"), "{}")             # now it is a CMA-ES run
+    @test keep_trials_of_run!(load(), run_dir)["cmaes"]["num_trials"] == 7
+    args = ["--cmaes.num_trials=3", "--solver.dt=0.01"]
+    cfg = keep_trials_of_run!(load(args...), run_dir; args)
+    @test cfg["cmaes"]["num_trials"] == 3 && cfg["solver"]["dt"] == 0.01
+    # search.jl: settings_from, or else the run it starts from
+    @test search_settings_run(load(), root) === nothing
+    @test search_settings_run(load("--search.start=CMAES_old"), root) == run_dir
+    @test search_settings_run(load("--search.settings_from=CMAES_old", "--search.start=x.json"), root) == run_dir
+    @test_throws ArgumentError search_settings_run(load("--search.settings_from=nothing_here"), root)
+    # a run from before the firing-rate term leaves it as it is by default; one with it off is followed
+    rates = Dict("rates_weight" => 1.0)
+    off() = (cfg = load(); cfg["fitness"]["rates_weight"] = 0.0; cfg)
+    @test use_rates_term_if_new!(off(), run_dir, rates)["fitness"]["rates_weight"] == 1
+    write(joinpath(run_dir, "config_latest.toml"), "[fitness]\nrates_weight = 0.0\n")
+    @test use_rates_term_if_new!(off(), run_dir, rates)["fitness"]["rates_weight"] == 0
+end
+
+@testset "search: screen and starts" begin
+    n_genes = length(fitted_params())
+    chromosomes = rand(MersenneTwister(2), 60, n_genes)
+    options = (near_hopf_weight = 1.0, near_hopf_decay_rate = 3.0, e_beta_band = (13.0, 30.0),
+               rates_weight = 1.0, max_rate_E = 10.0, max_rate_S = 20.0)
+    penalty(genes) = (p = from_chromosome_phenotype(genes, 0); near_hopf_of(p; options) + rates_penalty_of(p; options))
+    kept = screen_design(chromosomes, 10; options, io = devnull)
+    @test size(kept) == (10, n_genes)
+    @test penalty.(eachrow(kept)) == sort(penalty.(eachrow(chromosomes)))[1:10]
+    @test_throws ArgumentError screen_design(chromosomes, 10; options = (near_hopf_weight = 0.0,), io = devnull)
+    # best first, leaving out nodes too close to a better one
+    genes = [fill(0.5, 4), fill(0.51, 4), fill(0.9, 4), fill(0.1, 4)]
+    @test distinct_best([1.0, 2.0, 4.0, 3.0], genes, 3, 0.2) == [1, 4, 3]
+    @test distinct_best([1.0, 2.0, 4.0, 3.0], genes, 2, 0.0) == [1, 2]
+    @test distinct_best([1.0, 2.0], genes[1:2], 2, 0.2) == [1]
+    # the score of a CMA-ES run: its last three generations up to the one asked for
+    d = mktempdir()
+    write(joinpath(d, "progress.csv"), "generation,mean_fitness,median_this_gen\n1,9,9\n2,6,7\n3,5,7\n4,4,7\n5,1,7\n")
+    @test cmaes_score(d, 4) == 5 && cmaes_score(d, 1) == 9
+    write(joinpath(d, "progress.csv"), "generation,mean_fitness,median_this_gen\n1,NaN,9\n2,NaN,7\n")
+    @test cmaes_score(d, 2) == 8
+end
+
 @testset "firing-rate term" begin
     @test rates_penalty((5.0, 10.0)) == 0 && rates_penalty((5.0, 10.0, 15.0)) == 0
     @test rates_penalty((8.0, 4.0)) ≈ 1                       # I at half of E
