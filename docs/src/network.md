@@ -66,7 +66,7 @@ better coherence match more if the imaginary coherence or AEC match improves
 as well. `network_fit.jl` and `fc_fit.jl` still use the AEC.
 
 The MEG file must have the same measures: one made before the coherence was
-added needs `scripts/meg_functional_connectivity.jl` run again to compare
+added needs `scripts/meg/meg_functional_connectivity.jl` run again to compare
 the coherence (the AEC comparison works without).
 
 The MEG script and the sweep print how well the recordings' matrices agree with
@@ -80,7 +80,7 @@ to give a mean AEC of 0.4 and an r with the MEG above 0.6 at couplings where the
 independent. **Model FC from before then, here and in saved runs, sweeps and fits, has to be computed
 again.** A run now warns if its first second stands out.
 
-**Does the network lock into one rhythm?** `scripts/synchrony_check.jl` measures how much the
+**Does the network lock into one rhythm?** `scripts/network/synchrony_check.jl` measures how much the
 regions move together at each `[sweep]` global coupling and in the MEG recordings: the Kuramoto order parameter
 (synchrony, and metastability, its standard deviation over time), the share of the phase
 locking in one fixed pattern of phase differences, the PLV, and the share of the AEC in one mode. Compare the
@@ -89,10 +89,10 @@ MEG with the model's `corrected` rows, which have had the MEG's leakage correcti
 
 ## Steps
 
-    julia scripts/download_connectome.jl                       # once: data/connectome/
-    julia -t auto scripts/meg_functional_connectivity.jl data  # once: MEG FC from your .mat files
-    julia -t auto programs/network.jl --model.phenotype=GA_data/generations/Gen40   # one network run
-    julia -t auto scripts/network_sweep.jl                     # coupling × velocity sweep
+    ga download_connectome                       # once: data/connectome/
+    ga meg_functional_connectivity data  # once: MEG FC from your .mat files
+    ga network_single --model.phenotype=GA_data/generations/Gen40   # one network run
+    ga network_sweep                     # coupling × velocity sweep
 
 Settings are in `config/network/` (checked like the GA settings; override any key
 with `--section.key=value`). The HMM settings come from `[hmm]` in
@@ -102,14 +102,14 @@ with `--section.key=value`). The HMM settings come from `[hmm]` in
 - The MEG script prints how well the structure matches the MEG AEC for both
   region orders (`"nottingham"`: all left then all right; `"aal"`: left and
   right alternate). Set `connectome.region_order` to the one that fits.
-  `scripts/check_meg_region_order.jl` is a sharper test: with the
+  `scripts/meg/check_meg_region_order.jl` is a sharper test: with the
   right names on the rows, similarity falls with distance, homotopic AEC is
   high, alpha is strongest at the back and beta near the sensorimotor cortex. `"nottingham"` is the order of Gong et al.
   (2009), which the Nottingham group's published AAL78 code uses.
 - `network.jl` writes `Network_data/run_<time>/`: `summary.txt`,
   `connectivity.png` (structure, model and MEG matrices), `burst_stats.csv`
   per region, and the simulation and matrices as `.jld2`.
-- `scripts/network_sweep.jl` runs every `[sweep]` combination of global
+- `scripts/network/network_sweep.jl` runs every `[sweep]` combination of global
   coupling, velocity and, if given, homotopic boost (shorter runs, grid points in parallel) and writes
   `Network_data/sweep_<time>/` (below). `[sweep] num_trials` runs each
   point several times on different noise and averages the FC matrices.
@@ -126,7 +126,7 @@ with `--section.key=value`). The HMM settings come from `[hmm]` in
 | `data/` | the connectivity matrices of each point (`.jld2`) |
 
 The figures show `[analysis] fc_measure`; the other measures are in the CSV.
-`./run scripts/redraw_sweep.jl [SWEEP_DIR | all]` (default: the latest) scores and
+`ga redraw_sweep [SWEEP_DIR | all]` (default: the latest) scores and
 draws a finished sweep again, for example with
 `--analysis.fc_measure=coherence` or after making the MEG FC again. It also
 puts sweeps from before these folders in this layout.
@@ -169,7 +169,7 @@ on, takes over a minute more.
   `weight_normalisation = "region_input"` every region's total input is 1, so
   well-connected regions are not driven harder than the others. The average
   input is the same, so the same G can be compared:
-  `./run scripts/network_sweep.jl --connectome.weight_normalisation=region_input`.
+  `ga network_sweep --connectome.weight_normalisation=region_input`.
 - `connectome.weight_transform = "power"` with `weight_exponent` (γ): weights are
   `streamlines^γ`, one scale that takes in the other two transforms (next section).
 - `connectome.homotopic_boost` (h, off by default): strengthens the connection
@@ -190,7 +190,7 @@ on, takes over a minute more.
   their GA range) or a scaling by a regional map from a file
   (`p = p0 * (1 + scaling * map)`, map rescaled to [0, 1]), to let the spread
   of burst statistics across regions match the MEG.
-- `scripts/node_differences.jl` tests what such differences do to the FC. It
+- `scripts/network/node_differences.jl` tests what such differences do to the FC. It
   keeps G and velocity fixed (`[coupling]`) and gives every region its own
   value of one parameter, for several sizes of the difference and several
   random patterns (`[node_differences]`). With the pooled E-I fit's working
@@ -211,7 +211,7 @@ the raw streamline counts, before the homotopic boost and the normalisation.
 | 0.2-0.3 | already more uneven than the log |
 | 0 | every existing connection weighs the same; pairs without streamlines stay at 0 |
 
-These are for the AAL78 connectome of `scripts/download_connectome.jl` (93% of the pairs are connected). The
+These are for the AAL78 connectome of `scripts/network/download_connectome.jl` (93% of the pairs are connected). The
 default is still `"log"`. With `"mean_input"` or `"region_input"` the average total input
 is 1 at any γ, so the same G can be compared; with `"max"` or `"none"` γ would also change the
 total input.
@@ -232,7 +232,7 @@ log, 74% with the raw counts).
 `network_fit.jl` can fit γ as one value for the whole network, like G (also at a
 fixed G and velocity), within `[fit] weight_exponent_range`:
 
-    julia -t auto programs/network_fit.jl --connectome.weight_transform=power \
+    ga network_fit --connectome.weight_transform=power \
         --connectome.weight_exponent=0.16 --fit.fit_weight_exponent=true --fit.fc_weight=10 \
         --fit.out_dir=Network_fit_gamma
 
@@ -242,128 +242,9 @@ default 0.03 moves γ by 0.03 a step. It needs `fc_weight` or another FC term: t
 pooled burst statistics alone say little about who is connected to whom. It cannot be combined
 with `regional_parameters`, and `fc_fit.jl` uses `weight_exponent` but does not fit it.
 
-## Homeostatic plasticity
-
-Off by default. With it on, each region first tunes one of its own parameters
-until its excitatory population fires at a target rate; then the learned
-values are frozen and the network is simulated and measured as usual.
-
-**Why.** The long-range input only ever adds excitation, and most to the
-best-connected regions, so coupling pulls regions away from the working point
-the GA fitted, each by a different amount. The plasticity lets every region
-cancel its own extra drive.
-
-**The two rules.** For region *i*, with `inhibitory_plasticity.rule`:
-
-`"excitability"` tunes the excitatory drive η_0E (intrinsic plasticity):
-
-```
-dη_0E_i/dt = −ε · (rE_i − ρ0)
-```
-
-`"inhibition"` tunes the I→E synaptic strength κSEI (Vogels et al. 2011):
-
-```
-dκSEI_i/dt = ε · rI_i · (rE_i − ρ0),      κSEI_i ≥ 0
-```
-
-| Symbol | Meaning |
-|--------|---------|
-| rE_i, rI_i | the region's excitatory and inhibitory rates, per ms (0.031 = 31 Hz) |
-| ρ0 | target excitatory rate, the same for every region |
-| ε | learning rate |
-
-| | `"excitability"` | `"inhibition"` |
-|---|---|---|
-| E fires above ρ0 | its drive falls, so E slows down | its inhibition grows, so E slows down |
-| E fires below ρ0 | its drive rises, so E speeds up | its inhibition shrinks, so E speeds up |
-| Settles when | mean(rE) = ρ0 | the average of rI · (rE − ρ0) is 0, so mean(rE) = ρ0 − cov(rI, rE) / mean(rI): under ρ0 where beta is strong |
-| Effect on the E–I loop that makes beta | none directly: every synaptic strength stays as fitted | strengthens it, which can lock the regions into constant beta |
-
-Use `"excitability"` unless you want to study inhibition itself (see the test
-below). The inhibition rule is the one used in whole-brain networks by Hellyer
-et al. (2016) and Abeysuriya et al. (2018), whose E–I balance it was made for.
-
-**The procedure** (the same for both).
-
-1. *Target.* ρ0 is the mean rE of one uncoupled region with the fitted
-   parameters (a 120 s run), unless `target_rate_hz` sets it.
-2. *Burn-in.* The coupled network runs for `burn_in_ms` with the rule on,
-   starting from the fitted value.
-3. *Freeze.* Each region's value is fixed at its average over the last quarter
-   of the burn-in. Nothing is learned while bursts and connectivity are
-   measured. The measured simulation uses other noise, and starts from the
-   state the burn-in ended in: at strong coupling the network also has a
-   near-silent state, and would fall into it if started from rest.
-
-The values are learned again for every G, velocity and parameter set (every
-sweep point, every candidate of a fit), once for all its trials. They may end
-outside the parameter's GA range.
-
-**What it does not do.** Both rules only control the *average* rE. They know
-nothing about beta, bursts or connectivity, so always check the bursts too.
-
-**What it did in a test** (AAL78 connectome, parameters rebuilt from a plot of
-Gen17/Phenotype111, target 31.4 Hz, one 120 s run per point):
-
-| Rule | G, velocity | mean rE (Hz) | spread over regions (Hz) | burst duration (ms) | bursts per s | burst amplitude |
-|---|---|---|---|---|---|---|
-| off | 1.25, 7.5 m/s | 36.2 | 0.91 | 237 | 1.28 | 0.70 |
-| excitability | 1.25, 7.5 m/s | 31.4 | 0.02 | 225 | 1.15 | 0.96 |
-| inhibition | 1.25, 7.5 m/s | 30.9 | 0.46 | 278 | 0.96 | 0.88 |
-| off | 3, 7.5 m/s | 43.3 | 2.06 | 260 | 1.19 | 0.36 |
-| excitability | 3, 7.5 m/s | 31.4 | 0.02 | 227 | 1.15 | 0.96 |
-| inhibition | 3, 7.5 m/s | 28.3 | 0.45 | 374 | 0.91 | 0.65 |
-| off | 5, 15 m/s | 52.0 | 3.27 | 275 | 1.00 | 0.16 |
-| excitability | 5, 15 m/s | 31.4 | 0.03 | 231 | 1.12 | 0.95 |
-
-- The excitability rule puts every region back on target and keeps the bursts
-  close to those of an uncoupled region (236 ms, 1.12 per s, 0.96).
-- It is not immune to locking: at G 5 and 7.5 m/s the regions locked together
-  (phase locking 0.80) and bursts became 111 ms. At 15 m/s they did not, up to
-  G 6 (phase locking 0.05).
-- The inhibition rule locked them already at G 2.5 (phase locking 0.81).
-- These rebuilt parameters show almost no connectivity that follows the
-  structure, with or without plasticity (r at most 0.06), so this test does
-  **not** say whether either rule improves the match to MEG.
-
-**Using it.** Settings are in `config/network/plasticity.toml`, and work for
-`network.jl`, `network_fit.jl`, `fc_fit.jl`, `network_sweep.jl` and
-`fc_coupling_sweep.jl`:
-
-    julia -t auto scripts/network_sweep.jl --inhibitory_plasticity.enabled=true \
-        --inhibitory_plasticity.rule=excitability --sweep.bursts=true
-
-| Key | Default | |
-|-----|---------|---|
-| `enabled` | `false` | |
-| `rule` | `"excitability"` | or `"inhibition"` (which is also what settings saved without this key mean) |
-| `learning_rate` | 0 | ε; 0 = the rule's default (0.03 for excitability, 10 for inhibition). Larger settles sooner, but too large follows the beta cycles and misses the target |
-| `target_rate_hz` | 0 | ρ0 in Hz; 0 = the uncoupled region's own rate |
-| `burn_in_ms` | 60000 | a line is printed if the values had not settled by the end |
-
-- `network_sweep.jl` adds `min_`, `mean_` and `max_` of the tuned parameter
-  over regions, and its `_drift` (how far it was still moving when frozen, as a
-  fraction of its GA range; over 0.01 is "not settled"). It always reports
-  `mean_rE_hz` and `rE_spread_hz` (standard deviation over regions), and warns
-  about points whose rates left the target once the values were frozen. The
-  learned values and their course are in each `point_*.jld2`.
-- `network.jl` writes `learned_parameter.csv` (fitted and learned value and the
-  rate of each region), and the fits write one per candidate.
-- A fit started with other plasticity settings can't be resumed: use a new
-  `out_dir`. With the excitability rule, a fitted η_0E (in
-  `local_parameters`) only sets the target ρ0: the rule then sets each
-  region's own η_0E.
-
-References: Vogels, Sprekeler, Zenke, Clopath & Gerstner 2011, *Science*
-334:1569. Hellyer, Jachs, Clopath & Leech 2016, *NeuroImage* 124:85.
-Abeysuriya et al. 2018, *PLoS Computational Biology* 14:e1006007.
-
-Code: `src/network/network_plasticity.jl`.
-
 ## Fitting the network to the burst statistics
 
-    julia -t auto programs/network_fit.jl --model.phenotype=GA_data/generations/Gen70
+    ga network_fit --model.phenotype=GA_data/generations/Gen70
 
 The single-region GA scores a parameter set by trials that are all copies of
 the same region, so its burst statistics can't spread as widely as the
@@ -412,14 +293,13 @@ Output in `Network_fit/`: `Gen<g>/Phenotype<i>/` (per-region burst
 statistics, `phenotype<i>.json`, `network<i>.json` with every fitted value),
 `Gen<g>/summary.txt`, `Gen<g>/violins.png` (the best 5 candidates' burst
 statistics, regions pooled, next to the MEG), `progress.csv`, and the CMA-ES
-state. For other candidates or generations use the GA's script, e.g. for
-the pipeline's fit:
-`python scripts/plot_violins.py 5 --ga-data Pipeline_network_fit --top 8`.
+state. For other candidates or generations use the GA's script:
+`ga plot_violins 5 --ga-data Network_fit --top 8`.
 
 With `save_fc = true` (the default) every candidate's beta-band functional
 connectivity is saved as well: the amplitude envelope correlation, with the
 `[analysis]` band, orthogonalisation and window, computed per network run
-after resampling to the HMM rate, exactly as `scripts/meg_functional_connectivity.jl`
+after resampling to the HMM rate, exactly as `scripts/meg/meg_functional_connectivity.jl`
 does for each MEG recording, and averaged over runs. It goes in
 `Phenotype<i>/beta_aec.csv` (the plain matrix, regions in `region_order`)
 and `functional_connectivity.jld2`. Its correlation with the MEG beta AEC
@@ -446,24 +326,23 @@ beside `fc_pattern_weight`, not instead of it. `[fit] beta_weight` adds
 drift to a faster main rhythm: the bursts and the FC are measured within beta, so only
 the burst amplitude shows it (`beta_share` in `network<i>.json`). Without `meg_data/meg_functional_connectivity.jld2` the matrices
 are still saved and the correlations are NaN. This needs the MEG rows to be in
-`connectome.region_order` (default `"nottingham"`); `scripts/check_meg_region_order.jl` checks it.
+`connectome.region_order` (default `"nottingham"`); `scripts/meg/check_meg_region_order.jl` checks it.
 
-To look at one phenotype's network, `python scripts/plot_fc.py GEN [PHENOTYPE]`
+To look at one phenotype's network, `ga plot_fc GEN [PHENOTYPE]`
 (default: the generation's best) draws the model and MEG AEC matrices, each
 connection's model AEC against its MEG AEC, and the strongest model
 connections on a circle of regions (`--edges`, default 2%). A second row
 shows the matrices with each region's overall strength taken out: some regions
 have strong FC with everything, and that alone can give a high r, so the
-second r says how much of the finer pattern matches. `./run
-scripts/meg_fc_pattern.jl` prints the same comparison between the MEG
-recordings, to know how high that second r could go. `./run
-scripts/indirect_paths.jl` gives the same two numbers for the connectome
+second r says how much of the finer pattern matches. `ga
+meg_fc_pattern` prints the same comparison between the MEG
+recordings, to know how high that second r could go. `ga
+indirect_paths` gives the same two numbers for the connectome
 itself: its direct connections, and paths through other regions. The script saves
 `beta_fc.png` in the phenotype's folder. It reads `region_labels.txt` and
 `meg_beta_aec.csv`, which `network_fit.jl` writes in its output folder when
-it starts. It finds `Network_fit/` or `Pipeline_network_fit/` (the
-pipeline's network fit) by itself; other folders with `--fit-dir`. The GA's violin
-script reads it: `python scripts/plot_violins.py 5 --ga-data Network_fit`.
+it starts. It reads `Network_fit/`; give another folder with `--fit-dir`. The GA's violin
+script reads it: `ga plot_violins 5 --ga-data Network_fit`.
 
 The region order (`connectome.region_order`) does not matter for the pooled
 burst statistics; it matters for comparing connectivity with the MEG, and for
@@ -471,7 +350,7 @@ the fit region by region below.
 
 ### Region by region
 
-    ./run programs/network_fit.jl --fit.regional_parameters='["αII","ΔE"]' --fit.fixed_coupling=true \
+    ga network_fit --fit.regional_parameters='["αII","ΔE"]' --fit.fixed_coupling=true \
         --fit.start_global_coupling=1 --coupling.conduction_velocity=8 --fit.fc_weight=2 \
         --fit.start_sigma=0.007 --fit.population_size=12 --fit.num_trials=2 --fit.out_dir=Network_fit_regional
 
@@ -520,7 +399,7 @@ the differences between regions.
   parameters with a sweep around the node ([Parameter sweep and analysis](@ref), "Combinations").
 - **Which parameters.** Regions with different beta frequencies lose their FC, so
   the parameters should change the bursts and not the frequency. That depends on
-  the node: `./run scripts/regional_parameter_check.jl` tries every parameter
+  the node: `ga regional_parameter_check` tries every parameter
   and shows what a small regional difference in it does to the FC and the bursts.
   On a rebuilt copy of an earlier fit, αII and ΔE were good choices, while the same
   size of difference in η_0E, κSEE or κSEI removed the FC.
@@ -536,7 +415,7 @@ the differences between regions.
   (`to_inhibitory` in the log and in `network1.json`), as `--coupling.to_inhibitory=...`.
 
 The MEG rows must be in the network's region order, otherwise every region is fitted
-to another region's bursts (`scripts/check_meg_region_order.jl`).
+to another region's bursts (`scripts/meg/check_meg_region_order.jl`).
 
 Code: `src/network/regional_fit.jl`.
 
@@ -547,9 +426,9 @@ Code: `src/network/network_model_fit.jl`.
 `fc_fit.jl` is a separate optimisation (CMA-ES again) that fits the
 network's beta functional connectivity rather than its burst statistics:
 
-    julia -t auto programs/fc_fit.jl --model.phenotype=GA_data/generations/Gen70
-    julia -t auto programs/fc_fit.jl --fc_fit.measure="eigenmodes"
-    julia -t auto programs/fc_fit.jl --fc_fit.target="meg"
+    ga fc_fit --model.phenotype=GA_data/generations/Gen70
+    ga fc_fit --fc_fit.measure="eigenmodes"
+    ga fc_fit --fc_fit.target="meg"
 
 Each candidate's beta AEC is computed as in the burst fit (`[analysis]`
 settings, resampled to the HMM rate) and scored as
@@ -593,7 +472,7 @@ the same layout as `Network_fit/` (no burst statistics or violins), plus
 `structure.csv` and `fc_target.txt`. Rerunning carries on; a new
 `--fc_fit.out_dir` starts afresh.
 
-`python scripts/plot_fc.py GEN --fit-dir FC_fit` draws the best candidate
+`ga plot_fc GEN --fit-dir FC_fit` draws the best candidate
 against what it was fitted to (the structure by default; `--against meg`
 for the MEG).
 
@@ -606,16 +485,16 @@ shares processed SC, tract lengths and resting-state fMRI FC for 50 healthy
 adults in 18 parcellations, so the network can be put on a measured
 connectome with a measured FC to fit, without running tractography.
 
-    julia scripts/download_mica_mics.jl                   # once: data/connectome_mica_mics_schaefer100/
-    python scripts/plot_connectome.py data/connectome_mica_mics_schaefer100
-    julia -t auto programs/fc_fit.jl --model.phenotype=GA_data/generations/Gen70 \
+    ga download_mica_mics                   # once: data/connectome_mica_mics_schaefer100/
+    ga plot_connectome data/connectome_mica_mics_schaefer100
+    ga fc_fit --model.phenotype=GA_data/generations/Gen70 \
         --connectome.dir=data/connectome_mica_mics_schaefer100 --connectome.region_order=as_saved \
         --fc_fit.target=fmri --fc_fit.duration_ms=420000 --fc_fit.out_dir=FC_fit_mica_mics_bold
-    python scripts/plot_connectome.py --fit FC_fit_mica_mics_bold --top 4
+    ga plot_connectome --fit FC_fit_mica_mics_bold --top 4
 
 `download_mica_mics.jl [PARCELLATION]` finds the micapipe zips on OSF
 (`MICs/derivatives/micapipe/micapipe_MICs_v1.*.zip`) through the OSF API (no
-login) and has `scripts/mica_mics_zip.py` (Python + numpy) read only the
+login) and has `scripts/network/mica_mics_zip.py` (Python + numpy) read only the
 matrices out of them with HTTP range requests, so a few MB are downloaded
 rather than the whole archive (`--whole` downloads it all if OSF refuses).
 Both micapipe file formats are read (0.1 `.txt`, 0.2 `.shape.gii`). The
@@ -705,7 +584,7 @@ means. By hand:
 
 On the cloud VM, next to the GA: `cloud/gcp.sh fc-fit` (see the cloud guide).
 
-Code: `src/network/group_connectome.jl`, `scripts/download_mica_mics.jl`.
+Code: `src/network/group_connectome.jl`, `scripts/network/download_mica_mics.jl`.
 
 Code: `src/network/` (`connectome.jl`, `network_model.jl`,
 `regional_heterogeneity.jl`, `functional_connectivity.jl`,

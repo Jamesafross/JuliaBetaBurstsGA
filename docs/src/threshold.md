@@ -8,7 +8,7 @@ Beta bursts can be found in two ways, chosen with `[bursts] method` in
 - `"threshold"`: the 13-30 Hz amplitude over time (Morlet wavelets), and every
   stretch above its 75th percentile for at least 100 ms is a burst.
 
-The GA, CMA-ES, ABC, the sweep, the network programs and the MEG reference
+The GA, CMA-ES, the sweep, the network programs and the MEG reference
 all use the chosen method, so the model and the MEG are always measured in the same way.
 
 ## Where the method comes from
@@ -47,8 +47,8 @@ amplitude over 200 ms.
 
 ## Using it
 
-    ./run scripts/make_meg_reference.jl DATA_DIR --bursts.method=threshold       # once
-    ./run programs/main.jl --bursts.method=threshold --output.out_dir=GA_data_threshold
+    ga make_meg_reference DATA_DIR --bursts.method=threshold       # once
+    ga main --bursts.method=threshold --output.out_dir=GA_data_threshold
 
 To use it everywhere, set `method = "threshold"` in `config/ga/bursts.toml`
 or `config.local.toml` instead.
@@ -57,15 +57,15 @@ or `config.local.toml` instead.
   `meg_data/`. The plot scripts pick the one the run used.
 - After changing a `[threshold]` setting, rerun `make_meg_reference.jl`.
   A run stops at the start if the reference was made with other settings.
-- `restart.jl` and `pipeline.jl` keep the method and settings the run started
-  with. CMA-ES, ABC, sweep and network fits read the config each time, so use a
+- `restart.jl` keeps the method and settings the run started
+  with. CMA-ES, sweep and network fits read the config each time, so use a
   new output folder when you change method.
 - Fitness values from the two methods are not comparable.
 
 To see how the two methods differ on your own recordings, or on a phenotype:
 
-    ./run scripts/compare_burst_methods.jl DATA_DIR
-    ./run scripts/compare_burst_methods.jl GA_data/generations/Gen40/Phenotype3/phenotype3.json --ga.num_trials=20
+    ga compare_burst_methods DATA_DIR
+    ga compare_burst_methods GA_data/generations/Gen40/Phenotype3/phenotype3.json --ga.num_trials=20
 
 On MEG recordings the script also tests each method on its own: whether a
 region's statistics repeat between the two halves of a recording and between
@@ -109,17 +109,17 @@ Gaussian signal, whatever its spectrum.
 
 Choose them in `[fitness] stats`, alone or next to the raw ones, with one weight each (`weights`, `[1, 1, 1]` by default, must have as many entries):
 
-    ./run scripts/make_meg_reference.jl DATA_DIR --bursts.method=threshold       # once, also after an update from before the excess existed
-    ./run programs/main.jl --bursts.method=threshold --output.out_dir=GA_data_excess \
+    ga make_meg_reference DATA_DIR --bursts.method=threshold       # once, also after an update from before the excess existed
+    ga main --bursts.method=threshold --output.out_dir=GA_data_excess \
         '--fitness.stats=["duration_excess", "power_excess", "num_bursts_excess"]'
 
 - They are off by default, and no noise is made for the model unless one is in `stats`.
 - They need the threshold method: with the HMM every copy would need its own HMM fit.
 - `make_meg_reference.jl` always saves the MEG's excess with the threshold method
   (`real_data_*_excess.txt`) and prints how many regions are above their noise.
-- The width terms, early stopping, racing, NSGA-II, CMA-ES and ABC use the excess like any other
+- The width terms, early stopping and CMA-ES use the excess like any other
   statistic. In tables it is `durx`, `powx`, `ratx`; the violin and fitness plots get a panel for each.
-- Network fits and `pipeline.jl`'s network stage read `[fitness]` from `config/ga` (or
+- Network fits read `[fitness]` from `config/ga` (or
   `config.local.toml`), not from the command line, so set `stats` there for them.
 - Fitness values are not comparable with a run on the raw statistics.
 - The excess says nothing about the spectrum itself. A model can match it with the
@@ -192,7 +192,7 @@ it fits the MEG well. On the 44 trials the HMM took 26 s and the threshold 0.05 
 
 ### Hits and false alarms
 
-`./run scripts/burst_hit_test.jl [N_REGIONS]` plants bursts at known times in
+`ga burst_hit_test [N_REGIONS]` plants bursts at known times in
 MEG-like noise and compares them one by one with what each method finds. From
 24 signals of 240 s per strength (peak of the planted bursts over the SD of the background
 in the beta band):
@@ -245,7 +245,7 @@ of the chance spread between two noises.
 A higher threshold makes each burst more likely to be real, but the mean duration and rate
 get closer to noise: it cuts long bursts down towards the 100 ms minimum and leaves fewer to
 average. The GA fits those statistics, not single bursts, so the default stays at 75.
-`./run scripts/threshold_levels.jl` makes the same comparison on MEG recordings.
+`ga threshold_levels` makes the same comparison on MEG recordings.
 
 ## The code
 

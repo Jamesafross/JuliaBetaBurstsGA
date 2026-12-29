@@ -38,5 +38,5 @@ MEG's typical region (210 ms, amplitude 0.52, 1.1 per second with the threshold 
 It was found before S got inhibition from I and gap junctions of its own, so κSSI and κVSS are 0 in it and S acts on I as slowly as on E.
 
 So its beta needs S: without it the same E and I run at gamma. Mean rates E 20, I 14, S 34 Hz.
-To fit from it, run CMA-ES: `./run programs/cmaes.jl --cmaes.start=config/nodes/three_populations.json
+To fit from it, run CMA-ES: `ga cmaes --cmaes.start=config/nodes/three_populations.json
 --genotype.populations=3 --genotype.gap_junctions=inhibitory --bursts.method=threshold --cmaes.out_dir=CMAES_three`.

@@ -5,18 +5,28 @@
     vector_to_params(values) -> MassModelParameters
 
 Parameters from a vector of values in `param_order()`. Values of a node with S saved before it had
-`SLOW_INPUT_PARAMS` or `ADAPTATION_PARAMS`, which come last, are read with those at their defaults: 0,
-`αS` for `αIS`, and a `τAE` that does nothing.
+`SLOW_INPUT_PARAMS`, which come last, are read with those at their defaults: 0, and `αS` for `αIS`.
+Nodes saved on 29 Dec 2026 can have two more values, E's adaptation, which was removed
+(`check_no_adaptation`).
 """
 function vector_to_params(values::AbstractVector{<:Real})
-    complete = length(values) == length(param_order()) ||
-               POPULATIONS[] == 3 && 0 < length(param_order()) - length(values) <= length(SLOW_INPUT_PARAMS) + length(ADAPTATION_PARAMS)
+    names = param_order()
+    if POPULATIONS[] == 3 && length(values) == length(names) + 2
+        check_no_adaptation(values[end - 1])
+        values = values[1:end - 2]
+    end
+    complete = length(values) == length(names) ||
+               POPULATIONS[] == 3 && 0 < length(names) - length(values) <= length(SLOW_INPUT_PARAMS)
     complete || throw(ArgumentError(
-        "$(length(values)) parameter values for a node of $(POPULATIONS[]) populations, which has $(length(param_order())). " *
+        "$(length(values)) parameter values for a node of $(POPULATIONS[]) populations, which has $(length(names)). " *
         "Is it from a run with another [genotype] populations?"))
-    return MassModelParameters(; (name => Float64(values[i])
-                                  for (i, name) in enumerate(param_order()[1:length(values)]))...)
+    return MassModelParameters(; (name => Float64(value) for (name, value) in zip(names, values))...)
 end
+
+"""Stop if a saved node was fitted with the spike-frequency adaptation of E (`strength` κAE), which the model no longer has."""
+check_no_adaptation(strength::Real) = strength == 0 ? nothing : throw(ArgumentError(
+    "this node was fitted with spike-frequency adaptation of E (κAE = $strength), which was removed from the model on 29 Dec 2026. " *
+    "Check out commit 6df6f37 to simulate it"))
 
 """
     params_to_vector(params) -> Vector{Float64}

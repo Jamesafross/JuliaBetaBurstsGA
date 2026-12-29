@@ -1,16 +1,16 @@
 # Fit the network's beta functional connectivity to the structural
 # connectome, the MEG FC or an fMRI FC (MICA-MICs) with CMA-ES.
 #
-#   julia -t auto programs/fc_fit.jl [--section.key=value ...]
+#   ga fc_fit [--section.key=value ...]
 #
 # e.g. starting from the best phenotype of the GA's generation 70, or from
 # the burst fit's latest mean:
-#   julia -t auto programs/fc_fit.jl --model.phenotype=GA_data/generations/Gen70
-#   julia -t auto programs/fc_fit.jl --model.phenotype=Network_fit/generations/Gen30/Phenotype1/phenotype1.json
+#   ga fc_fit --model.phenotype=GA_data/generations/Gen70
+#   ga fc_fit --model.phenotype=Network_fit/generations/Gen30/Phenotype1/phenotype1.json
 #
 # On the MICA-MICs connectome (Schaefer 100), fitting its resting-state fMRI FC
-# (make the connectome first with scripts/download_mica_mics.jl):
-#   julia -t auto programs/fc_fit.jl --connectome.dir=data/connectome_mica_mics_schaefer100 \
+# (make the connectome first with scripts/network/download_mica_mics.jl):
+#   ga fc_fit --connectome.dir=data/connectome_mica_mics_schaefer100 \
 #       --connectome.region_order=as_saved --fc_fit.target=fmri --fc_fit.out_dir=FC_fit_mica_mics
 #
 # A separate optimisation from network_fit.jl (which fits the burst
@@ -43,12 +43,12 @@
 #   progress.csv           one row per generation
 #   fit_state.json         CMA-ES state, for carrying on
 #   structure.csv, meg_beta_aec.csv, fmri_fc.csv, region_labels.txt, fc_target.txt
-#                          for scripts/plot_fc.py
+#                          for scripts/network/plot_fc.py
 #   network.toml           the settings used
 #   start_phenotype.txt    the phenotype file the run started from (start_phenotype.json is a copy of it)
 #
 # Plot the best candidate of a generation against its target:
-#   python scripts/plot_fc.py 5 --fit-dir FC_fit
+#   ga plot_fc 5 --fit-dir FC_fit
 
 const LOG_NAME = "fc_fit_log.txt"
 include(joinpath(@__DIR__, "..", "src", "setup", "init_network.jl"))

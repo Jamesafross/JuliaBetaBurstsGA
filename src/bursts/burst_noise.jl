@@ -1,6 +1,6 @@
 # Is a burst method finding more than chance? Noise with the same spectrum as a
 # recording, and how well a statistic repeats over the regions
-# (scripts/compare_burst_methods.jl, scripts/threshold_levels.jl). Also the excess
+# (scripts/meg/compare_burst_methods.jl, scripts/meg/threshold_levels.jl). Also the excess
 # of the burst statistics over that noise, which the fitness can use in place of, or next
 # to, the raw statistics ([fitness] stats = ["duration_excess", ...]).
 

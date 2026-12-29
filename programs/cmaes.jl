@@ -2,7 +2,7 @@
 # config/ga; output in CMAES_data/). Uses the same trials, fitness, early
 # stopping and reports as the GA.
 #
-#   julia -t auto programs/cmaes.jl [--section.key=value ...]
+#   ga cmaes [--section.key=value ...]
 #
 # Rerunning the same command carries on from the last finished generation
 # (CMAES_data/cmaes_state.json). To go back to an earlier generation, give

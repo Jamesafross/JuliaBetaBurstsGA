@@ -95,7 +95,7 @@ end
     load_meg_connectivity(path, analysis; burst_method = :hmm) -> Dict or nothing
 
 The MEG functional connectivity saved by
-scripts/meg_functional_connectivity.jl, as a Dict of matrices with the
+scripts/meg/meg_functional_connectivity.jl, as a Dict of matrices with the
 same names as the model's (`aec`, `burst_coincidence_ratio`, ...), or
 `nothing` if the file does not exist. `analysis` is the [analysis] section
 the model's connectivity is computed with: an error is thrown if the MEG's
@@ -110,7 +110,7 @@ function load_meg_connectivity(path::AbstractString, analysis::AbstractDict; bur
         meg_value = saved["analysis"][setting]
         meg_value == analysis[setting] || throw(ArgumentError(
             "the MEG connectivity in $path was computed with $setting = $meg_value, the model's uses " *
-            "$(analysis[setting]): rerun scripts/meg_functional_connectivity.jl with the same setting " *
+            "$(analysis[setting]): rerun scripts/meg/meg_functional_connectivity.jl with the same setting " *
             "(or leave the MEG out with --analysis.meg_fc=none)"))
     end
     fc = Dict(Symbol(name) => matrix for (name, matrix) in saved["fc"])
@@ -131,7 +131,7 @@ function meg_matrix(meg_fc, measure::Symbol)
     meg_fc === nothing && return nothing
     haskey(meg_fc, measure) && return meg_fc[measure]
     println("The saved MEG connectivity has no $measure, so the model's is NOT compared with it: ",
-            "rerun scripts/meg_functional_connectivity.jl to add it")
+            "rerun scripts/meg/meg_functional_connectivity.jl to add it")
     return nothing
 end
 
@@ -139,7 +139,7 @@ end
     load_meg_recording_fcs(path, measure = :aec) -> Vector{Matrix{Float64}}
 
 One connectivity measure of each MEG recording, from the file saved by
-scripts/meg_functional_connectivity.jl.
+scripts/meg/meg_functional_connectivity.jl.
 """
 load_meg_recording_fcs(path::AbstractString, measure::Symbol = :aec) =
     [Matrix{Float64}(recording[string(measure)]) for recording in JLD2.load(path)["per_file_fc"]]

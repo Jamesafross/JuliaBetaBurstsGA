@@ -2,10 +2,10 @@
 # which regions there are, how strongly each pair is connected, and how long
 # the fibre tract between them is (which sets the conduction delay).
 #
-# The 78-region AAL connectome is made by scripts/download_connectome.jl and
+# The 78-region AAL connectome is made by scripts/network/download_connectome.jl and
 # saved in data/connectome/ (see data/connectome/README.md for its source).
 # Connectomes in other parcellations (e.g. MICA-MICs, made by
-# scripts/download_mica_mics.jl) are used in their saved order
+# scripts/network/download_mica_mics.jl) are used in their saved order
 # (region_order = "as_saved"), and may come with an fMRI FC (fc.csv).
 
 """
@@ -126,7 +126,7 @@ function load_connectome(dir::AbstractString; region_order = nothing)
     files = ("labels.txt", "weights.csv", "tract_lengths_mm.csv")
     for file in files
         isfile(joinpath(dir, file)) || error("$(joinpath(dir, file)) not found. " *
-            "Run `julia scripts/download_connectome.jl` first.")
+            "Run `ga download_connectome` first.")
     end
     labels = String.(vec(readdlm(joinpath(dir, "labels.txt"), String)))
     weights = readdlm(joinpath(dir, "weights.csv"), ',', Float64)

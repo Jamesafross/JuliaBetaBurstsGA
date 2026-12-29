@@ -10,12 +10,12 @@ The HMM is the default way of finding bursts; the other is the [Threshold burst 
   wraps it as `hmm_burst_stats(data, fs)` (rows × time → per-row burst
   duration, power, rate and interval). Settings come from `[hmm]` in
   `config/ga/bursts.toml`.
-- GA: `src/ga/evaluate_generation.jl` simulates each phenotype's trials and
+- GA: `src/fitness/evaluate_generation.jl` simulates each phenotype's trials and
   calls `burst_stats`, which with `[bursts] method = "hmm"` runs `hmm_burst_stats`
   on them (one HMM per trial, threaded), and writes `pop_current_burst_*.txt`.
-- MEG: `scripts/make_meg_reference.jl` runs the same `hmm_burst_stats` on
+- MEG: `scripts/meg/make_meg_reference.jl` runs the same `hmm_burst_stats` on
   each MEG file (one HMM per region) and writes `meg_data/real_data_*.txt`.
-- `src/ga/fitness.jl` compares the two with Wasserstein distances.
+- `src/fitness/fitness.jl` compares the two with Wasserstein distances.
 
 To use a newer HMMMAR after it changes: `julia --project=. -e 'using Pkg; Pkg.update("HMMMAR")'`.
 
@@ -48,7 +48,7 @@ the simulation is the rest). Two things make them faster:
   on average, so it is not recommended.
 
   The MEG reference is made with the same `[hmm]` settings, so rerun
-  `scripts/make_meg_reference.jl` after changing them.
+  `scripts/meg/make_meg_reference.jl` after changing them.
 
 Warm starts (starting a fit from an earlier fit) were not added: starting
 from a parent phenotype's or the MEG's states could pull the results towards

@@ -4,10 +4,10 @@
 # config/ga; output goes to Sweep_data/ in the same layout as a GA
 # generation. Rerun the same command to resume a stopped sweep.
 #
-#   julia -t auto programs/sweep.jl [--sweep.key=value ...]
+#   ga sweep [--sweep.key=value ...]
 #
 # e.g. sweep.jl --sweep.n_samples=500 --sweep.num_trials=5
-# Then:  python scripts/param_associations.py Sweep_data
+# Then:  ga param_associations Sweep_data
 
 const LOG_NAME = "sweep_log.txt"
 include(joinpath(@__DIR__, "..", "src", "setup", "init.jl"))

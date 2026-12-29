@@ -1,5 +1,5 @@
 # Converting MATLAB .mat files to .jld2, which Julia loads much faster.
-# Used by scripts/convert_meg_to_jld2.jl.
+# Used by scripts/meg/convert_meg_to_jld2.jl.
 
 """
     matdir_to_jld2(dir; outdir = dir, pattern = r"\\.mat\$", overwrite = false,

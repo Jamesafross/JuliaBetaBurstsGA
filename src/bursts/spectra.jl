@@ -1,5 +1,5 @@
 # Power spectra of the MEG and of the model's output, measured in the same way,
-# and how wide their beta peak is. Used by scripts/power_spectra.jl.
+# and how wide their beta peak is. Used by scripts/meg/power_spectra.jl.
 
 """
     power_spectra(signals, fs; window_s = 4) -> (frequencies, powers)

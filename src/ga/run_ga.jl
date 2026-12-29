@@ -116,31 +116,13 @@ Early stopping (`settings.early_stop`, from `[early_stop]`): non-elites are
 first scored on a few trials and dropped (fitness `PENALTY_FITNESS`) if that
 is clearly worse than the elites on the same trials; see `evaluate_generation!`.
 
-Racing (`settings.racing`, from `[racing]`, off by default): replaces early
-stopping. Every phenotype runs a short batch of trials, then more batches
-while it is not clearly worse than the leaders, up to `racing.max_trials`;
-elites run every trial. See `race_generation!`.
-
-Multi-objective mode (`settings.mode == :nsga2`, from `[ga] mode`): the next
-generation is chosen by Pareto front instead of summed fitness
-(`next_generation_nsga2`), each generation's ranking is saved as
-`Gen<g>/pareto_front.csv`, the first front and the picked fit are added to
-the summary, and `progress.csv` gets `pareto_front_size`,
-`picked_phenotype` and `picked_mean_fitness` columns. Everything else is
-unchanged.
 Email (`settings.email`, from `[email]`, off by default): every
 `every_n_generations` generations and at the last one, a summary is emailed
 with the fitness and violin plots attached (`send_generation_email`). An
 email that fails is logged and the GA carries on.
-
-Stopping early (`stop_after`, used by pipeline.jl): a function
-`stop_after(gen, population)` called once generation `gen` is evaluated and
-saved. If it returns `true` the GA stops there and returns that evaluated
-population instead of breeding the next one.
 """
 function run_ga!(population::Vector{Phenotype}, generations, settings;
-                 progress_state::ProgressState = ProgressState(Inf, 0), io::IO = stdout,
-                 stop_after = (gen, population) -> false)
+                 progress_state::ProgressState = ProgressState(Inf, 0), io::IO = stdout)
     check_meg_reference(settings.meg_data_dir; stats = fitness_options_stats())
     println(io, run_header(settings, generations)); flush(io)
     n_top = get(settings, :n_top, 5)
@@ -171,9 +153,6 @@ function run_ga!(population::Vector{Phenotype}, generations, settings;
         report = generation_report(gen, gen_dir, population, fitnesses, settings.meg_data_dir;
                                    n_top, elapsed, stopped)
         report *= gene_spread_line(spreads, mutation_rate, mutation_strength, progress_state.stagnation)
-        nsga2 = get(settings, :mode, :single) === :nsga2
-        pareto = nsga2 ? record_pareto_front(population, gen_dir, settings) : nothing
-        nsga2 && (report *= pareto.report)
         print(io, report); flush(io)
         write(joinpath(gen_dir, "summary.txt"), report)
         log_info("\n" * report)
@@ -181,15 +160,12 @@ function run_ga!(population::Vector{Phenotype}, generations, settings;
 
         progress_row = ga_progress_row(gen, fitnesses, stopped; best = top_min, best_phenotype = idx_min,
                                        stagnation = progress_state.stagnation, mutation_rate,
-                                       mutation_strength, elapsed, spreads, pareto)
+                                       mutation_strength, elapsed, spreads)
         append_progress_csv(joinpath(settings.ga_data_dir, "progress.csv"), progress_row)
         send_generation_email(get(settings, :email, DEFAULT_EMAIL_SETTINGS), gen, last(generations),
                               population, fitnesses, report, gen_dir, settings.ga_data_dir)
-        stop_after(gen, population) && return population
 
-        population = nsga2 ?
-            next_generation_nsga2(population, gen, settings; mutation_rate, mutation_strength) :
-            next_generation(population, gen, settings; mutation_rate, mutation_strength)
+        population = next_generation(population, gen, settings; mutation_rate, mutation_strength)
     end
     return population
 end
@@ -227,24 +203,16 @@ end
     evaluate_ga_generation!(population, gen_dir, settings, gen, last_gen; io) -> (fitnesses, stopped)
 
 Evaluate one GA generation, all phenotypes on the same noise (seeded from
-`(settings.seed, gen)`): by racing (`race_generation!`) when `[racing]` is
-on, otherwise with early stopping (`evaluate_generation!`). `last_gen` is
+`(settings.seed, gen)`), with early stopping (`evaluate_generation!`). `last_gen` is
 only shown in the progress header.
 """
 function evaluate_ga_generation!(population::Vector{Phenotype}, gen_dir::AbstractString, settings,
                                  gen::Integer, last_gen::Integer; io::IO = stdout)
     seed = generation_seed(settings.seed, gen)
-    racing = get(settings, :racing, nothing)
-    if racing !== nothing && racing.enabled
-        fitnesses, stopped, _ = race_generation!(population, gen_dir, settings.solver_parameters,
+    fitnesses, stopped, _ = evaluate_generation!(population, gen_dir, settings.solver_parameters,
                                                  settings.meg_data_dir, settings.sampling_rate;
-                                                 seed, gen, ngens = last_gen, racing, io)
-    else
-        fitnesses, stopped, _ = evaluate_generation!(population, gen_dir, settings.solver_parameters,
-                                                     settings.meg_data_dir, settings.sampling_rate;
-                                                     seed, gen, ngens = last_gen,
-                                                     early_stop = get(settings, :early_stop, nothing), io)
-    end
+                                                 seed, gen, ngens = last_gen,
+                                                 early_stop = get(settings, :early_stop, nothing), io)
     return fitnesses, stopped
 end
 
@@ -265,19 +233,18 @@ end
 
 """
     ga_progress_row(gen, fitnesses, stopped; best, best_phenotype, stagnation, mutation_rate,
-                    mutation_strength, elapsed, spreads, pareto) -> NamedTuple
+                    mutation_strength, elapsed, spreads) -> NamedTuple
 
 One row of the GA's `progress.csv`: the best phenotype's mean fitness, the
 best and median score of this generation (scored phenotypes only), how
 many failed or were stopped early, the mutation and stagnation state, and
-the gene spread. In NSGA-II mode (`pareto` not `nothing`) the size of the
-first Pareto front and the fit picked from it are added.
+the gene spread.
 """
 function ga_progress_row(gen::Integer, fitnesses::AbstractVector, stopped::AbstractVector{Bool};
                          best::Phenotype, best_phenotype::Integer, stagnation::Integer, mutation_rate::Real,
-                         mutation_strength::Real, elapsed::Real, spreads, pareto = nothing)
+                         mutation_strength::Real, elapsed::Real, spreads)
     scored = fitnesses[fitnesses .< PENALTY_FITNESS]
-    row = (
+    return (
         generation = gen,
         best_mean_fitness = mean_fitness(best),
         best_this_gen = isempty(scored) ? NaN : minimum(scored),
@@ -292,10 +259,6 @@ function ga_progress_row(gen::Integer, fitnesses::AbstractVector, stopped::Abstr
         gene_spread_population = round(spreads.population; digits = 4),
         gene_spread_top10 = round(spreads.top10; digits = 4),
     )
-    pareto === nothing && return row
-    return merge(row, (pareto_front_size = pareto.front_size,
-                       picked_phenotype = pareto.picked,
-                       picked_mean_fitness = round(pareto.picked_sum; digits = 5)))
 end
 
 """

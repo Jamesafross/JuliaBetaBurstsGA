@@ -50,7 +50,7 @@ function check_reference_settings(dir::AbstractString, cfg::AbstractDict)
     isempty(changed) && return nothing
     details = join(("$key was $(get(made_with, key, "not set")), now $(settings[key])" for key in changed), "; ")
     throw(ArgumentError("the MEG reference in $dir was made with other burst settings ($details). " *
-                        "Rerun scripts/make_meg_reference.jl with the new settings, or change them back."))
+                        "Rerun scripts/meg/make_meg_reference.jl with the new settings, or change them back."))
 end
 
 """

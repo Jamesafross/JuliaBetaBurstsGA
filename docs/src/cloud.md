@@ -104,7 +104,7 @@ copies, from this repository folder on your computer:
 
 ## 5. Start the runs
 
-    cloud/gcp.sh run                               # as julia programs/per_recording.jl
+    cloud/gcp.sh run                               # as ga per_recording
     cloud/gcp.sh run 18 --ga.num_generations=200   # threads per run and overrides, as usual
     cloud/gcp.sh run pooled --ga.num_trials=96 --early_stop.first_trials=32
                                                    # one run on all recordings pooled, all threads
@@ -149,7 +149,7 @@ To keep it on, `cloud/gcp.sh ssh` and `touch ~/ga_keep_on`.
 
 copies `GA_data_rec*/` and `GA_data_pooled/` from the VM into this folder, only the files that
 changed, so it is quick to run often. The plotting scripts then work as
-usual (`python3 scripts/plot_fitness.py GA_data_rec1`, ...). Your local
+usual (`ga plot_fitness GA_data_rec1`, ...). Your local
 `GA_data_rec*/` are overwritten with the VM's newer files, so don't run the
 same recordings on both machines at once. It also brings back any MEG
 reference file (`meg_data/real_data_*.txt`) that is missing here, which the
@@ -258,7 +258,7 @@ safe combination: the guard has the last word.
 `programs/fc_fit.jl` (fitting the network's beta AEC to an FC, e.g. the
 MICA-MICs fMRI FC; see the network docs) can run on the same VM as the GA:
 
-    julia scripts/download_mica_mics.jl     # once, on your computer
+    ga download_mica_mics     # once, on your computer
     cloud/gcp.sh fc-fit                     # copies data/connectome_mica_mics_*/ up and starts it
     cloud/gcp.sh fc-log                     # follow it
     cloud/gcp.sh pull                       # FC_fit_mica_mics_local/ comes back with the GA runs
@@ -340,7 +340,7 @@ the functional connectivity in the fitness:
 
 - The connectome (`data/connectome/`, not in git) is copied up from here if
   you have it, otherwise downloaded on the VM with
-  `scripts/download_connectome.jl`. `network.local.toml` is copied up too.
+  `scripts/network/download_connectome.jl`. `network.local.toml` is copied up too.
 - It uses every core (`JOB_THREADS=auto`; run e.g.
   `JOB_THREADS=16 cloud/gcp.sh network-fit` for fewer),
   at low priority, so GA runs on the same VM keep the cores they need. For
@@ -359,10 +359,10 @@ the functional connectivity in the fitness:
 
 Add `--sweep.homotopic_boost=0...0.2:3` to repeat the grid at homotopic boosts
 0, 0.1 and 0.2 (see the network page). After running
-`scripts/meg_functional_connectivity.jl` again, `cloud/gcp.sh push` copies the new
+`scripts/meg/meg_functional_connectivity.jl` again, `cloud/gcp.sh push` copies the new
 MEG connectivity up.
 
-This runs `scripts/network_sweep.jl` (a grid over global coupling ×
+This runs `scripts/network/network_sweep.jl` (a grid over global coupling ×
 conduction velocity) as its own service (`ga-network-sweep`), with the burst
 statistics on and 240 s runs, like the MEG, unless you pass
 `--sweep.bursts=false` or another `--sweep.duration_ms`. Other options go to
@@ -383,11 +383,11 @@ fit scores a candidate). In the sweep folder:
 - `sweep_results.csv`: one row per point (`point` = its number);
 - `bursts/generations/Gen1/Phenotype<point>/`: each point's pooled burst statistics,
   so any points can be plotted like GA phenotypes:
-  `python3 scripts/plot_violins.py 1 --ga-data Network_data/sweep_<time>/bursts --top 8`
+  `ga plot_violins 1 --ga-data Network_data/sweep_<time>/bursts --top 8`
   or `--phenotypes 3 17 41`.
 
 The network page describes the rest of the folder. `pull` also copies the FC
-matrices (`data/`, about 0.5 MB per point), which `scripts/redraw_sweep.jl` needs.
+matrices (`data/`, about 0.5 MB per point), which `scripts/network/redraw_sweep.jl` needs.
 A sweep that this script has moved to the current layout is not pulled again.
 A sweep that is stopped (or
 pre-empted) starts again from the beginning when the VM restarts, in a new

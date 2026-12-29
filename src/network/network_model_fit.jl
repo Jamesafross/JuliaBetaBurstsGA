@@ -32,7 +32,7 @@
 # `fc_term`), so the fit looks for bursts and connectivity like the MEG's
 # together; with 0 it is only a record.
 #
-# CMA-ES itself is the code in src/ga/cmaes.jl, used unchanged. Run with
+# CMA-ES itself is the code in src/search/cmaes.jl, used unchanged. Run with
 # network_fit.jl; settings in [fit] in config/network/fit.toml.
 
 """
@@ -84,7 +84,6 @@ function shared_fit_settings(section::AbstractDict, config::AbstractDict; projec
         seed                      = section["seed"],
         out_dir                   = path_in_project(project_root, section["out_dir"]),
         heterogeneity             = heterogeneity_settings_from_config(config),
-        inhibitory_plasticity     = plasticity_from_config(config),
     )
 end
 
@@ -250,18 +249,12 @@ function candidate_region_parameters(candidate::NetworkCandidate, n_regions::Int
 end
 
 """
-    simulate_candidate(candidate, connectome, weights, network_settings, settings; seed)
-        -> (output, learned_parameter)
+    simulate_candidate(candidate, connectome, weights, network_settings, settings; seed) -> output
 
 Run the candidate's network `settings.num_trials` times (trial `t` with
 noise seed `(seed, t)`, so every candidate of a generation gets the same
-noise) and stack the outputs: (regions × trials) × samples. `output` is
+noise) and stack the outputs: (regions × trials) × samples, or
 `nothing` if any run blew up.
-
-With [inhibitory_plasticity] on, the candidate's network first learns each
-region's η_0E or κSEI in a burn-in (once, shared by its trials), aiming at the
-candidate's own uncoupled rate; `learned_parameter` is the result
-(`nothing` when off). See network_plasticity.jl.
 """
 function simulate_candidate(candidate::NetworkCandidate, connectome::Connectome, weights::AbstractMatrix,
                             network_settings::NetworkSettings, settings; seed)
@@ -270,17 +263,13 @@ function simulate_candidate(candidate::NetworkCandidate, connectome::Connectome,
                                    conduction_velocity = candidate.conduction_velocity,
                                    coupling_to_inhibitory = something(candidate.to_inhibitory,
                                                                       network_settings.coupling_to_inhibitory))
-    params, learned_parameter = apply_homeostatic_plasticity(
-        params, candidate.base_params, connectome, run_settings, settings.inhibitory_plasticity;
-        weights, seed = hash(seed))
     outputs = Matrix{Float64}[]
     for trial in 1:settings.num_trials
-        output = simulate_network(params, connectome, run_settings; weights, seed = hash((seed, trial)),
-                                  start_states = start_states_after(learned_parameter))
-        all(isfinite, output) || return (; output = nothing, learned_parameter)
+        output = simulate_network(params, connectome, run_settings; weights, seed = hash((seed, trial)))
+        all(isfinite, output) || return nothing
         push!(outputs, output)
     end
-    return (; output = reduce(vcat, outputs), learned_parameter)
+    return reduce(vcat, outputs)
 end
 
 """
@@ -317,7 +306,7 @@ end
 How the network fit computes each candidate's functional connectivity: the
 envelope correlation settings of [analysis] in config/network/analysis.toml (`band`,
 `orthogonalisation`, `window_s`) and the MEG beta AEC to compare with
-(`meg_aec`, `nothing` if scripts/meg_functional_connectivity.jl has not been
+(`meg_aec`, `nothing` if scripts/meg/meg_functional_connectivity.jl has not been
 run or its region count differs from the network's).
 """
 function fc_settings_from_config(config::AbstractDict, n_regions::Integer; meg_fc_path::AbstractString)
@@ -339,7 +328,7 @@ Beta-band amplitude envelope correlation (regions × regions) of a
 candidate's network output, as stacked by `simulate_candidate`
 ((regions × trials) × samples). Each trial is resampled to the burst detection rate and
 goes through `envelope_correlation`, exactly as each MEG recording does in
-scripts/meg_functional_connectivity.jl; the trials' matrices are averaged
+scripts/meg/meg_functional_connectivity.jl; the trials' matrices are averaged
 (as the MEG recordings' are). With `bold_tr_s > 0` it is the BOLD-like FC
 (`bold_correlation`) instead, for comparing with fMRI.
 """
@@ -373,7 +362,7 @@ function save_candidate_fc(candidate_dir::AbstractString, aec::AbstractMatrix, f
     return candidate_dir
 end
 
-"""How `without_region_strengths` removes the strengths, saved with each candidate's pattern r (scripts/fc_pattern.py reads it)."""
+"""How `without_region_strengths` removes the strengths, saved with each candidate's pattern r (scripts/shared/fc_pattern.py reads it)."""
 const PATTERN_DEFINITION = "strengths multiplied"
 
 """The match of a candidate whose connectivity could not be compared with the MEG's."""
@@ -485,7 +474,7 @@ end
     save_fc_reference(out_dir, connectome, fc_settings)
 
 Write what the plots of the candidates' connectivity need next to them
-(scripts/plot_fc.py): `region_labels.txt` (one region name per line, in the
+(scripts/network/plot_fc.py): `region_labels.txt` (one region name per line, in the
 order of the matrices) and `meg_beta_aec.csv` (the MEG beta AEC, if there is
 one).
 """
@@ -500,7 +489,7 @@ end
     save_candidate(candidate_dir, index, candidate, x, fitness, gen; fc_match = NO_FC_MATCH, beta = (share = NaN, term = 0.0))
 
 Save a candidate as `phenotype<index>.json` (the shared model parameters,
-in the GA's format, so scripts/plot_violins.py can read the run) and
+in the GA's format, so scripts/runs/plot_violins.py can read the run) and
 `network<index>.json` (every fitted value and gene, and its
 `match_with_meg` and `beta_share`, `null` when not computed, and `beta_term`).
 """
@@ -566,14 +555,13 @@ function evaluate_network_generation(candidates_x::Vector{Vector{Float64}}, gen_
             "($(setup.network_settings.duration_ms / 1000) s each) on $(Threads.nthreads()) threads ..."); flush(io)
     simulation_time = @elapsed begin
         outputs = Vector{Any}(nothing, n)
-        learned_parameter = Vector{Any}(nothing, n)
         Threads.@threads :dynamic for i in 1:n
-            outputs[i], learned_parameter[i] = try
+            outputs[i] = try
                 simulate_candidate(candidates[i], setup.connectome, candidate_weights(candidates[i], setup),
                                    setup.network_settings, setup.settings; seed)
             catch e
                 log_info("Gen $gen candidate $i: simulation FAILED: $(sprint(showerror, e))")
-                (nothing, nothing)
+                nothing
             end
         end
     end
@@ -624,11 +612,6 @@ function evaluate_network_generation(candidates_x::Vector{Vector{Float64}}, gen_
         end
         save_candidate(candidate_dir, i, candidates[i], candidates_x[i], fitnesses[i], gen;
                        fc_match = fc_matches[i], beta)
-        if learned_parameter[i] !== nothing
-            save_learned_parameter(joinpath(candidate_dir, "learned_parameter.csv"), learned_parameter[i],
-                                    setup.connectome.labels)
-            log_info("Gen $gen candidate $i: $(describe_learned_parameter(learned_parameter[i]))")
-        end
         terms = result.terms === nothing ? "" :
                 join(("$(name) $(fmt(getproperty(result.terms, name)))" for name in stats), ", ")
         problem = result.err !== nothing ? "  [$(result.err)]" :
@@ -649,19 +632,6 @@ run is not resumed with different genes.
 """
 fit_settings_id(genes::Vector{FitGene}) =
     Dict{String,Any}("genes" => join(("$(g.name)[$(g.low),$(g.high)$(g.log_scale ? ",log" : "")]" for g in genes), " "))
-
-"""
-Add the plasticity settings to a fit's settings id when it is on
-(left out when off, so older runs still resume): it changes what a set of
-genes does.
-"""
-function add_plasticity_to_settings_id!(settings_id::AbstractDict, plasticity)
-    plasticity.enabled || return settings_id
-    target = plasticity.target_rate === nothing ? "uncoupled rate" : "$(1000 * plasticity.target_rate) Hz"
-    settings_id["inhibitory_plasticity"] =
-        "$(plasticity.rule), learning rate $(plasticity.learning_rate), target $target, burn-in $(plasticity.burn_in_ms) ms"
-    return settings_id
-end
 
 """
     fit_cmaes_parameters(settings, n_genes) -> CMAESParameters
@@ -797,12 +767,12 @@ end
 
 The summary lines on the candidates' beta AEC vs the MEG AEC, or why there is
 no comparison: `[fit] save_fc` is off, or there is no MEG AEC file (made by
-scripts/meg_functional_connectivity.jl from the raw MEG recordings).
+scripts/meg/meg_functional_connectivity.jl from the raw MEG recordings).
 """
 function aec_summary(fc_matches, best, fc_settings, evaluate_mean)
     fc_settings === nothing && return "beta AEC vs MEG: not computed ([fit] save_fc = false)"
     fc_settings.meg_aec === nothing &&
-        return "beta AEC vs MEG: no MEG AEC to compare with (run scripts/meg_functional_connectivity.jl); " *
+        return "beta AEC vs MEG: no MEG AEC to compare with (run scripts/meg/meg_functional_connectivity.jl); " *
                "each candidate's AEC is still saved"
     function summary_line(label, measure)
         r = getproperty.(fc_matches, measure)
@@ -861,9 +831,8 @@ function run_network_fit!(setup; io::IO = stdout)
     # nor the exponent of the weights if it is not fitted (left out for the other transforms, so older runs still resume)
     get(settings, :weight_transform, "log") == "power" && !fits_weight_exponent(settings) &&
         (settings_id["weight_exponent"] = settings.start_weight_exponent)
-    add_plasticity_to_settings_id!(settings_id, settings.inhibitory_plasticity)
     state, first_gen = resume_or_start_fit(setup, settings_id; name = "network fit",
-        other_settings_message = "was saved with other fitted genes, fixed G or velocity, weight exponent, regional_stats, regional_weights, fc_weight, fc_pattern_weight, fc_ssim_weight, beta_weight, beta_target or inhibitory plasticity; use a new --fit.out_dir")
+        other_settings_message = "was saved with other fitted genes, fixed G or velocity, weight exponent, regional_stats, regional_weights, fc_weight, fc_pattern_weight, fc_ssim_weight, beta_weight or beta_target; use a new --fit.out_dir")
     setup = keep_start_params_of_fit(setup, first_gen; name = "network fit")
     fc_settings = get(setup, :fc, nothing)
     fc_settings === nothing || save_fc_reference(settings.out_dir, setup.connectome, fc_settings)

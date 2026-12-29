@@ -1,26 +1,25 @@
 # Running the GA
 
 ```
-julia -t auto programs/main.jl
+ga main
 ```
 
-starts the GA from a random population. `-t auto` runs the trials of each
-phenotype on all cores.
+starts the GA from a random population, with the trials of each phenotype on all cores.
 
 ## Config
 
 All settings are in the `config/` folder, one small file per topic:
-`config/ga/` for the GA (and CMA-ES, the sweep and the pipeline) and
+`config/ga/` for the GA (and CMA-ES, the sweep and the search) and
 `config/network/` for the network model. `config/README.md` lists which
 section is in which file. The files of a folder are read as one config. It
 is checked when a run starts: an unknown section or key (a typo), a missing
 required key, a wrong type or an out-of-range value stops the run with a
 list of every problem. Optional keys get their defaults (see
-`CONFIG_SCHEMA` in `src/io/load_config.jl`).
+`CONFIG_SCHEMA` in `src/settings/config_schema.jl`).
 
 Any setting can be overridden on the command line without editing the file:
 
-    julia -t auto programs/main.jl --ga.population_size=200 --solver.trial_duration_ms=80000
+    ga main --ga.population_size=200 --solver.trial_duration_ms=80000
 
 Each run saves the config it actually used (overrides and defaults included)
 to `GA_data/config_<timestamp>.toml` and `GA_data/config_latest.toml`.
@@ -44,7 +43,7 @@ win). For example:
 
 ## Fitting the typical region
 
-    ./run programs/main.jl --fitness.match=typical --output.out_dir=GA_data_typical
+    ga main --fitness.match=typical --output.out_dir=GA_data_typical
 
 By default each burst statistic is compared with the whole MEG distribution over 78
 regions × 3 recordings. The trials of one parameter set differ only by noise, so they
@@ -59,7 +58,7 @@ the default fitness.
 ## Restarting a run
 
 ```
-julia -t auto programs/restart.jl GEN
+ga restart GEN
 ```
 
 re-evaluates the phenotypes saved in `GA_data/generations/Gen<GEN-1>` as generation
@@ -69,7 +68,7 @@ A run that is carried on keeps the settings its scores depend on, as saved in it
 `config_latest.toml`: the MEG recording, match, statistics, scale and weights of
 `[fitness]`, its width and E-beta settings, and `[solver] output_currents` and
 `output_band` (the 1-48 Hz filter of the output, off for runs started before 23
-December 2026). An override on the command line still wins. CMA-ES, ABC, sweep and
+December 2026). An override on the command line still wins. CMA-ES, sweep and
 network fits that carry on keep their `output_band` too, and a network run uses
 the one its starting phenotype was fitted with (for the network,
 `--solver.output_band=[1,48]` turns the filter on for a phenotype from before it).
@@ -78,41 +77,6 @@ Wherever a run folder is given instead of a generation (`latest`,
 `--model.phenotype=GA_data_pooled`, `per_recording.jl`), the generation used is
 the last one in the run's `progress.csv`, not the highest `Gen<g>` folder, which
 can be left over from an earlier, longer run in the same folder.
-
-## GA then network fit (pipeline)
-
-```
-julia -t auto programs/pipeline.jl [GEN]
-```
-
-runs the single-node GA, then switches by itself to the whole-brain network
-fit (`network_fit.jl`, CMA-ES) starting from the GA's best phenotype. The GA
-hands over at the first of these `[pipeline]` conditions:
-
-- `target_fitness`: the best elite mean fitness is at or below it (0: off);
-- `plateau_generations`: that mean has not dropped by `plateau_tolerance`
-  (relative, e.g. 0.02 = 2%) for this many generations (0: off);
-- `max_generations`: this many GA generations have run (0: `[ga] num_generations`).
-
-"Best elite mean" is the lowest mean over all of a phenotype's scores,
-among phenotypes scored at least `min_evaluations` times. Elites are
-re-scored every generation, so this is much steadier than the best single
-score, which is often a lucky draw.
-
-At the switch the best elite is saved as `GA_data/pipeline_start_phenotype.json`,
-the reason is printed, logged and emailed (if `[email]` is on), and
-`network_fit.jl` runs with `--model.phenotype` set to that file and
-`--fit.out_dir` set to `network_out_dir`. Its other settings come from
-`config/network` (and `network.local.toml`).
-
-`GA_data/pipeline_state.json` is saved after every generation, so rerunning
-`pipeline.jl` carries on: the GA from its last finished generation, or the
-network fit if the switch has happened. Give `GEN` to take over an existing
-GA run, as `restart.jl GEN` does. Delete the state file for a fresh run.
-
-To switch by hand, stop the GA and run `pipeline.jl network [GEN]`: the
-network fit starts from the best elite of `GA_data/generations/Gen<GEN>` (default: the
-latest finished generation), exactly as an automatic switch would.
 
 ## Early stopping
 
@@ -151,93 +115,6 @@ contention. Each generation's log gives the margin and the noise it came from.
 The first batch runs `first_trials` trials in parallel, so a multiple of the
 thread count uses the machine best.
 
-## Racing
-
-Racing (`[racing]`, off by default) is a finer version of early stopping
-that also gives close contenders more trials. Turn it on with
-
-    julia -t auto programs/main.jl --racing.enabled=true
-
-or `enabled = true` in `[racing]`. It then replaces `[early_stop]`, and
-`max_trials` replaces `[ga] num_trials`. A generation is run in rounds:
-
-1. Every phenotype runs its first `first_trials` trials (10).
-2. Every phenotype still racing is scored on the trials run so far. Take the
-   `n_leaders`-th best of them (25, the number of elites) as the reference.
-   For every non-elite that scores worse, resample the trials with
-   replacement `n_bootstrap` times, the same picks for both phenotypes
-   (trial `j` has the same noise for everyone), and count how often it
-   beats the reference. If that is under `1 - confidence` (5%), it is
-   clearly worse: it is dropped (fitness = penalty, `stopped` in the rows).
-3. The rest run `batch_trials` more trials (10) and step 2 repeats, up to
-   `max_trials` (60).
-
-Elites are never dropped and always run all `max_trials` trials, so the mean
-over their fitness history stays comparable from one generation to the
-next (fitnesses from before racing was turned on were on `num_trials`
-trials). A phenotype that runs every trial gets exactly the fitness it would
-have with `max_trials` trials in one batch. Each round prints one line:
-
-    Round 2 (trials 11-20): 61 still racing, 74 dropped, 5 failed, best 0.912 on 20 trials  ·  41m
-
-and each phenotype's row is printed when it is done. Dropped phenotypes are
-counted in `n_early_stopped` in `progress.csv`. A higher `confidence` drops
-fewer; a smaller `n_leaders` drops more. Racing is used by the GA only
-(`main.jl`, `restart.jl`): CMA-ES and the sweep keep `[early_stop]`. Time
-series are not saved while racing (`[output] save_timeseries`).
-
-## Multi-objective selection (NSGA-II)
-
-By default (`[ga] mode = "single"`) the fitness terms (duration, amplitude,
-rate) are added up and the GA minimises the sum. With
-
-    julia -t auto programs/main.jl --ga.mode=nsga2
-
-(or `mode = "nsga2"` in `[ga]`) each term is kept as its own objective and
-the next generation is chosen in the style of NSGA-II (`src/ga/nsga2.jl`):
-
-- each phenotype's objectives are its fitness terms averaged over all its
-  evaluations (`objective_history` in `phenotype<i>.json`);
-- phenotypes are sorted into Pareto fronts: the first front is every
-  phenotype that no other beats on every term at once; within a front,
-  ones in sparse parts of the front (large crowding distance) come first;
-- the best `n_elites_min + n_elites_mean` survive and are re-scored next
-  generation; children are bred from tournament winners (better front, then
-  larger crowding distance) and from the survivors; random phenotypes fill
-  up, all with the usual `[mutation]` and `[diversity]` settings.
-
-The front shows whether the terms trade off. If the first front stretches
-along a line (rate only gets better when duration or amplitude get worse),
-the model cannot match all three at once, and a plateau in the summed
-fitness comes from the model rather than from the search. If the front
-shrinks to a tight cluster, the terms do not conflict.
-
-Fitness is noisy, so `[nsga2] dominance_tolerance` (fitness units) makes
-one phenotype beat another only when it is better by more than that on some
-term and not worse by more than that on any; noise of a few hundredths per
-term then does not decide the fronts. 0 gives plain Pareto dominance.
-
-One fit is picked from the first front each generation by `[nsga2] pick`:
-`"lowest_sum"` takes the lowest summed fitness (the number the single
-mode minimises, so the two modes can be compared), `"knee"` rescales each
-term to 0-1 across the front and takes the phenotype closest to the corner
-where every term is at its best (the best compromise). The front and the
-pick are in each generation's `summary.txt` and `pareto_front.csv`, and
-`progress.csv` gets `pareto_front_size`, `picked_phenotype` and
-`picked_mean_fitness`. Plot the front with
-
-    python scripts/plot_pareto_front.py [RUN] [GEN]
-    python scripts/plot_pareto_front.py --gens 5,20,40,60
-
-Everything else works as in the single mode: shared noise per generation,
-`restart.jl`, violins, `progress.csv`. Early stopping still compares the
-*summed* partial fitness with the elites'; a phenotype that is very good on
-one term but bad on the others can be stopped, so for a run that should
-map the whole front, consider a larger `[early_stop] margin` or
-`--early_stop.enabled=false`. Phenotypes saved before terms were recorded
-(older runs) start with no term history and are ranked once they have been
-re-scored, so `restart.jl` works on any run.
-
 ## Mutation and diversity
 
 How children are made and how spread out the population stays are set in
@@ -267,11 +144,11 @@ parameter's range and uniformly random phenotypes are about 0.41 apart.
 
 Each generation's summary and `progress.csv` (`gene_spread_population`,
 `gene_spread_top10`) log how spread out the population and its top 10 are.
-`scripts/population_diversity.jl GEN` prints this for a saved generation.
+`scripts/runs/population_diversity.jl GEN` prints this for a saved generation.
 
 Settings to escape a plateau, e.g. when restarting at generation 41:
 
-    julia -t auto programs/restart.jl 41 --mutation.rate=0.1 --mutation.strength=0.1 --mutation.rate_max=0.3 --mutation.strength_max=0.25 --mutation.stagnation_soft=3 --mutation.stagnation_hard=20 --mutation.improvement_tol=0.03 --mutation.min_genes_mutated=1 --mutation.tournament_size=2 --diversity.elite_min_distance=0.03 --diversity.n_local_random=10
+    ga restart 41 --mutation.rate=0.1 --mutation.strength=0.1 --mutation.rate_max=0.3 --mutation.strength_max=0.25 --mutation.stagnation_soft=3 --mutation.stagnation_hard=20 --mutation.improvement_tol=0.03 --mutation.min_genes_mutated=1 --mutation.tournament_size=2 --diversity.elite_min_distance=0.03 --diversity.n_local_random=10
 
 ## Genotype coding
 
@@ -289,18 +166,17 @@ generation saved with another coding restarts with the same parameters.
 `[genotype] gap_junctions = "inhibitory"` keeps only the gap junctions
 between inhibitory cells: κVEE and κVEI are held at 0 and have no gene, so
 nothing is spent on searching them, and κVII is fitted as usual. The default,
-`"all"`, fits all three. `restart.jl` and `pipeline.jl` keep the run's choice.
+`"all"`, fits all three. `restart.jl` keeps the run's choice.
 
 ## Three populations
 
 `[genotype] populations = 3` adds a third population S to the node, slow inhibition as
 from somatostatin (SOM) cells: E excites S, S inhibits E and I, I inhibits S, and S cells
 are coupled to each other by gap junctions. I is then the
-fast, parvalbumin (PV) inhibition. S has 14 parameters, and E gets
-spike-frequency adaptation with two more ([Spike-frequency adaptation of E](adaptation.md)), so there are 41 genes, or
-39 with `gap_junctions = "inhibitory"`.
+fast, parvalbumin (PV) inhibition. S has 14 parameters, so there are 39 genes, or
+37 with `gap_junctions = "inhibitory"`.
 
-    ./run programs/main.jl --genotype.populations=3 --genotype.gap_junctions=inhibitory \
+    ga main --genotype.populations=3 --genotype.gap_junctions=inhibitory \
         --bursts.method=threshold --output.out_dir=GA_data_three
 
 The bounds are then not the two-population ones (`THREE_POPULATION_BOUNDS` in
@@ -328,4 +204,4 @@ cortex, or hardly. Inhibition of S by VIP cells, probably its main source in the
 
 A run keeps its number of populations: phenotypes of one cannot be read by the other. The network programs take
 the number from the starting phenotype. There S gets no long-range input of its own: it feels the other regions through
-its own E population. `pipeline.jl` and the drive-plane analysis do not run nodes with S.
+its own E population. The drive-plane analysis does not run nodes with S.

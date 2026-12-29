@@ -82,38 +82,19 @@ function network_connections(weights::AbstractMatrix, delays_ms::AbstractMatrix,
 end
 
 """
-    region_drift(u, params, long_range_input, extra_κSEI, extra_η_0E, settings) -> SVector
+    region_drift(u, params, long_range_input, settings) -> SVector
 
 Time derivative of one region's state: the single-region model plus the
-long-range input on its excitatory (pEE) and inhibitory (pIE) synapses.
-`extra_κSEI` and `extra_η_0E` are added to the region's I→E strength κSEI and
-to its excitatory drive η_0E; both are 0 except while plasticity is learning
-one of them (see network_plasticity.jl).
+long-range input on its excitatory (pEE) and inhibitory (pIE) synapses. The third
+population S gets no long-range input of its own: like the rest of the region it feels
+the input through its own E population.
 """
-@inline function region_drift(u::SVector{14,Float64}, params, long_range_input::Float64,
-                              extra_κSEI::Float64, extra_η_0E::Float64, settings::NetworkSettings)
-    du = mass_model_drift(u, params)
-    rI = u[2]
-    extra_pEE = params.αEE * settings.coupling_to_excitatory * long_range_input
-    extra_pIE = params.αIE * settings.coupling_to_inhibitory * long_range_input
-    extra_pEI = params.αEI * extra_κSEI * rI
-    return SVector{14,Float64}(du[1], du[2], du[3] + extra_η_0E / params.τE, du[4],
-                               du[5] + extra_pEE, du[6], du[7] + extra_pIE, du[8],
-                               du[9] + extra_pEI, du[10], du[11], du[12], du[13], du[14])
-end
-
-"""
-The same with the third population S. S gets no long-range input of its own: like the rest of the
-region it feels the input through its own E population.
-"""
-@inline function region_drift(u::SVector{27,Float64}, params, long_range_input::Float64,
-                              extra_κSEI::Float64, extra_η_0E::Float64, settings::NetworkSettings)
+@inline function region_drift(u::SVector{N,Float64}, params, long_range_input::Float64,
+                              settings::NetworkSettings) where {N}
     du = mass_model_drift(u, params)
     extra_pEE = params.αEE * settings.coupling_to_excitatory * long_range_input
     extra_pIE = params.αIE * settings.coupling_to_inhibitory * long_range_input
-    extra_pEI = params.αEI * extra_κSEI * u[2]
-    return du + SVector{27,Float64}(0, 0, extra_η_0E / params.τE, 0, extra_pEE, 0, extra_pIE, 0, extra_pEI, 0, 0, 0, 0, 0,
-                                    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0)
+    return SVector{N,Float64}(ntuple(k -> @inbounds(k == 5 ? du[5] + extra_pEE : k == 7 ? du[7] + extra_pIE : du[k]), Val(N)))
 end
 
 """
@@ -159,14 +140,13 @@ one integration step at a time by `step_network!`.
 
 - `region_params`, `connections`, `settings`: what is simulated.
 - `param_columns`: `region_params` as one vector per parameter.
-- `states`: regions × state variables, 14 or, with the third population, 27 (columns in the
+- `states`: regions × state variables, 14 or, with the third population, 25 (columns in the
   order of `state_names`).
 - `rate_history`: past excitatory rates, coupling steps × regions, a ring
   buffer long enough for the longest delay. Every value is stored twice, one
   buffer length apart, so that looking back from the second copy never has to
   wrap around.
 - `long_range_input`: the current long-range input to each region.
-- `extra_κSEI`, `extra_η_0E`: added to each region's κSEI and η_0E (plasticity).
 - `noise_E`, `noise_I`, `noise_S`: the noise of the current step (`noise_S` is only drawn
   with the third population, so other networks get the same noise as before it existed).
 - `step`: integration steps done so far.
@@ -183,8 +163,6 @@ mutable struct RunningNetwork{Columns<:NamedTuple}
     const states::Matrix{Float64}
     const rate_history::Matrix{Float64}
     const long_range_input::Vector{Float64}
-    const extra_κSEI::Vector{Float64}
-    const extra_η_0E::Vector{Float64}
     const noise_E::Vector{Float64}
     const noise_I::Vector{Float64}
     const noise_S::Vector{Float64}
@@ -225,7 +203,7 @@ function start_network(params, connectome::Connectome, settings::NetworkSettings
     rate_history = repeat(states[:, 1]', 2 * (connections.longest_delay_steps + 1))
     return RunningNetwork(region_params, parameter_columns(region_params), connections, settings,
                           steps_per_coupling_update, states, rate_history,
-                          (zeros(n_regions) for _ in 1:6)..., rng, 0)
+                          (zeros(n_regions) for _ in 1:4)..., rng, 0)
 end
 
 """
@@ -242,11 +220,10 @@ function random_start_states(region_params::AbstractVector, dt::Real, rng::Abstr
     states = reduce(vcat, [permutedims(settled[params]) for params in region_params])
     factors = 0.5 .+ rand(rng, size(states, 1), min(n_variables, 21))
     # the synapses from I to S start as far from their mean as those from I to I, and those
-    # from S to I as those from S to E, so that nodes from before these had their own variables start as they always did;
-    # the adaptation of E starts as far from its mean as E's rate
-    states .*= n_variables == 27 ? hcat(factors, factors[:, 11:12], factors[:, 19:20], factors[:, [1, 1]]) : factors
+    # from S to I as those from S to E, so that nodes from before these had their own variables start as they always did
+    states .*= n_variables == 25 ? hcat(factors, factors[:, 11:12], factors[:, 19:20]) : factors
     states[:, 13:14] .= randn(rng, size(states, 1), 2)
-    n_variables == 27 && (states[:, 21] .= randn(rng, size(states, 1)))
+    n_variables == 25 && (states[:, 21] .= randn(rng, size(states, 1)))
     return states
 end
 
@@ -307,13 +284,11 @@ function step_network!(network::RunningNetwork)
     for i in eachindex(noise_E, noise_I)
         noise_E[i], noise_I[i] = randn(rng), randn(rng)
     end
-    if size(network.states, 2) == 27
+    if size(network.states, 2) == 25
         randn!(rng, noise_S)
-        step_regions!(network.states, Val(27), param_columns, network.long_range_input, network.extra_κSEI,
-                      network.extra_η_0E, noise_E, noise_I, noise_S, settings)
+        step_regions!(network.states, Val(25), param_columns, network.long_range_input, noise_E, noise_I, noise_S, settings)
     else
-        step_regions!(network.states, Val(14), param_columns, network.long_range_input, network.extra_κSEI,
-                      network.extra_η_0E, noise_E, noise_I, noise_S, settings)
+        step_regions!(network.states, Val(14), param_columns, network.long_range_input, noise_E, noise_I, noise_S, settings)
     end
     network.step += 1
     return network
@@ -323,21 +298,21 @@ end
 The Euler-Maruyama step itself, for all regions, compiled for each number of state variables `N`.
 The regions do not depend on each other within a step, which `@simd ivdep` tells the compiler.
 """
-function step_regions!(states, ::Val{N}, param_columns, long_range_input, extra_κSEI, extra_η_0E,
-                       noise_E, noise_I, noise_S, settings::NetworkSettings) where {N}
+function step_regions!(states, ::Val{N}, param_columns, long_range_input, noise_E, noise_I,
+                       noise_S, settings::NetworkSettings) where {N}
     dt = settings.dt
     sqrt_dt = sqrt(dt)
     @inbounds @simd ivdep for i in axes(states, 1)
         u = SVector{N,Float64}(ntuple(variable -> @inbounds(states[i, variable]), Val(N)))
         params = region_parameters(param_columns, i)
-        next = u + dt * region_drift(u, params, long_range_input[i], extra_κSEI[i], extra_η_0E[i], settings)
+        next = u + dt * region_drift(u, params, long_range_input[i], settings)
         Base.Cartesian.@nexprs 12 variable -> states[i, variable] = next[variable]
         states[i, 13] = next[13] + params.σE * sqrt_dt * noise_E[i]
         states[i, 14] = next[14] + params.σI * sqrt_dt * noise_I[i]
-        if N == 27      # the third population
+        if N == 25      # the third population
             Base.Cartesian.@nexprs 6 k -> states[i, 14 + k] = next[14 + k]
             states[i, 21] = next[21] + params.σS * sqrt_dt * noise_S[i]
-            Base.Cartesian.@nexprs 6 k -> states[i, 21 + k] = next[21 + k]
+            Base.Cartesian.@nexprs 4 k -> states[i, 21 + k] = next[21 + k]
         end
     end
     return states

@@ -1,6 +1,6 @@
-# The output folder of scripts/network_sweep.jl: where each file goes, the
+# The output folder of scripts/network/network_sweep.jl: where each file goes, the
 # results table, the scores against each MEG recording and the summary.
-# scripts/redraw_sweep.jl uses the same functions on a finished sweep.
+# scripts/network/redraw_sweep.jl uses the same functions on a finished sweep.
 
 """Subfolders of a sweep's output folder (made when something is written to them)."""
 const SWEEP_FOLDERS = (maps = "maps", fc = "fc", bursts = "bursts", data = "data")
@@ -8,7 +8,7 @@ const SWEEP_FOLDERS = (maps = "maps", fc = "fc", bursts = "bursts", data = "data
 """First columns of `sweep_results.csv`: which grid point a row is."""
 const SWEEP_POINT_COLUMNS = ["point", "global_coupling", "conduction_velocity", "homotopic_boost", "blew_up"]
 
-"""Left in a sweep folder by scripts/redraw_sweep.jl, so that `cloud/gcp.sh pull` does not bring the old files back."""
+"""Left in a sweep folder by scripts/network/redraw_sweep.jl, so that `cloud/gcp.sh pull` does not bring the old files back."""
 const TIDIED_MARKER = ".tidied"
 
 """Path of `file` in one of the `SWEEP_FOLDERS` of a sweep, making the folder if needed."""
@@ -30,7 +30,7 @@ end
 """
     load_meg_recordings(path, measures) -> (; names, fcs)
 
-The MEG recordings saved by scripts/meg_functional_connectivity.jl: their file
+The MEG recordings saved by scripts/meg/meg_functional_connectivity.jl: their file
 names, and for each a Dict of its connectivity matrices, only those in `measures` (the
 ones of the averaged MEG connectivity that can be compared with the model).
 """
@@ -165,7 +165,7 @@ Maps over the grid of the results in `rows`, a few per figure, in `maps/`:
 - `fc.png`: its mean, r with the structure, and between trials;
 - `burst_fitness.png`: the fitness against the MEG bursts and each of its terms;
 - `bursts.png`: the burst measures and silent regions;
-- `rates.png`: the excitatory rate, and what the plasticity learned.
+- `rates.png`: the excitatory rate.
 
 A figure without results is not made. Other connectivity measures are only in
 `sweep_results.csv`. Panels are named after their column there. With several
@@ -180,7 +180,6 @@ function draw_sweep_maps(sweep_dir::AbstractString, rows; couplings, velocities,
                   "pattern_vs_meg_$measure" => "pattern without the strengths",
                   "ssim_vs_meg_$measure" => "SSIM (also counts how strong)",
                   ("$(match)_rec$k" => "recording $k\n$name" for (k, name) in enumerate(recording_names))...)
-    learned = [chopsuffix(name, "_drift") for name in columns if endswith(name, "_drift")]
     label = FC_MEASURE_NAMES[string(measure)]
     figures = [
         ("meg_match", "r of the model's $label with the MEG's",
@@ -193,9 +192,7 @@ function draw_sweep_maps(sweep_dir::AbstractString, rows; couplings, velocities,
          ["burst_fitness"; sort(filter(startswith("fitness_"), columns))]),
         ("bursts", "Bursts", ["mean_burst_rate_per_s", "mean_burst_duration_ms", "mean_burst_amplitude",
                               "mean_burst_coincidence_ratio", "silent_regions", "rate_vs_input_weight"]),
-        ("rates", "Excitatory rate", ["mean_rE_hz"; "rE_spread_hz";
-                                      ["$prefix$name$suffix" for name in learned
-                                       for (prefix, suffix) in (("min_", ""), ("mean_", ""), ("max_", ""), ("", "_drift"))]])]
+        ("rates", "Excitatory rate", ["mean_rE_hz", "rE_spread_hz"])]
     paths = String[]
     for boost in boosts
         several = length(boosts) > 1
@@ -233,7 +230,7 @@ end
     move_to_sweep_folders(sweep_dir)
 
 Move the files of a sweep from before the subfolders, all in the sweep folder
-itself, to where scripts/network_sweep.jl puts them now. Its maps, one
+itself, to where scripts/network/network_sweep.jl puts them now. Its maps, one
 picture per measure, are left for `remove_old_sweep_maps`.
 """
 function move_to_sweep_folders(sweep_dir::AbstractString)

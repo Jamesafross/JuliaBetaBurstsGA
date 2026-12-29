@@ -1,6 +1,6 @@
 # Is the MEG's beta FC specific to beta? The amplitude envelope correlation
 # (AEC) in several frequency bands, and how alike the bands are. Used by
-# scripts/fc_by_band.jl.
+# scripts/meg/fc_by_band.jl.
 
 const FC_BANDS = ["theta" => (4, 8), "alpha" => (8, 13), "low beta" => (13, 20), "high beta" => (20, 30),
                   "beta" => (13, 30), "broadband" => (4, 48)]

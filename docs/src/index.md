@@ -11,46 +11,42 @@ Julia 1.11 or later. HMMMAR.jl is installed from GitHub automatically.
 
     julia --project=. -e 'using Pkg; Pkg.resolve(); Pkg.instantiate()'
 
-Every script switches to this folder's packages by itself
-(`src/setup/activate_project.jl`), so `julia programs/cmaes.jl` is enough: no `--project=.`
-needed. Julia's thread count is fixed when it starts, so either add `-t auto`
-(`julia -t auto programs/cmaes.jl`) or set it once in `~/.bashrc`:
+## Running things
 
-    export JULIA_NUM_THREADS=auto
+One command, `ga`, runs everything, from any folder:
 
-after which plain `julia programs/main.jl`, `julia programs/cmaes.jl` etc. use every core. A
-script started on one thread prints a warning.
+    ./install.sh                # once: puts `ga` in ~/.local/bin
 
-## Long runs in the background
+    ga main                     # a new GA run
+    ga main latest              # carry it on
+    ga search                   # find a node without a GA: screen, sweep, then CMA-ES
+    ga make_meg_reference       # recompute meg_data/real_data_*.txt
+    ga plot_fitness GA_data
+    ga list                     # every name, with a line on each
+    ga help plot_fitness        # how to use one of them
+    ga test                     # the tests (ga test model: only those of the model)
 
-`./run` starts any script with the right project and every core. With `--bg NAME` it runs in the background, on
-three quarters of the cores and at low priority, and carries on when the terminal closes (Linux only):
+Without installing it, `./run` in the project folder is the same command (`./run main`).
+It uses this folder's packages and every core, and paths such as `GA_data/Gen40` are always
+those in this folder.
 
-    ./run --bg search programs/search.jl --search.start=CMAES_three_slow
-    ./run --log search      # follow its output; Ctrl-C stops the following, not the run
-    ./run --progress search # a search's stage, percentage and time left, kept up to date on one line
-    ./run --stop search
-    ./run --jobs            # all of them: still going or not, and how far
+Long runs go in the background, on three quarters of the cores and at low priority, and
+carry on when the terminal closes (Linux only):
 
-The output is kept in `logs/NAME.txt`.
+    ga bg search --search.start=CMAES_three_slow
+    ga jobs            # every background run: still going or not, and how far
+    ga log             # follow the output of the last one; Ctrl-C stops the following, not the run
+    ga progress        # a search's stage, percentage and time left, kept up to date on one line
+    ga stop search
 
-## The main commands
+The output is kept in `logs/`. Add `--name=X` to `ga bg` to call the run X, for two runs of
+the same program at once.
 
-    julia -t auto programs/main.jl                        # GA from a random population
-    julia -t auto programs/restart.jl GEN                 # restart from GA_data/generations/Gen<GEN-1>
-    julia -t auto programs/cmaes.jl                       # CMA-ES instead of the GA (resumable)
-    julia -t auto programs/abc.jl                         # ABC-SMC: every parameter set that fits (resumable)
-    julia -t auto scripts/make_meg_reference.jl  # recompute meg_data/real_data_*.txt
-    julia -t auto test/runtests.jl               # tests
-
-Other scripts in `scripts/`: `generation_report.jl GEN`, `convert_meg_to_jld2.jl`,
-`fitness_of_phenotype.jl GEN PH`.
-
-Copyable examples of every command are in [Command examples](@ref); the other tools are described in [Scripts](@ref).
+Copyable examples of every command are in [Command examples](@ref); the tools are described in [Scripts](@ref).
 
 ## Where to go next
 
-- [Running the GA](@ref): the config file, early stopping, racing, the genotype
+- [Running the GA](@ref): the config file, early stopping, the genotype
   coding and restarting a run.
 - [CMA-ES: a second optimiser](@ref): fitting with CMA-ES, and comparing
   it with the GA on the same budget.
@@ -69,37 +65,42 @@ Copyable examples of every command are in [Command examples](@ref); the other to
 ## Layout
 
     README.md, Project.toml
-    run                    ./run X.jl = julia -t auto --project=. X.jl
-    install.sh, bin/ga     the `ga` command (ga run main, ga test, ...)
+    install.sh, bin/ga     the `ga` command
+    run                    the same command without installing it
     config/                every setting, one small file per topic (see config/README.md)
-      ga/                  GA, CMA-ES, sweep and pipeline settings
+      ga/                  GA, CMA-ES, sweep and search settings
       network/             network model and network fit settings
     cloud/                 run per_recording.jl on a Google Cloud spot VM (cloud.md)
     programs/              what you start (each has its usage at the top)
       main.jl              GA from a random population
       restart.jl           carry on a GA from a saved generation
       per_recording.jl     one GA per MEG recording, side by side
-      pipeline.jl          GA, then the network fit
       cmaes.jl             CMA-ES
       search.jl            screen, sweep, then CMA-ES; or CMA-ES from a given node
-      abc.jl               ABC-SMC: a cloud of acceptable parameter sets
       sweep.jl             parameter sweep
       network.jl           one network run
       network_fit.jl       fit the network to the MEG burst statistics
       fc_fit.jl            fit the network's functional connectivity
     ThresholdBursts/       the threshold burst detector, a package of its own (threshold.md)
-    scripts/               tools and plots (make_meg_reference, plot_violins, ...)
+    scripts/
+      runs/                looking at runs: plots, reports, scoring again, cleaning up
+      meg/                 the MEG data: reference statistics, FC, burst detectors compared
+      network/             connectomes, network sweeps and checks, FC plots
+      shared/              functions the Python scripts share
     src/
       setup/               what every program includes first: activate_project.jl,
                            init.jl (GA code, settings, log), init_network.jl (network)
       load_code.jl         includes the folders below (used by init.jl and the tests)
       types.jl             MassModelParameters, Phenotype, SolverParameters, bounds
-      model/               neural mass model, Euler-Maruyama, parameter bounds
-      ga/                  run_ga!, evaluation, fitness, selection, operators, CMA-ES
+      model/               neural mass model, Euler-Maruyama, parameters as genes
       bursts/              burst statistics (HMM or threshold), MEG reference
+      fitness/             simulating a generation and scoring it against the MEG
+      ga/                  run_ga!, selection, diversity, mutation and crossover
+      search/              sweep, CMA-ES and the search that combines them
       network/             78-region network model, connectome, network fits
-      io/                  settings, logging, JSON output, reports, plots, email
-    test/                  runtests.jl (and test_network.jl)
+      settings/            every setting and its checks, reading them, what a carried-on run keeps
+      io/                  logging, JSON output, reports, plots, email
+    test/                  runtests.jl and one file per topic
     docs/                  the documentation site
     dynamics/              drive-plane bifurcation analysis (its own environment)
     meg_data/              MEG reference statistics (not tracked)
