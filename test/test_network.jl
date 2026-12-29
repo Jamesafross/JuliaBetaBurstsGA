@@ -52,6 +52,12 @@
     @test all(sum(equal_input; dims = 2) .≈ 1) && all(iszero, diag(equal_input))
     @test equal_input[2, 1] / equal_input[2, 3] ≈ weights[2, 1] / weights[2, 3]
     @test scale_weights([0 1 0; 1 0 0; 0 0 0]; normalisation = "region_input") == [0 1 0; 1 0 0; 0 0 0]
+    # powers of the weights: 1 = as they are, 0 = connected or not, and a missing connection stays missing
+    gap = [0 100 0; 100 0 4; 0 4 0.0]
+    @test scale_weights(gap; transform = "power") == scale_weights(gap; transform = "none")
+    @test scale_weights(gap; transform = "power", exponent = 0, normalisation = "none") == (gap .> 0)
+    @test scale_weights(gap; transform = "power", exponent = 0.5, normalisation = "none") ≈ [0 10 0; 10 0 2; 0 2 0]
+    @test mean(sum(scale_weights(gap; transform = "power", exponent = 0.3); dims = 2)) ≈ 1
     # a matrix with two directions is compared by their average
     @test connectivity_similarity(equal_input, (equal_input .+ equal_input') ./ 2) ≈ 1
     # region strengths come out of a matrix that is only made of them, and nothing is left over
@@ -728,7 +734,7 @@ end
 
     # the regional pattern is the same in every candidate; only its size changes
     small = candidate_region_parameters(candidate, 40, settings)
-    bigger = NetworkCandidate(candidate.base_params, 1.0, 10.0, 2 .* candidate.spread, candidate.values, nothing, nothing)
+    bigger = NetworkCandidate(candidate.base_params, 1.0, 10.0, 2 .* candidate.spread, candidate.values, nothing, nothing, nothing)
     large = candidate_region_parameters(bigger, 40, settings)
     offsets(ps) = [p.η_0I - params.η_0I for p in ps]
     @test std(offsets(small)) > 0 && all(p -> p.η_0E == params.η_0E, small)
@@ -755,6 +761,27 @@ end
     uncoupled = ["--fit.fixed_coupling=true", "--fit.regional_parameters=[\"ΔE\"]"]       # regions as separate nodes
     @test load_network_config(NETWORK_CONFIG_DIR; args = uncoupled, use_local = false)["fit"]["start_global_coupling"] == 0
     @test_throws ConfigError load_network_config(NETWORK_CONFIG_DIR; args = [fixed_args; "--fit.local_parameters=[]"])
+
+    # the exponent of the connection weights as one more gene, also at a fixed coupling
+    @test load_network_config(NETWORK_CONFIG_DIR; use_local = false)["connectome"]["weight_transform"] == "log"
+    power = ["--connectome.weight_transform=power", "--connectome.weight_exponent=0.25"]
+    power_settings(args) = network_fit_settings_from_config(load_network_config(NETWORK_CONFIG_DIR; args, use_local = false);
+                                                            project_root = mktempdir())
+    exponent_settings = power_settings([fixed_args; power; "--fit.fit_weight_exponent=true"; "--fit.local_parameters=[]"])
+    exponent_genes = fit_genes(exponent_settings)
+    @test [g.name for g in exponent_genes] == ["weight_exponent"]
+    @test starting_genes(exponent_genes, exponent_settings, params) ≈ [0.25]
+    exponent_candidate = decode_candidate([0.6], exponent_genes, params, exponent_settings)
+    @test exponent_candidate.weight_exponent ≈ 0.6 && Dict(exponent_candidate.values)["weight_exponent"] ≈ 0.6
+    @test candidate_weights(exponent_candidate, (weights = [1.0;;], weights_at = γ -> [γ;;])) ≈ [0.6;;]
+    @test candidate_weights(candidate, (; weights = [1.0;;])) == [1.0;;]
+    @test !fits_weight_exponent(power_settings([fixed_args; power]))
+    for bad in (["--connectome.weight_exponent=0.25"], ["--fit.fit_weight_exponent=true"],
+                [power; "--fit.fit_weight_exponent=true"; "--fit.weight_exponent_range=[0.3,1.0]"],
+                [power; "--fit.fit_weight_exponent=true"; "--connectome.weight_normalisation=max"],
+                [uncoupled; power; "--fit.fit_weight_exponent=true"])
+        @test_throws ConfigError load_network_config(NETWORK_CONFIG_DIR; args = bad, use_local = false)
+    end
 
     # a region whose HMM collapsed (no bursts) counts as a rate of 0, not as missing
     stats = (duration = [200.0, NaN, NaN], num_bursts = [1.1, NaN, NaN],
@@ -836,6 +863,25 @@ end
     write(joinpath(record_dir, "fit_state.json"), "{}")
     save_start_phenotype(record_dir, other_file)
     @test readchomp(joinpath(record_dir, "start_phenotype.txt")) == first_file
+    # each candidate gets the weights of its own exponent; a fixed exponent is not carried on at another
+    exponent_dir = mktempdir()
+    tiny_exponent = merge(tiny, (out_dir = exponent_dir, fixed_coupling = true, local_parameters = Symbol[], spread_parameters = Symbol[],
+                                 fit_weight_exponent = true, weight_transform = "power", start_weight_exponent = 0.5, start_sigma = 0.2))
+    used_exponents = Channel{Float64}(100)
+    weights_at(γ) = (put!(used_exponents, γ); scale_weights(three_regions.weights; transform = "power", exponent = γ))
+    exponent_setup = merge(setup, (; settings = tiny_exponent, genes = fit_genes(tiny_exponent), weights_at))
+    run_network_fit!(exponent_setup; io = log)
+    fitted_exponents = [JSON3.read(read(joinpath(exponent_dir, "generations", "Gen1", "Phenotype$i", "network$i.json"), String)).values.weight_exponent
+                        for i in 1:4]
+    close(used_exponents)
+    @test sort(collect(used_exponents)) ≈ sort(fitted_exponents) && allunique(fitted_exponents) && fitted_exponents[1] ≈ 0.5
+    held = merge(tiny_exponent, (out_dir = mktempdir(), fit_weight_exponent = false, local_parameters = [:η_0E], num_generations = 0))
+    held_setup = merge(setup, (settings = held, genes = fit_genes(held)))
+    save_cmaes_state_files("fit_state.json", held.out_dir, mktempdir(), initial_cmaes_state([0.5], 0.1); generation = 1,
+        settings_id = merge(fit_settings_id(held_setup.genes),
+                            Dict{String,Any}("fixed_coupling" => "G 0.5, v $(held.start_conduction_velocity) m/s", "weight_exponent" => 0.5)))
+    @test run_network_fit!(held_setup; io = log) isa CMAESState
+    @test_throws ArgumentError run_network_fit!(merge(held_setup, (settings = merge(held, (start_weight_exponent = 0.3,)),)); io = log)
     # a fit at a fixed G and v is not carried on at another
     fixed_dir = mktempdir()
     tiny_fixed = merge(tiny, (out_dir = fixed_dir, fixed_coupling = true, start_conduction_velocity = 7.0))

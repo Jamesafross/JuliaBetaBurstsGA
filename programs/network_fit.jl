@@ -28,6 +28,10 @@
 # --fit.start_global_coupling and --coupling.conduction_velocity, e.g. the best
 # point of a sweep, and only the other parameters are fitted.
 #
+# With --connectome.weight_transform=power --fit.fit_weight_exponent=true the connection
+# weights are streamlines^γ and γ is fitted too, one value for the network, starting from
+# --connectome.weight_exponent. To run the result, give the fitted value there.
+#
 # With --fit.regional_parameters='["αII","ΔE"]' (and a fixed coupling) every region gets its own
 # values of these parameters, fitted to the burst statistics of its own MEG
 # region (src/network/regional_fit.jl). To run or carry on from the result:
@@ -82,6 +86,7 @@ setup = (
     start_params     = start_params,
     connectome       = connectome,
     weights          = weights,
+    weights_at       = exponent -> scale_network_weights(connectome, config; weight_exponent = exponent),
     network_settings = network_settings_from_config(config),
     meg_data_dir     = meg_data_dir,
     fc               = fit_settings.save_fc ?
@@ -112,6 +117,10 @@ if is_regional(fit_settings)
 else
     println("  fitting $(length(genes)) genes: ", join((g.name for g in genes), ", "))
 end
+config["connectome"]["weight_transform"] == "power" &&
+    println("  connection weights streamlines^γ, γ ", fits_weight_exponent(fit_settings) ?
+            "fitted between $(join(fit_settings.weight_exponent_range, " and ")), starting from " : "held at ",
+            config["connectome"]["weight_exponent"])
 fit_settings.fixed_coupling &&
     println("  global coupling fixed at $(fit_settings.start_global_coupling), velocity at $(fit_settings.start_conduction_velocity) m/s")
 println("  $(fit_settings.num_trials) × $(setup.network_settings.duration_ms / 1000) s network run(s) per candidate, ",

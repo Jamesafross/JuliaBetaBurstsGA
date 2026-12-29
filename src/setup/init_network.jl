@@ -78,13 +78,29 @@ let solver = burst_config["solver"],
 end
 
 """
-    load_network_connectome(config; homotopic_boost) -> (connectome, scaled_weights)
+    scale_network_weights(connectome, config; homotopic_boost, weight_exponent) -> Matrix
+
+The connectome's weights scaled as configured (see `scale_weights`), with the
+configured homotopic boost and weight exponent or the ones given.
+"""
+function scale_network_weights(connectome::Connectome, config::AbstractDict;
+                               homotopic_boost::Real = config["connectome"]["homotopic_boost"],
+                               weight_exponent::Real = config["connectome"]["weight_exponent"])
+    c = config["connectome"]
+    return scale_weights(connectome.weights; transform = c["weight_transform"], exponent = weight_exponent,
+                         normalisation = c["weight_normalisation"],
+                         homotopic_pairs = homotopic_pairs(connectome.labels), homotopic_boost)
+end
+
+"""
+    load_network_connectome(config; homotopic_boost, weight_exponent) -> (connectome, scaled_weights)
 
 The connectome in the configured region order, and its weights scaled as
-configured (see `scale_weights`), with the configured homotopic boost or
-the one given.
+configured (see `scale_network_weights`), with the configured homotopic boost and
+weight exponent or the ones given.
 """
-function load_network_connectome(config::AbstractDict; homotopic_boost::Real = config["connectome"]["homotopic_boost"])
+function load_network_connectome(config::AbstractDict; homotopic_boost::Real = config["connectome"]["homotopic_boost"],
+                                 weight_exponent::Real = config["connectome"]["weight_exponent"])
     c = config["connectome"]
     connectome = load_connectome(project_path(c["dir"]); region_order = c["region_order"])
     pairs = homotopic_pairs(connectome.labels)
@@ -95,9 +111,7 @@ function load_network_connectome(config::AbstractDict; homotopic_boost::Real = c
         any(((i, j),) -> connectome.tract_lengths_mm[i, j] == 0, pairs) &&
             println("Homotopic boost: WARNING, some boosted connections have no tract length, so no conduction delay")
     end
-    weights = scale_weights(connectome.weights; transform = c["weight_transform"],
-                            normalisation = c["weight_normalisation"], homotopic_pairs = pairs, homotopic_boost)
-    return connectome, weights
+    return connectome, scale_network_weights(connectome, config; homotopic_boost, weight_exponent)
 end
 
 """Keyword arguments of `analyse_recording` from the [analysis] section."""

@@ -405,6 +405,8 @@ python scripts/plot_fitness.py GA_data_no_width
 julia -t auto programs/network_fit.jl --model.phenotype=GA_data/generations/Gen70
 julia -t auto programs/network_fit.jl --model.phenotype=GA_data/generations/Gen70 --fit.out_dir=Network_fit_G2 --fit.start_global_coupling=2
 julia -t auto programs/network_fit.jl --fit.local_parameters=[] --fit.spread_parameters=[]   # only G and v
+# fit the exponent of the connection weights (streamlines^γ) too
+julia -t auto programs/network_fit.jl --connectome.weight_transform=power --connectome.weight_exponent=0.16 --fit.fit_weight_exponent=true --fit.fc_weight=10 --fit.out_dir=Network_fit_gamma
 python scripts/plot_violins.py 5 --ga-data Network_fit                              # violins of generation 5
 python scripts/plot_fitness.py Pipeline_network_fit                               # fitness per generation of a network fit
 python scripts/plot_fc.py 5                                                          # beta FC of the best phenotype of generation 5

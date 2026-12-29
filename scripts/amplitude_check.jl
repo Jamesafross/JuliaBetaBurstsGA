@@ -51,7 +51,8 @@ params, phenotype_file = load_phenotype_parameters(joinpath(candidate_dir, "phen
 set_populations!(has_third_population(params) ? 3 : 2)       # this fit's, not those of config/network's phenotype
 fitted = JSON3.read(read(joinpath(candidate_dir, "network$number.json"), String)).values
 isempty(config["fit"]["spread_parameters"]) || error("this fit has regional spread, which this check does not include")
-connectome, weights = load_network_connectome(config)
+connectome, weights = load_network_connectome(config; weight_exponent = get(fitted, :weight_exponent,
+                                                                            config["connectome"]["weight_exponent"]))
 n_regions = number_of_regions(connectome)
 settings = network_settings_from_config(config; global_coupling = fitted.global_coupling,
                                         conduction_velocity = fitted.conduction_velocity)

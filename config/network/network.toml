@@ -10,7 +10,9 @@ phenotype = "GA_data/generations/Gen1"
 dir = "data/connectome"           # made by scripts/download_connectome.jl (or download_mica_mics.jl)
 region_order = "nottingham"       # "nottingham" (all left, then all right), "aal" (L/R alternating),
                                   # or "as_saved" for other parcellations (e.g. data/connectome_mica_mics_schaefer100)
-weight_transform = "log"          # "log" (log(1 + streamlines)) or "none"
+weight_transform = "log"          # "log" (log(1 + streamlines)), "none" (streamlines) or "power" (streamlines^weight_exponent)
+weight_exponent = 1.0             # γ of "power": 1 = the same as "none", about 0.16 = closest to "log", 0 = connected or not.
+                                  # [fit] fit_weight_exponent fits it
 weight_normalisation = "mean_input"   # "mean_input" (average total input = 1), "region_input" (every region's
                                       # total input = 1, so hubs are not driven harder), "max" or "none"
 homotopic_boost = 0.0             # strengthens left-right mirror connections, which tractography misses

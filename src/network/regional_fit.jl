@@ -97,7 +97,7 @@ function decode_regional_candidate(x::AbstractVector{<:Real}, genes::Vector{FitG
         push!(values, "$(name)_mean" => mean(fitted[:, k]), "$(name)_sd" => std(fitted[:, k]))
     end
     return NetworkCandidate(base_params, settings.start_global_coupling, settings.start_conduction_velocity,
-                            Float64[], values, region_params, to_inhibitory)
+                            Float64[], values, region_params, to_inhibitory, nothing)
 end
 
 # ---------------------------------------------------------------------------

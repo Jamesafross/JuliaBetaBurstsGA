@@ -183,14 +183,17 @@ function boost_homotopic!(weights::AbstractMatrix, pairs, boost::Real)
 end
 
 """
-    scale_weights(weights; transform = "log", normalisation = "mean_input",
+    scale_weights(weights; transform = "log", exponent = 1, normalisation = "mean_input",
                   homotopic_pairs = [], homotopic_boost = 0) -> Matrix
 
 Prepare raw structural weights (such as streamline counts) for the model.
 
 `transform`:
 - `"log"`: `log(1 + w)`, which tames the very heavy tail of streamline counts;
-- `"none"`: use the weights as they are.
+- `"none"`: use the weights as they are;
+- `"power"`: `w^exponent`, which runs from the weights as they are (1, the same as `"none"`) to only
+  whether two regions are connected (0: every connection weighs the same). Pairs without a connection
+  stay at 0 for every exponent. `exponent` is not used by the other transforms.
 
 `homotopic_boost`: strengthens the connections between `homotopic_pairs`
 (see `boost_homotopic!`) after the transform and before the normalisation, as
@@ -212,10 +215,11 @@ boost, and the same global coupling can be compared between boosts.
 The diagonal is always set to zero (no self-connections).
 """
 function scale_weights(weights::AbstractMatrix; transform::AbstractString = "log",
-                       normalisation::AbstractString = "mean_input",
+                       exponent::Real = 1, normalisation::AbstractString = "mean_input",
                        homotopic_pairs = Tuple{Int,Int}[], homotopic_boost::Real = 0)
     scaled = transform == "log"  ? log1p.(weights) :
              transform == "none" ? Float64.(weights) :
+             transform == "power" ? [w > 0 ? Float64(w)^exponent : 0.0 for w in weights] :     # 0^0 is 1
              throw(ArgumentError("unknown weight transform \"$transform\""))
     scaled[diagind(scaled)] .= 0
     homotopic_boost == 0 || boost_homotopic!(scaled, homotopic_pairs, homotopic_boost)
