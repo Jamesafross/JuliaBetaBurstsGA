@@ -289,6 +289,7 @@ end
 Model parameters from a `phenotype<i>.json` file, or, for a `Gen<g>` folder,
 from its phenotype with the best (lowest) mean fitness. A run folder (e.g.
 `GA_data_pooled`) means its latest finished generation, and the folder of a search that of its best CMA-ES run.
+From a CMA-ES run it takes the distribution mean, not the best of its noisy scores (`node_of_generation`).
 """
 function load_phenotype_parameters(path::AbstractString)
     path = find_generation_path(path)   # GA_data/Gen70 also finds GA_data/generations/Gen70
@@ -298,7 +299,7 @@ function load_phenotype_parameters(path::AbstractString)
         path = best_run_in(path)
         latest = latest_generation(path)
         latest === nothing && error("no finished generation in $path. The folders next to it that have one: $(join(finished_runs(dirname(abspath(path))), ", ", " and "))")
-        path = generation_dir(path, latest)
+        path = node_of_generation(path, latest)
     end
     if isdir(path)
         json_files = String[]

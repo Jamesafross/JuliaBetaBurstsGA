@@ -33,9 +33,9 @@ import numpy as np
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "shared"))
 import run_folders
-from plot_fitness import EXCESS_STATS, STATS, fitness_term, read_phenotypes, read_values, width_term
+from plot_fitness import EXCESS_STATS, SHAPE_STATS, STATS, fitness_term, read_phenotypes, read_values, width_term
 
-SUFFIXES = {stat: suffix for stat, (suffix, _) in {**STATS, **EXCESS_STATS}.items()}
+SUFFIXES = {stat: suffix for stat, (suffix, _) in {**STATS, **EXCESS_STATS, **SHAPE_STATS}.items()}
 SHORT_NAMES = {"duration": "dur", "power": "pow", "num_bursts": "rate", "interval": "int"}
 
 
@@ -73,7 +73,8 @@ def pool(recordings):
 def burst_terms(reference, candidate, settings, medians_only):
     """The fitness's burst terms of `candidate` against `reference`: distances, then width terms."""
     finite = lambda values: values[np.isfinite(values)]
-    pairs = {stat: (finite(reference[stat]), finite(candidate[stat])) for stat in settings}
+    # one target per statistic, as fit_targets in plot_fitness.py: values, divisor, first trial, step
+    pairs = {stat: ([(finite(reference[stat]), np.std(finite(reference[stat]), ddof=1), 0, 1)], candidate[stat]) for stat in settings}
     distances = [weight * fitness_term(*pairs[stat], medians_only) for stat, (weight, _) in settings.items()]
     widths = [width * width_term(*pairs[stat]) for stat, (_, width) in settings.items() if width > 0]
     return np.array(distances + widths)
@@ -82,7 +83,8 @@ def burst_terms(reference, candidate, settings, medians_only):
 def term_names(settings):
     """Column names in the order of `burst_terms`, as the GA prints them (dur, powx, dur_w, ...)."""
     def short(stat):
-        return SHORT_NAMES[stat.removesuffix("_excess")] + ("x" if stat.endswith("_excess") else "")
+        name = stat.removesuffix("_excess")
+        return SHORT_NAMES.get(name, name.replace("beta_", "").replace("similarity_", "sim")) + ("x" if stat.endswith("_excess") else "")
     return [short(stat) for stat in settings] + [f"{short(stat)}_w" for stat, (_, width) in settings.items() if width > 0]
 
 

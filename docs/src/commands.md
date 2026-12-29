@@ -148,6 +148,9 @@ bfit rescore_phenotypes \
 # score the 6 best phenotypes of a run 6 times each on 10-80 trials of 120 and
 # 240 s: noise CV, rank agreement and cost per score (saved as trial_noise.csv)
 bfit trial_noise GA_data_rec1 6 6 --fitness.recording=1
+
+# what a fit has reached against what noise alone costs: a perfect node, and the MEG's own halves (no simulation)
+bfit fitness_floor Search_gate
 ```
 
 ## Looking at a run
