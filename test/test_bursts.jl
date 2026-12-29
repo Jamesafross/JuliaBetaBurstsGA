@@ -210,3 +210,21 @@ end
     write(joinpath(run_dir, "config_latest.toml"), "[fitness]\nwidth_weight = 1.0\n")
     @test keep_settings_of_run!(deepcopy(cfg), run_dir)["bursts"]["method"] == "hmm"
 end
+
+@testset "Differences between subjects" begin
+    rng = MersenneTwister(11)
+    people = 10 .+ 2 .* randn(rng, 4000)
+    halves = [people .+ 1.5 .* randn(rng, 4000) for _ in 1:2]
+    found = subject_differences(halves...)
+    @test found.lasting ≈ 2 rtol = 0.05
+    @test found.spread ≈ sqrt(4 + 1.5^2 / 2) rtol = 0.05        # chance widens the spread but not the lasting part
+    @test found.repeat_r > 0.55
+
+    by_chance = subject_differences(randn(rng, 4000), randn(rng, 4000))
+    @test by_chance.lasting < 0.25 && abs(by_chance.repeat_r) < 0.06
+    @test subject_differences([1.0, NaN, 2.0, 3.0], [1.0, 5.0, 2.0, 3.0]).n == 3
+    @test isnan(subject_differences([1.0, 2.0], [1.0, 2.0]).lasting)
+
+    names = ["subj10.mat", "subj2.mat", "subj1.mat", "3001_a.mat"]
+    @test names[in_number_order(names)] == ["3001_a.mat", "subj1.mat", "subj2.mat", "subj10.mat"]
+end
