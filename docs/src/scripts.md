@@ -27,6 +27,7 @@ the same `--section.key=value` overrides. Examples you can copy are in
 | `scripts/convert_meg_to_jld2.jl` | convert the MEG `.mat` files in `meg_data/raw_data` to `.jld2`, which loads faster |
 | `scripts/meg_functional_connectivity.jl DATA_DIR` | MEG functional connectivity (beta AEC and burst coincidence), averaged over files, for comparison with the network |
 | `python scripts/duration_vs_rate.py [MEG_DIR]` | whether burst duration and rate say the same thing in the MEG: their correlation, how fixed duration × rate is, and whether what is left repeats between recordings (numpy) |
+| `scripts/power_spectra.jl PHENOTYPE [DATA_DIR]` | the power spectrum of a phenotype over the MEG regions' (all, and those with long bursts), and how wide their beta peaks are |
 | `python scripts/burst_regions.py [MEG_DIR]` | which regions have long bursts in each recording, whether they are neighbours and the same on both sides, with a brain map (numpy, matplotlib) |
 | `scripts/check_meg_region_order.jl [DATA_DIR]` | which order the recordings' 78 AAL regions are in: similarity against distance, homotopic AEC and the alpha and beta maps, scored for each plausible order |
 

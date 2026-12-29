@@ -243,6 +243,9 @@ python scripts/score_meg_recordings.py GA_data_three_pooled
 # which regions have bursts longer than 230 ms in each recording, and a map of them
 python scripts/burst_regions.py meg_data/threshold --longer-than 230
 
+# is the model's beta peak as wide as the MEG's? (spectra of the node and of the regions)
+./run scripts/power_spectra.jl CMAES_three_slow/generations/Gen40/Phenotype10/phenotype10.json
+
 # do burst duration and rate say the same thing in the MEG?
 python scripts/duration_vs_rate.py
 
@@ -251,7 +254,8 @@ python scripts/duration_vs_rate.py
 python scripts/plot_fitness.py                 # GA run, every generation so far
 python scripts/plot_fitness.py GA 40           # GA run up to generation 40
 python scripts/plot_fitness.py GA 40 --elite-means --noise-floor
-python scripts/plot_fitness.py CMAES 25 --top 3
+python scripts/plot_fitness.py Search_three    # the CMA-ES runs of a search, running or finished
+python scripts/plot_fitness.py CMAES 25         # CMA-ES up to generation 25: its mean (bold) and best (thin)
 python scripts/plot_fitness.py GA CMAES --x evals --out fitness.pdf   # GA vs CMA-ES, same budget
 ```
 

@@ -1492,6 +1492,24 @@ include(joinpath(@__DIR__, "..", "ThresholdBursts", "test", "runtests.jl"))
     @test isnan(region_correlation([1.0, NaN, 3.0], [1.0, 2.0, 3.0]))
 end
 
+@testset "power spectra and the beta peak" begin
+    frequencies = collect(0:0.25:60)
+    peak(centre, width) = 1 ./ (1 .+ ((frequencies .- centre) ./ (width / 2)) .^ 2)     # Lorentzian: `width` at half height
+    @test spectral_peak(frequencies, peak(20, 3)).frequency == 20
+    @test spectral_peak(frequencies, peak(20, 3)).width ≈ 3 atol = 0.05
+    @test isnan(spectral_peak(frequencies, 1 ./ (1 .+ frequencies)).frequency)           # falls all the way: no peak
+    @test spectral_peak(frequencies, 2 .+ peak(20, 3)).frequency == 20                   # a peak, but never down to half
+    @test isnan(spectral_peak(frequencies, 2 .+ peak(20, 3)).width)
+    @test effective_bandwidth(frequencies, ones(length(frequencies))) ≈ 17.25        # 69 bins of 0.25 Hz
+    @test effective_bandwidth(frequencies, peak(20, 1)) < effective_bandwidth(frequencies, peak(20, 3)) < 10
+
+    fs = 600
+    f, powers = power_spectra(permutedims([sin.(2π * 20 .* (1:60fs) ./ fs) sin.(2π * 11 .* (1:60fs) ./ fs)]), fs)
+    @test size(powers) == (2, length(f))
+    @test f[argmax(powers[1, :])] == 20 && f[argmax(powers[2, :])] == 11
+    @test sum(powers[1, :]) * (f[2] - f[1]) ≈ 0.5 rtol = 0.01                        # a sine's variance
+end
+
 @testset "excess over noise with the same spectrum" begin
     # off by default; asked for by naming an excess statistic, and only with the threshold method
     plain = load_config(GA_CONFIG_DIR; use_local = false)

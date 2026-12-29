@@ -8,7 +8,9 @@ Usage: python scripts/plot_fitness.py [RUN ...] [UP_TO_GEN] [options]
 
 RUN is a run folder (GA_data, CMAES_from_ga, a network fit's Network_fit or
 Pipeline_network_fit, ...; "GA" and "CMAES" are short for
-those) and defaults to GA_data. UP_TO_GEN plots generations up to and including
+those) and defaults to GA_data. A search folder (programs/search.jl) stands for the
+CMA-ES runs in it, CMAES_1, CMAES_2, .... The run may still be going: the generation
+it is working on is left out. UP_TO_GEN plots generations up to and including
 that one; without it every generation so far is plotted.
 
 The main panel shows, per generation (lower fitness is better):
@@ -16,15 +18,22 @@ The main panel shows, per generation (lower fitness is better):
     (a rank line joins whoever held that rank, it does not follow one phenotype);
   - the running best: a step line of the best fitness seen so far;
   - the whole generation's median (dotted) and interquartile range (shaded).
+For a CMA-ES run or a network fit the bold line is instead the distribution mean
+(Phenotype1), CMA-ES's current answer: the best of 30 noisy scores is always a lucky
+one, so it is a thin line, and ranks 2 to --top and the running best are left out.
+If the fit works, the bold line falls and then levels off, near or below the
+generation's median. Its small panels show the terms of the mean, and one more shows
+how far the search still spreads (sigma and the widest gene), which should shrink.
 Below it, one small panel per burst statistic shows the fitness term of the
-generation's best phenotype (bold) and the generation's median term (thin), so
+generation's best phenotype (bold), with its weight, and the generation's median term (thin), so
 you can see which statistic is still holding the fitness back. A statistic that
 is not in [fitness] stats is drawn with "(not in fitness)" in its title. When
 the run used width terms ([fitness] width_weight > 0), each panel also shows the
 best phenotype's width term, width_weight x |IQR(model) - IQR(MEG)| / IQR(MEG),
 as a dashed line. The last small panel is the E-beta term ([fitness]
 e_beta_weight x how far the E rate falls short of the output's beta, averaged
-over trials), which needs no MEG data. A network fit has two other panels
+over trials), which needs no MEG data (dashed: the near-Hopf term), and, if the run's fitness has it,
+the firing-rate term ([fitness] rates_weight). A network fit has two other panels
 instead: the FC term, fc_weight x (1 - r) ([fit] fc_weight), and r itself, the
 correlation of the network's beta AEC with the MEG's (higher is better).
 Dash-dotted in both: the same for the FC pattern without the regions' overall
@@ -46,6 +55,7 @@ Examples (from the repository root):
 
     python scripts/plot_fitness.py                      # GA run, all generations
     python scripts/plot_fitness.py GA 40                # GA run up to generation 40
+    python scripts/plot_fitness.py Search_three         # the CMA-ES runs of a search, running or finished
     python scripts/plot_fitness.py Pipeline_network_fit # network fit (Phenotype1 = CMA-ES mean)
     python scripts/plot_fitness.py CMAES_rec1 --recording 1   # a fit to MEG recording 1 only
     python scripts/plot_fitness.py GA 40 --elite-means --noise-floor
@@ -54,6 +64,7 @@ Examples (from the repository root):
 """
 
 import argparse
+import csv
 import json
 import math
 import os
@@ -91,6 +102,10 @@ EXCESS_STATS = {f"{stat}_excess": (f"{suffix}_excess", f"{title}\n(above noise)"
 E_BETA_FILE = "pop_current_e_beta.txt"
 # its near-Hopf penalty (NEAR_HOPF_FILE there)
 NEAR_HOPF_FILE = "pop_current_near_hopf.txt"
+# and its firing-rate penalty (RATES_FILE there)
+RATES_FILE = "pop_current_rates_penalty.txt"
+# a generation folder has one of these once the generation is finished
+FINISHED_FILES = ("gen_info.json", "cmaes_state.json", "fit_state.json")
 
 
 # ----------------------------------------------------------------------------
@@ -105,13 +120,52 @@ def split_inputs(inputs):
         inputs = inputs[:-1]
     short_names = {"GA": "GA_data", "CMAES": "CMAES_from_ga", "CMA-ES": "CMAES_from_ga"}
     run_dirs = [short_names.get(name.upper(), name) for name in inputs] or ["GA_data"]
-    return run_dirs, last_gen
+    return [folder for run_dir in run_dirs for folder in search_runs(run_dir)], last_gen
+
+
+def search_runs(run_dir):
+    """The CMA-ES runs of a search folder (CMAES_1, CMAES_2, ...), or `run_dir` itself if it is not one."""
+    if not os.path.isdir(run_dir) or run_folders.generation_folders(run_dir):
+        return [run_dir]
+    numbers = sorted(int(name[6:]) for name in os.listdir(run_dir) if re.fullmatch(r"CMAES_\d+", name))
+    if not numbers and os.path.isdir(os.path.join(run_dir, "Sweep")):
+        raise SystemExit(f"{run_dir}: the search is still at its screen or sweep, there is no CMA-ES generation yet")
+    return [os.path.join(run_dir, f"CMAES_{k}") for k in numbers] or [run_dir]
+
+
+def is_finished(gen_dir):
+    """Whether a generation folder has one of the files written at the end of a generation."""
+    return any(os.path.isfile(os.path.join(gen_dir, name)) for name in FINISHED_FILES)
 
 
 def generation_folders(run_dir, first_gen, last_gen):
-    """Sorted (generation number, folder) pairs for the Gen<g> folders in range."""
-    return sorted((gen, folder) for gen, folder in run_folders.generation_folders(run_dir).items()
-                  if gen >= first_gen and (last_gen is None or gen <= last_gen))
+    """Sorted (generation number, folder) pairs for the Gen<g> folders in range, without the
+    one a run is still working on (the last, if only it lacks the files of a finished generation)."""
+    folders = sorted(run_folders.generation_folders(run_dir).items())
+    if len(folders) > 1 and is_finished(folders[-2][1]) and not is_finished(folders[-1][1]):
+        folders.pop()
+    return [(gen, folder) for gen, folder in folders if gen >= first_gen and (last_gen is None or gen <= last_gen)]
+
+
+def has_distribution_mean(run_dir):
+    """Whether Phenotype1 of every generation is a CMA-ES distribution mean (evaluate_mean)."""
+    if os.path.isfile(os.path.join(run_dir, "cmaes_state.json")):
+        return run_folders.run_setting(run_dir, "cmaes", "evaluate_mean", "true") == "true"
+    if os.path.isfile(os.path.join(run_dir, "fit_state.json")):
+        return run_folders.network_fit_settings(run_dir).get("evaluate_mean", "true") == "true"
+    return False
+
+
+def read_search_spread(run_dir, generations):
+    """(sigma, spread) of a CMA-ES run after each of `generations`, from its progress.csv (NaN if not there)."""
+    path, rows = os.path.join(run_dir, "progress.csv"), {}
+    if os.path.isfile(path):
+        with open(path, newline="") as f:
+            for row in csv.DictReader(f):
+                rows[row.get("generation")] = row      # a generation run again counts with its last row
+    def column(name):
+        return np.array([float(rows.get(str(gen), {}).get(name) or math.nan) for gen in generations])
+    return column("sigma"), column("spread")
 
 
 def read_meg_values(path, recording):
@@ -159,6 +213,7 @@ def read_phenotypes(run_dir, gen_dir):
         scores = [s for s in (data.get("fitness_history") or []) if s is not None and s < PENALTY]
         phenotypes.append({
             "folder": folder,
+            "number": int(match.group(1)),
             "current": current,
             "mean": float(np.mean(scores)) if scores else None,
             "n_scores": len(scores),
@@ -268,18 +323,19 @@ def e_beta_term(folder):
     return float(np.mean(np.where(np.isfinite(ratios), np.maximum(0.0, 1 - ratios), 1.0)))
 
 
-def near_hopf_weight(run_dir):
-    """[fitness] near_hopf_weight from the run's saved config, 0 if it has none."""
+def node_term_weight(run_dir, name):
+    """[fitness] near_hopf_weight or rates_weight (`name`) from the run's saved config, 0 if it has none."""
     path = os.path.join(run_dir, "config_latest.toml")
     if tomllib is None or not os.path.isfile(path):
         return 0.0
     with open(path, "rb") as f:
-        return float(tomllib.load(f).get("fitness", {}).get("near_hopf_weight", 0.0))
+        return float(tomllib.load(f).get("fitness", {}).get(name, 0.0))
 
 
-def near_hopf_term(folder):
-    """A phenotype's near-Hopf penalty (src/model/near_hopf.jl) before its weight, NaN if not saved."""
-    path = os.path.join(folder, NEAR_HOPF_FILE)
+def node_term(folder, file):
+    """A phenotype's near-Hopf (src/model/near_hopf.jl) or firing-rate penalty (src/model/firing_rates.jl),
+    saved in `file`, before its weight. NaN if not saved."""
+    path = os.path.join(folder, file)
     return float(np.loadtxt(path, ndmin=1).mean()) if os.path.isfile(path) else math.nan
 
 
@@ -312,6 +368,7 @@ def summarise_run(run_dir, meg, rank_by, top, first_gen, last_gen):
     rows = []
     evaluations = 0
     medians_only = compares_medians(run_dir)
+    follow_mean = has_distribution_mean(run_dir)
     for gen, gen_dir in generation_folders(run_dir, first_gen, last_gen):
         phenotypes = read_phenotypes(run_dir, gen_dir)
         evaluations += len(phenotypes)
@@ -321,16 +378,20 @@ def summarise_run(run_dir, meg, rank_by, top, first_gen, last_gen):
         scored.sort(key=lambda p: p[rank_by])
         fitnesses = np.array([p[rank_by] for p in scored])
         ranks = list(fitnesses[:top]) + [math.nan] * (top - min(top, len(fitnesses)))
+        # the phenotype whose terms are drawn: the distribution mean in CMA-ES, otherwise the best
+        mean_phenotype = next((p for p in phenotypes if p["number"] == 1), None) if follow_mean else None
+        shown = mean_phenotype or scored[0]
         elite_means = [p["mean"] for p in scored if p["n_scores"] > 1]
 
         terms_best, terms_median, width_best = {}, {}, {}
         for stat, (suffix, _) in STATS.items():
             model_values = [read_values(os.path.join(p["folder"], f"pop_current_{suffix}.txt")) for p in scored]
             terms = [fitness_term(meg[stat], values, medians_only) for values in model_values]
-            terms_best[stat] = terms[0]
+            shown_values = read_values(os.path.join(shown["folder"], f"pop_current_{suffix}.txt"))
+            terms_best[stat] = fitness_term(meg[stat], shown_values, medians_only)
             finite = [t for t in terms if math.isfinite(t)]
             terms_median[stat] = float(np.median(finite)) if finite else math.nan
-            width_best[stat] = width_term(meg[stat], model_values[0])
+            width_best[stat] = width_term(meg[stat], shown_values)
         e_beta_terms = [e_beta_term(p["folder"]) for p in scored]
         finite_e_beta = [t for t in e_beta_terms if math.isfinite(t)]
 
@@ -345,22 +406,32 @@ def summarise_run(run_dir, meg, rank_by, top, first_gen, last_gen):
             "terms_best": terms_best,
             "terms_median": terms_median,
             "width_best": width_best,
-            "e_beta_best": e_beta_terms[0],
-            "near_hopf_best": near_hopf_term(scored[0]["folder"]),
+            "distribution_mean": shown["current"] if mean_phenotype and shown["current"] is not None else math.nan,
+            "e_beta_best": e_beta_term(shown["folder"]),
+            "near_hopf_best": node_term(shown["folder"], NEAR_HOPF_FILE),
+            "rates_best": node_term(shown["folder"], RATES_FILE),
+            "rates_median": finite_median(node_term(p["folder"], RATES_FILE) for p in scored),
             "e_beta_median": float(np.median(finite_e_beta)) if finite_e_beta else math.nan,
-            "aec_best": scored[0]["aec_vs_meg"],
+            "aec_best": shown["aec_vs_meg"],
             "aec_median": finite_median(p["aec_vs_meg"] for p in scored),
-            "pattern_best": scored[0]["pattern_vs_meg"],
+            "pattern_best": shown["pattern_vs_meg"],
             "pattern_median": finite_median(p["pattern_vs_meg"] for p in scored),
-            "scored_pattern_best": scored[0]["pattern_in_fitness"],
+            "scored_pattern_best": shown["pattern_in_fitness"],
             "scored_pattern_median": finite_median(p["pattern_in_fitness"] for p in scored),
-            "ssim_best": scored[0]["ssim_vs_meg"],
+            "ssim_best": shown["ssim_vs_meg"],
             "ssim_median": finite_median(p["ssim_vs_meg"] for p in scored),
             "n_trials": read_values(os.path.join(scored[0]["folder"], "pop_current_burst_duration.txt")).size,
         })
     if not rows:
         return None
+    sigma, spread = read_search_spread(run_dir, [r["gen"] for r in rows])
     return {
+        "follow_mean": follow_mean,
+        "sigma": sigma,
+        "spread": spread,
+        "distribution_mean": np.array([r["distribution_mean"] for r in rows]),
+        "rates_best": np.array([r["rates_best"] for r in rows]),
+        "rates_median": np.array([r["rates_median"] for r in rows]),
         "gen": np.array([r["gen"] for r in rows]),
         "evals": np.array([r["evals"] for r in rows]),
         "ranks": np.array([r["ranks"] for r in rows]),
@@ -395,12 +466,18 @@ def summarise_run(run_dir, meg, rank_by, top, first_gen, last_gen):
 # ----------------------------------------------------------------------------
 
 def draw_main(ax, x, run, colour, label, show_elite_means):
-    """Population band, ranks 2..top, best, running best and (optionally) elite means."""
+    """Population band, ranks 2..top, best, running best and (optionally) elite means. For
+    CMA-ES: population band, best and, bold, the distribution mean."""
     ax.fill_between(x, run["q25"], run["q75"], color=colour, alpha=0.10, lw=0,
                     label=f"{label} population IQR")
     ax.plot(x, run["median"], color=colour, lw=1, ls=":", label=f"{label} population median")
 
     ranks = run["ranks"]
+    if run["follow_mean"]:
+        ax.plot(x, ranks[:, 0], color=colour, lw=1.1, alpha=0.65, label=f"{label} best of the generation")
+        ax.plot(x, run["distribution_mean"], color=colour, lw=2.8, marker="o" if len(x) <= 40 else None, ms=4,
+                label=f"{label} distribution mean")
+        return
     top = ranks.shape[1]
     for k in range(top - 1, 0, -1):  # worst first so the best sits on top
         fade = 0.65 - 0.4 * (k - 1) / max(top - 2, 1)
@@ -418,13 +495,14 @@ def draw_main(ax, x, run, colour, label, show_elite_means):
                 label=f"{label} best elite mean")
 
 
-def draw_term(ax, x, run, stat, colour, width_weight):
-    """Fitness term of the generation's best phenotype (bold) and the median term (thin);
-    with width terms (width_weight > 0) also the best phenotype's width term (dashed)."""
-    ax.plot(x, run["terms_median"][stat], color=colour, lw=1, alpha=0.5)
-    ax.plot(x, run["terms_best"][stat], color=colour, lw=2)
+def draw_term(ax, x, run, stat, colour, weight, width_weight):
+    """Fitness term of the generation's best phenotype, or of the CMA-ES mean (bold), and the median
+    term (thin), times the statistic's `weight`; with width terms (width_weight > 0) also the
+    same phenotype's width term (dashed)."""
+    ax.plot(x, weight * run["terms_median"][stat], color=colour, lw=1, alpha=0.5)
+    ax.plot(x, weight * run["terms_best"][stat], color=colour, lw=2)
     if width_weight > 0:
-        ax.plot(x, width_weight * run["width_best"][stat], color=colour, lw=1.5, ls="--")
+        ax.plot(x, weight * width_weight * run["width_best"][stat], color=colour, lw=1.5, ls="--")
 
 
 def draw_e_beta(ax, x, run, colour, e_beta_weight):
@@ -536,10 +614,15 @@ def main():
             continue
         label = os.path.basename(os.path.normpath(run_dir)).replace("_data", "")
         best = np.nanargmin(summary["ranks"][:, 0])
+        if np.isfinite(summary["distribution_mean"]).any():
+            means = summary["distribution_mean"][np.isfinite(summary["distribution_mean"])]
+            print(f"{run_dir}: distribution mean {means[:3].mean():.4g} over its first {len(means[:3])} generations, "
+                  f"{means[-3:].mean():.4g} over its last {len(means[-3:])}")
         print(f"{run_dir}: generations {summary['gen'][0]}-{summary['gen'][-1]}, "
               f"best {summary['ranks'][best, 0]:.4g} (gen {summary['gen'][best]})")
         weights, width_weight, e_beta_weight = fitness_settings(run_dir)
-        summary["near_hopf_weight"] = near_hopf_weight(run_dir)
+        summary["near_hopf_weight"] = node_term_weight(run_dir, "near_hopf_weight")
+        summary["rates_weight"] = node_term_weight(run_dir, "rates_weight")
         runs.append((label, RUN_COLOURS[n % len(RUN_COLOURS)], summary, weights, width_weight, e_beta_weight))
     if not runs:
         raise SystemExit("nothing to plot")
@@ -548,7 +631,9 @@ def main():
     has_fc = any(np.isfinite(summary["aec_median"]).any() for _, _, summary, *_ in runs)
     has_e_beta = any(np.isfinite(summary["e_beta_best"]).any() for _, _, summary, *_ in runs)
     show_e_beta = has_e_beta or not has_fc     # a network fit has no E-beta term
-    n_columns = len(STATS) + show_e_beta + 2 * has_fc
+    show_rates = any(summary["rates_weight"] > 0 for _, _, summary, *_ in runs)
+    show_spread = any(np.isfinite(summary["spread"]).any() for _, _, summary, *_ in runs)
+    n_columns = len(STATS) + show_e_beta + show_rates + show_spread + 2 * has_fc
     fig = plt.figure(figsize=(2.8 * n_columns if show_terms else 12, 9 if show_terms else 5.5))
     grid = fig.add_gridspec(2 if show_terms else 1, n_columns,
                             height_ratios=[2.6, 1] if show_terms else [1], hspace=0.35, wspace=0.3)
@@ -571,7 +656,11 @@ def main():
         plain_log_axis(ax)
     ax.set_xlabel(x_label, fontsize=13)
     ax.set_ylabel("Fitness (lower is better)", fontsize=13)
-    ax.set_title(f"Best and top {args.top} per generation (ranked by {args.rank} fitness)", fontsize=13)
+    follow_mean = [summary["follow_mean"] for _, _, summary, *_ in runs]
+    if all(follow_mean):
+        ax.set_title("Distribution mean (CMA-ES's current answer) and best of each generation", fontsize=13)
+    else:
+        ax.set_title(f"Best and top {args.top} per generation (ranked by {args.rank} fitness)", fontsize=13)
     ax.grid(color="0.92", lw=0.8)
     ax.set_axisbelow(True)
     ax.legend(frameon=False, fontsize=8.5, ncol=2, loc="upper right")
@@ -581,9 +670,9 @@ def main():
         any_width = any(width_weight > 0 for *_, width_weight, _ in runs)
         for column, (stat, (suffix, title)) in enumerate(STATS.items()):
             term_ax = fig.add_subplot(grid[1, column])
-            for _, colour, summary, _, width_weight, _ in runs:
+            for _, colour, summary, weights, width_weight, _ in runs:
                 x = summary["gen"] if args.x == "gen" else summary["evals"]
-                draw_term(term_ax, x, summary, stat, colour, width_weight)
+                draw_term(term_ax, x, summary, stat, colour, weights.get(stat, 1.0), width_weight)
             style_term_axis(term_ax, title if stat in used else f"{title}\n(not in fitness)", x_label)
             if meg[stat].size < 2:
                 mark_empty(term_ax, f"no MEG data:\nreal_data_{suffix}.txt\nmissing or unreadable")
@@ -599,7 +688,7 @@ def main():
             e_beta_used = any(e_beta_weight > 0 for *_, e_beta_weight in runs)
             title = "E-beta term" if e_beta_used else "E-beta term\n(not in fitness)"
             if any(summary["near_hopf_weight"] > 0 for _, _, summary, *_ in runs):
-                title += "\ndashed: near-Hopf term (best)"
+                title += "\ndashed: near-Hopf term"
                 for _, colour, summary, *_ in runs:
                     x = summary["gen"] if args.x == "gen" else summary["evals"]
                     e_beta_ax.plot(x, summary["near_hopf_weight"] * summary["near_hopf_best"], "--", color=colour, lw=1.5)
@@ -608,6 +697,26 @@ def main():
                 mark_empty(e_beta_ax, "not saved by this run")
             else:
                 e_beta_ax.set_ylim(bottom=0)
+
+        if show_rates:
+            # linear axis: this term is 0 at plausible rates
+            rates_ax = fig.add_subplot(grid[1, len(STATS) + show_e_beta])
+            for _, colour, summary, *_ in runs:
+                x = summary["gen"] if args.x == "gen" else summary["evals"]
+                weight = summary["rates_weight"]
+                rates_ax.plot(x, weight * summary["rates_median"], color=colour, lw=1, alpha=0.5)
+                rates_ax.plot(x, weight * summary["rates_best"], color=colour, lw=2)
+            style_term_axis(rates_ax, "Firing-rate term", x_label)
+            rates_ax.set_ylim(bottom=0)
+
+        if show_spread:
+            spread_ax = fig.add_subplot(grid[1, len(STATS) + show_e_beta + show_rates])
+            for _, colour, summary, *_ in runs:
+                x = summary["gen"] if args.x == "gen" else summary["evals"]
+                spread_ax.plot(x, summary["spread"], color=colour, lw=2)
+                spread_ax.plot(x, summary["sigma"], "--", color=colour, lw=1.5)
+            style_term_axis(spread_ax, "Search spread (genes 0-1)\ndashed: sigma", x_label)
+            spread_ax.set_ylim(bottom=0)
 
         if has_fc:
             fc_ax = fig.add_subplot(grid[1, n_columns - 2])
@@ -625,15 +734,20 @@ def main():
             if not fc_weights:
                 mark_empty(fc_ax, "not in fitness\n(fc_weight = 0)")
 
-        note = "small panels: the best phenotype's fitness term (bold) and the generation's median term (thin)"
+        shown = "the distribution mean" if all(follow_mean) else \
+                "the best phenotype (CMA-ES: the distribution mean)" if any(follow_mean) else "the best phenotype"
+        note = f"small panels: the fitness term of {shown} (bold) and the generation's median term (thin)"
         if has_fc:
             note += "; dash-dotted: the FC pattern without the regions' overall strengths; dotted: SSIM"
         if any_width:
-            note += "; the best phenotype's width term (dashed)"
+            note += "; its width term (dashed)"
         fig.text(0.5, 0.01, note, ha="center", va="bottom", fontsize=8, color="0.4")
 
     suffix = "" if last_gen is None else f"_to_gen{last_gen}"
-    out = args.out or os.path.join(run_dirs[0], f"fitness_by_gen{suffix}.png")
+    folder = run_dirs[0]
+    if folder not in args.inputs and re.fullmatch(r"CMAES_\d+", os.path.basename(folder)):
+        folder = os.path.dirname(folder)      # a search folder was given: save next to its runs
+    out = args.out or os.path.join(folder, f"fitness_by_gen{suffix}.png")
     fig.savefig(out, dpi=args.dpi, bbox_inches="tight")
     print(f"saved {out}")
     if args.show:
