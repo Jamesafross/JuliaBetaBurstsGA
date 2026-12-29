@@ -1,0 +1,281 @@
+# Tests of the sweep, CMA-ES and the search that combines them. Run by runtests.jl.
+
+@testset "sweep design" begin
+    X = sweep_design(50, 25; seed = 3)
+    @test size(X) == (50, 25) && all(0 .<= X .< 1)
+    # Latin hypercube: one point per bin in every column
+    @test all(j -> sort(floor.(Int, X[:, j] .* 50)) == 0:49, 1:25)
+    @test X == sweep_design(50, 25; seed = 3) != sweep_design(50, 25; seed = 4)
+    @test all(0 .<= sweep_design(20, 3; design = "random") .< 1)
+    @test_throws ArgumentError sweep_design(5, 3; design = "sobol")
+    # a box around a centre, kept inside the bounds; fixed parameters stay at the centre
+    c = [0.5, 0.95, 0.3]
+    Y = sweep_design(40, 3; center = c, width = 0.2, vary = [true, true, false])
+    @test all(0.4 .<= Y[:, 1] .<= 0.6) && all(0.8 .<= Y[:, 2] .<= 1.0) && all(Y[:, 3] .== 0.3)
+
+    cfg = load_config(GA_CONFIG_DIR; use_local = false, args = ["--sweep.num_trials=3",
+          "--sweep.trial_duration_ms=10000", "--sweep.n_samples=4", "--sweep.out_dir=/tmp/x"])
+    s = sweep_settings_from_config(cfg; project_root = "/p")
+    @test s.solver_parameters.num_trials == 3 && s.n_samples == 4 && s.out_dir == "/tmp/x"
+    @test length(s.solver_parameters.time_range) == 10_000 * cfg["solver"]["sampling_rate"] / 1000
+    @test sweep_seed(s, 1) == sweep_seed(s, 2)
+    @test sweep_seed(merge(s, (common_noise = false,)), 1) != sweep_seed(merge(s, (common_noise = false,)), 2)
+    raw = read_config_files(GA_CONFIG_DIR)
+    raw["sweep"]["vary"] = ["κSEE", "nope"]
+    @test_throws ConfigError check_config(raw)
+    c2 = load_config(GA_CONFIG_DIR; use_local = false, args = ["--sweep.vary=[\"κSEE\"]"])
+    @test_throws ArgumentError sweep_settings_from_config(c2; project_root = "/p")  # needs a centre
+
+    # [mutation] and [diversity]: missing keys give the GA's original settings
+    raw = read_config_files(GA_CONFIG_DIR)
+    delete!(raw, "mutation"); delete!(raw, "diversity"); delete!(raw, "ranking")
+    s = ga_settings_from_config(check_config(raw); project_root = "/x")
+    @test s.mutation == DEFAULT_MUTATION_SETTINGS
+    @test s.diversity == DEFAULT_DIVERSITY_SETTINGS
+    @test s.ranking == DEFAULT_RANKING_SETTINGS
+    s = ga_settings_from_config(load_config(GA_CONFIG_DIR; use_local = false, args = ["--ranking.n_sigmas=1.5"]);
+                                project_root = "/x")
+    @test s.ranking.n_sigmas == 1.5
+    c3 = load_config(GA_CONFIG_DIR; use_local = false,
+                     args = ["--mutation.strength=0.12", "--diversity.n_local_random=5"])
+    s = ga_settings_from_config(c3; project_root = "/x")
+    @test s.mutation.strength == 0.12 && s.diversity.n_local_random == 5
+    @test_throws ConfigError load_config(GA_CONFIG_DIR; use_local = false,
+                                         args = ["--diversity.n_local_random=500"])
+    @test_throws ConfigError load_config(GA_CONFIG_DIR; use_local = false,
+                                         args = ["--mutation.stagnation_hard=2"])
+end
+
+@testset "rhythm measures of a sweep" begin
+    # noise around a 20 Hz and around a 60 Hz rhythm
+    fs, seconds = 200.0, 60
+    rhythm(hz) = permutedims(sin.(2π * hz .* (1:round(Int, fs * seconds)) ./ fs) .+ 0.5 .* randn(Xoshiro(1), round(Int, fs * seconds)))
+    params = first(load_phenotype_parameters(joinpath(@__DIR__, "..", "config", "nodes", "three_populations.json")))
+    beta, gamma = rhythm_measures(params, rhythm(20), fs), rhythm_measures(params, rhythm(60), fs)
+    @test keys(beta) == RHYTHM_MEASURES
+    @test beta.peak_frequency ≈ 20 && beta.beta_share > 0.7
+    @test gamma.peak_frequency ≈ 60 && gamma.beta_share < 0.2
+    @test 0 < beta.decay_rate < 20
+end
+
+@testset "CMA-ES" begin
+    # reflection into the gene box
+    @test reflect_into_unit(0.3) == 0.3 && reflect_into_unit(1.0) == 1.0 && reflect_into_unit(0.0) == 0.0
+    @test reflect_into_unit(1.2) ≈ 0.8 && reflect_into_unit(-0.1) ≈ 0.1 && reflect_into_unit(2.3) ≈ 0.3
+    @test all(x -> 0 <= reflect_into_unit(x) <= 1, -5:0.37:5)
+
+    # Hansen's default settings
+    p = cmaes_parameters(25)
+    @test p.λ == default_cmaes_population(25) == 13 && p.μ == 6
+    @test sum(p.weights) ≈ 1 && issorted(p.weights; rev = true)
+    @test 1 < p.μ_eff < p.μ
+    @test 0 < p.c_1 + p.c_μ < 1 && 0 < p.c_σ < 1 && 0 < p.c_c < 1
+    @test_throws ArgumentError cmaes_parameters(25, 1)
+
+    # it finds the minimum of an ill-conditioned quadratic in 25-d (inside the box)
+    target = range(0.2, 0.8; length = 25)
+    scales = exp10.(range(0, 2; length = 25))     # axis scales 1 to 100
+    f(genes) = sum(scales .* (genes .- target) .^ 2)
+    state = initial_cmaes_state(fill(0.5, 25), 0.3)
+    rng = Xoshiro(1)
+    for _ in 1:600
+        X = sample_candidates(state, p.λ, rng)
+        fitnesses = [f(reflect_into_unit.(x)) for x in eachcol(X)]
+        update_cmaes!(state, X, sortperm(fitnesses), p)
+        spread_in_genes(state) < 1e-8 && break
+    end
+    @test maximum(abs.(reflect_into_unit.(state.mean) .- target)) < 1e-4
+    @test axis_ratio(state) > 3          # it learnt the different scales
+    # a minimum on the edge of the box is reached through the reflection
+    edge_target = [0.0; fill(0.5, 4); 1.0]
+    g(genes) = sum(abs2, genes .- edge_target)
+    p6 = cmaes_parameters(6)
+    state = initial_cmaes_state(fill(0.5, 6), 0.3)
+    for _ in 1:300
+        X = sample_candidates(state, p6.λ, rng)
+        update_cmaes!(state, X, sortperm([g(reflect_into_unit.(x)) for x in eachcol(X)]), p6)
+    end
+    @test maximum(abs.(reflect_into_unit.(state.mean) .- edge_target)) < 1e-3
+
+    # ranking: fully scored by fitness, then early-stopped by partial fitness, then failed
+    P = PENALTY_FITNESS
+    fitnesses = [3.0, P, 1.0, P, P, 2.0]
+    partials  = [2.9, 9.0, 1.1, 5.0, NaN, NaN]
+    stopped   = [false, true, false, true, false, false]
+    @test cmaes_ranking(fitnesses, partials, stopped) == [3, 6, 1, 4, 2, 5]
+
+    # only fully scored candidates are parents
+    w, μ_eff = parent_weights(p, 3)
+    @test length(w) == 3 && sum(w) ≈ 1 && μ_eff < p.μ_eff
+    @test parent_weights(p, 100) == (p.weights, p.μ_eff) && length(parent_weights(p, 0)[1]) == 1
+    state = initial_cmaes_state(fill(0.5, 25), 0.3)
+    X = sample_candidates(state, p.λ, Xoshiro(4))
+    update_cmaes!(state, X, collect(1:p.λ), p; n_scored = 2)
+    @test state.mean ≈ X[:, 1:2] * parent_weights(p, 2)[1]
+    # sigma is capped
+    state = initial_cmaes_state(fill(0.5, 25), 0.49)
+    update_cmaes!(state, 0.5 .+ 3 .* randn(Xoshiro(5), 25, p.λ), collect(1:p.λ), p; max_sigma = 0.5)
+    @test state.sigma <= 0.5
+
+    # start = "ga_best": the best phenotype of the last finished GA generation
+    ga = mktempdir()
+    for g in (3, 12)
+        mkpath(joinpath(ga, "Gen$g"))
+        write(joinpath(ga, "Gen$g", "gen_info.json"), "{\"top_min\": {\"index\": $(g == 12 ? 7 : 2)}}")
+    end
+    mkpath(joinpath(ga, "Gen13"))      # unfinished: no gen_info.json
+    @test best_ga_phenotype_file(ga) == joinpath(ga, "Gen12", "Phenotype7", "phenotype7.json")
+    @test_throws ArgumentError best_ga_phenotype_file(mktempdir())
+
+    # the state saves and loads back exactly
+    state = initial_cmaes_state(rand(Xoshiro(2), 25), 0.2)
+    X = sample_candidates(state, p.λ, Xoshiro(3))
+    update_cmaes!(state, X, collect(1:p.λ), p)
+    path = joinpath(mktempdir(), "state.json")
+    save_cmaes_state(path, state; generation = 7, settings_id = cmaes_settings_id())
+    loaded, generation, settings_id = load_cmaes_state(path)
+    @test generation == 7 && settings_id == cmaes_settings_id()
+    @test loaded.mean == state.mean && loaded.covariance == state.covariance
+    @test loaded.sigma == state.sigma && loaded.path_c == state.path_c &&
+          loaded.path_sigma == state.path_sigma && loaded.updates == state.updates == 1
+
+    # settings from [cmaes]
+    cfg = load_config(GA_CONFIG_DIR; use_local = false)
+    s = cmaes_settings_from_config(cfg; project_root = "/p")
+    @test s.population_size == 60 && s.out_dir == "/p/CMAES_from_ga" && s.sigma0 == 0.04
+    # start = "ga_best" with no GA run falls back to the centre, with a warning
+    @test s.start == fill(0.5, 25) && s.start_file == ""
+    c0 = load_config(GA_CONFIG_DIR; use_local = false, args = ["--cmaes.population_size=0"])
+    @test cmaes_settings_from_config(c0; project_root = "/p").population_size == 13
+    @test s.solver_parameters.num_trials == cfg["ga"]["num_trials"]
+    cfg = load_config(GA_CONFIG_DIR; use_local = false,
+                      args = ["--cmaes.population_size=20", "--cmaes.num_trials=6"])
+    s = cmaes_settings_from_config(cfg; project_root = "/p")
+    @test s.population_size == 20 && s.solver_parameters.num_trials == 6
+    raw = read_config_files(GA_CONFIG_DIR)
+    raw["cmaes"]["sigma0"] = 0.0
+    @test_throws ConfigError check_config(raw)
+    raw["cmaes"]["sigma0"] = 0.3; raw["cmaes"]["population_size"] = 2
+    @test_throws ConfigError check_config(raw)
+end
+
+@testset "stagnation warning" begin
+    # the distribution mean's fitness in James's Search_three (29 Dec 2026, read off its plot), which went nowhere
+    fitness = [4.3, 5.5, 5.4, 5.3, 5.6, 5.0, 5.3, 5.4, 4.5, 4.5, 4.5, 4.35, 3.45, 4.3, 5.7, 4.25, 4.3, 4.85, 5.1, 4.9, 3.9, 4.1,
+               3.85, 4.65, 4.15, 4.0, 4.65, 4.9, 5.15, 4.4, 4.25, 4.35, 4.75, 4.25, 4.1]
+    growing, shrinking = range(0.08, 0.11, 35), range(0.1, 0.02, 35)
+    @test is_stagnating(fitness, growing, 10) && !is_stagnating(fitness[1:20], growing[1:20], 10)
+    @test !is_stagnating(fitness, shrinking, 10)                    # flat but closing in: converging
+    @test !is_stagnating(fitness, growing, 0) && !is_stagnating(fitness[1:19], growing[1:19], 10)
+    @test !is_stagnating(range(9.0, 5.0, 35), growing, 10)          # still improving
+    @test is_stagnating(fill(NaN, 20), fill(0.1, 20), 10)
+    # from progress.csv: a generation run again counts once, a failed mean not at all
+    dir = mktempdir()
+    rows = [(generation = g, mean_fitness = f, median_this_gen = f, spread = s) for (g, f, s) in zip(1:35, fitness, growing)]
+    foreach(row -> append_progress_csv(joinpath(dir, "progress.csv"), row), [rows[1:35]; rows[35]])
+    @test occursin("not improving", stagnation_warning(dir, 35, 10)) && isempty(stagnation_warning(dir, 20, 10))
+    @test isempty(stagnation_warning(dir, 35, 0))
+    append_progress_csv(joinpath(dir, "progress.csv"), (generation = 36, mean_fitness = PENALTY_FITNESS, median_this_gen = 5.0, spread = 0.11))
+    @test occursin("not improving", stagnation_warning(dir, 36, 10))
+end
+
+@testset "CMA-ES from a run folder" begin
+    root = mktempdir()
+    run_dir = mkpath(joinpath(root, "CMAES_old"))
+    write(joinpath(run_dir, "config_latest.toml"), "[solver]\ndt = 0.02\ntrial_duration_ms = 8000.0\n[cmaes]\nnum_trials = 7\n")
+    load(args...) = load_config(GA_CONFIG_DIR; use_local = false, args = collect(args))
+    @test started_from_run("CMAES_old", root) == run_dir
+    @test started_from_run("CMAES_old/generations/Gen1", root) === nothing
+    @test started_from_run("ga_best", root) === nothing && started_from_run("", root) === nothing
+    cfg = keep_trials_of_run!(load(), run_dir)
+    @test cfg["solver"]["dt"] == 0.02 && cfg["solver"]["trial_duration_ms"] == 8000 && cfg["cmaes"]["num_trials"] == 0
+    write(joinpath(run_dir, "cmaes_state.json"), "{}")             # now it is a CMA-ES run
+    @test keep_trials_of_run!(load(), run_dir)["cmaes"]["num_trials"] == 7
+    args = ["--cmaes.num_trials=3", "--solver.dt=0.01"]
+    cfg = keep_trials_of_run!(load(args...), run_dir; args)
+    @test cfg["cmaes"]["num_trials"] == 3 && cfg["solver"]["dt"] == 0.01
+    # search.jl: settings_from, or else the run it starts from
+    @test search_settings_run(load(), root) === nothing
+    @test search_settings_run(load("--search.start=CMAES_old"), root) == run_dir
+    @test search_settings_run(load("--search.settings_from=CMAES_old", "--search.start=x.json"), root) == run_dir
+    @test_throws ArgumentError search_settings_run(load("--search.settings_from=nothing_here"), root)
+    @test keep_trials_of_run!(load(), run_dir; carried_on = true)["cmaes"]["num_trials"] == 7
+    # a new fit from an old run gets today's firing-rate settings and weights, but that run's statistics
+    fitness_from(saved, args...) = begin
+        write(joinpath(run_dir, "config_latest.toml"), "[fitness]\n" * saved)
+        cfg = load(args...)
+        today = deepcopy(cfg["fitness"])
+        keep_settings_of_run!(cfg, run_dir; args)
+        update_old_fitness!(cfg, run_dir, today; args)["fitness"]
+    end
+    stats = "stats = [\"duration\", \"power\", \"num_bursts\", \"power_excess\"]\nweights = [1.0, 1.0, 1.0, 0.7]\n"
+    fitness = fitness_from(stats)
+    @test fitness["weights"] == [0.5, 1.0, 0.5, 0.7] && length(fitness["stats"]) == 4
+    @test fitness["rates_weight"] == 1 && fitness["min_rate"] == 1
+    # one that has the term but not the floor keeps its weight for the term
+    @test (f = fitness_from(stats * "rates_weight = 2.0\n"); f["rates_weight"] == 2 && f["min_rate"] == 1)
+    # one that has them all is followed; the command line wins
+    fitness = fitness_from(stats * "rates_weight = 0.0\nmin_rate = 0.0\n")
+    @test fitness["weights"] == [1.0, 1.0, 1.0, 0.7] && fitness["rates_weight"] == 0 && fitness["min_rate"] == 0
+    @test fitness_from("", "--fitness.weights=[1.0, 2.0, 3.0]")["weights"] == [1.0, 2.0, 3.0]
+end
+
+@testset "search: screen and starts" begin
+    n_genes = length(fitted_params())
+    chromosomes = rand(MersenneTwister(2), 60, n_genes)
+    options = (near_hopf_weight = 1.0, near_hopf_decay_rate = 3.0, e_beta_band = (13.0, 30.0),
+               rates_weight = 1.0, max_rate_E = 10.0, max_rate_S = 20.0)
+    penalty(genes) = (p = from_chromosome_phenotype(genes, 0); near_hopf_of(p; options) + rates_penalty_of(p; options))
+    kept = screen_design(chromosomes, 10; options, io = devnull)
+    @test size(kept) == (10, n_genes)
+    @test penalty.(eachrow(kept)) == sort(penalty.(eachrow(chromosomes)))[1:10]
+    @test_throws ArgumentError screen_design(chromosomes, 10; options = (near_hopf_weight = 0.0,), io = devnull)
+    # best first, leaving out nodes too close to a better one
+    genes = [fill(0.5, 4), fill(0.51, 4), fill(0.9, 4), fill(0.1, 4)]
+    @test distinct_best([1.0, 2.0, 4.0, 3.0], genes, 3, 0.2) == [1, 4, 3]
+    @test distinct_best([1.0, 2.0, 4.0, 3.0], genes, 2, 0.0) == [1, 2]
+    @test distinct_best([1.0, 2.0], genes[1:2], 2, 0.2) == [1]
+    # the score of a CMA-ES run: its last three generations up to the one asked for
+    d = mktempdir()
+    write(joinpath(d, "progress.csv"), "generation,mean_fitness,median_this_gen\n1,9,9\n2,6,7\n3,5,7\n4,4,7\n5,1,7\n")
+    @test cmaes_score(d, 4) == 5 && cmaes_score(d, 1) == 9
+    write(joinpath(d, "progress.csv"), "generation,mean_fitness,median_this_gen\n1,NaN,9\n2,NaN,7\n")
+    @test cmaes_score(d, 2) == 8
+end
+
+@testset "search: progress" begin
+    solver(trials, seconds) = SolverParameters(0.01, (0.0, 1000.0 * seconds), 0.0:2.0:(1000.0 * seconds - 2), trials)
+    settings = (start = "", n_starts = 2, first_generations = 3)
+    sweep = (n_screen = 40, n_samples = 10, solver_parameters = solver(2, 5))
+    cmaes = (num_generations = 5, population_size = 4, evaluate_mean = true, solver_parameters = solver(2, 10))
+    stages = search_stages(settings, sweep, cmaes)
+    @test [stage.kind for stage in stages] == [:screen, :sweep, :cmaes, :cmaes, :cmaes]
+    @test [stage.steps for stage in stages] == [40, 10, 15, 15, 10]        # 3 generations of 4 + the mean, then 2 more
+    @test [stage.cost for stage in stages] == [SCREEN_COST, 10, 20, 20, 20]
+    @test length(search_stages(merge(settings, (; start = "a,b,c")), sweep, cmaes)) == 4
+    @test only(search_stages(merge(settings, (; start = "a")), sweep, cmaes)).steps == 25    # one start: all generations
+    file = joinpath(mktempdir(), "progress")
+    progress = SEARCH_PROGRESS[] = SearchProgress(stages; file)
+    try
+        @test isnan(seconds_left(progress))
+        enter_stage!(progress, 1)
+        @test occursin("screen, 0 of 40", read(file, String)) && occursin("not known", read(file, String))
+        Threads.@threads for _ in 1:40; progress_step!(); end
+        @test stages[1].done == 40 && progress_fraction(progress) ≈ 100 / 1000
+        @test progress.work[:screen] == 39 * SCREEN_COST          # the first one, slow from compiling, is not used for the speed
+        # carried on: 5 nodes done before count as progress, not as speed
+        enter_stage!(progress, 4; done = 5)
+        progress.work = Dict(:cmaes => 40.0); progress.seconds = Dict(:cmaes => 4.0)
+        @test progress_fraction(progress) ≈ (100 + 100 + 300 + 100) / 1000
+        @test seconds_left(progress) ≈ (200 + 200) / 10
+        @test occursin("CMA-ES start 2 of 2, generation 2 of 3", progress_line_of(progress))
+        set_progress_warning!("NOT IMPROVING")
+        @test occursin("NOT IMPROVING", progress_line_of(progress))
+        enter_stage!(progress, 6)
+        @test occursin("100%  finished", read(file, String)) && isempty(progress.warning)
+        progress_step!()                                          # after the end: nothing to count
+    finally
+        SEARCH_PROGRESS[] = nothing
+    end
+    @test progress_step!() === nothing && print_progress(devnull) === nothing
+end

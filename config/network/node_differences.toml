@@ -1,4 +1,4 @@
-# scripts/node_differences.jl: one coupling and velocity ([coupling]), with
+# scripts/network/node_differences.jl: one coupling and velocity ([coupling]), with
 # slightly different regions. Run length, trials and bursts are those of [sweep].
 
 [node_differences]

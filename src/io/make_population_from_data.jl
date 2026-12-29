@@ -33,7 +33,7 @@ end
     population_to_carry_on(run_dir, gen, pop_size) -> Vector{Phenotype}
 
 The saved generation `gen` of a run, ready to be scored again as the next
-generation (restart.jl and pipeline.jl):
+generation (restart.jl):
 
 - extra copies of a phenotype, possible in generations saved before
   duplicates were prevented, are swapped for random phenotypes;

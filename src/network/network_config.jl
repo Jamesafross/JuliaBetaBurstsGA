@@ -1,6 +1,6 @@
 # config/network: the settings of the network simulations and the functional
 # connectivity analysis. It is checked the same way as the GA settings in config/ga (see
-# src/io/load_config.jl): unknown keys, wrong types and out-of-range values
+# src/settings/load_config.jl): unknown keys, wrong types and out-of-range values
 # stop the run with a list of every problem, and any key can be overridden
 # on the command line with --section.key=value.
 
@@ -43,15 +43,6 @@ const NETWORK_CONFIG_SCHEMA = Dict{String,Vector{ConfigKey}}(
         ConfigKey("to_excitatory", Float64, 1.0; check = >=(0), rule = "≥ 0"),
         ConfigKey("to_inhibitory", Float64, 0.0; check = >=(0), rule = "≥ 0"),
         ConfigKey("coupling_step_ms", Float64, 0.1; check = >(0), rule = "> 0"),
-    ],
-    "inhibitory_plasticity" => [
-        # each region tunes its η_0E or κSEI to a target excitatory rate (see network_plasticity.jl)
-        ConfigKey("enabled", Bool, false),
-        ConfigKey("rule", String, "inhibition"; check = in(("excitability", "inhibition")),
-                  rule = "\"excitability\" (tunes η_0E) or \"inhibition\" (tunes κSEI)"),
-        ConfigKey("learning_rate", Float64, 0.0; check = >=(0), rule = "≥ 0 (0 = the rule's default)"),
-        ConfigKey("target_rate_hz", Float64, 0.0; check = >=(0), rule = "≥ 0 (0 = the uncoupled region's own rate)"),
-        ConfigKey("burn_in_ms", Float64, 60_000.0; check = >=(4000), rule = "≥ 4000"),
     ],
     "simulation" => [
         ConfigKey("dt", Float64, 0.01; check = >(0), rule = "> 0"),
@@ -186,40 +177,11 @@ const NETWORK_CONFIG_SCHEMA = Dict{String,Vector{ConfigKey}}(
 """
     check_network_config(raw) -> Dict
 
-Check the parsed network settings against `NETWORK_CONFIG_SCHEMA`, fill in
-defaults, and throw a `ConfigError` listing every problem.
+Check the parsed network settings against `NETWORK_CONFIG_SCHEMA` (see `check_against_schema`)
+and the rules between keys. Throws a `ConfigError` listing every problem.
 """
 function check_network_config(raw::AbstractDict)
-    problems = String[]
-    for section in keys(raw)
-        haskey(NETWORK_CONFIG_SCHEMA, section) || push!(problems,
-            "unknown section [$section] (known: $(join(sort(collect(keys(NETWORK_CONFIG_SCHEMA))), ", ")))")
-    end
-    checked = Dict{String,Any}()
-    for (section, schema) in NETWORK_CONFIG_SCHEMA
-        given = get(raw, section, Dict{String,Any}())
-        known_names = [key.name for key in schema]
-        for name in keys(given)
-            name in known_names || push!(problems, "unknown key $section.$name (known: $(join(known_names, ", ")))")
-        end
-        values = Dict{String,Any}()
-        for key in schema
-            if !haskey(given, key.name)
-                key.default === REQUIRED ? push!(problems, "missing required key $section.$(key.name)") :
-                                           (values[key.name] = deepcopy(key.default))
-                continue
-            end
-            value = _convert(key.type, given[key.name])
-            if value === nothing
-                push!(problems, "$section.$(key.name) = $(repr(given[key.name])) should be $(key.type)")
-            elseif !key.check(value)
-                push!(problems, "$section.$(key.name) = $(repr(value)) must be $(key.rule)")
-            else
-                values[key.name] = value
-            end
-        end
-        checked[section] = values
-    end
+    checked, problems = check_against_schema(drop_removed_settings!(raw), NETWORK_CONFIG_SCHEMA)
     if isempty(problems)
         h = checked["heterogeneity"]
         length(h["spread"]) == length(h["spread_parameters"]) ||
@@ -257,8 +219,6 @@ function check_network_config(raw::AbstractDict)
         end
         isempty(f["regional_parameters"]) || f["fixed_coupling"] ||
             push!(problems, "fit: regional_parameters are fitted at one coupling and velocity, so set fixed_coupling = true")
-        isempty(f["regional_parameters"]) || !checked["inhibitory_plasticity"]["enabled"] ||
-            push!(problems, "fit: regional_parameters cannot be combined with inhibitory_plasticity, which tunes the regions itself")
         isempty(f["regional_stats"]) || !isempty(f["regional_parameters"]) ||
             push!(problems, "fit: regional_stats only counts in a fit region by region, so set regional_parameters too")
         length(f["regional_weights"]) in (0, length(f["regional_stats"])) ||
@@ -308,15 +268,6 @@ function network_settings_from_config(config::AbstractDict; duration_ms = config
         sampling_rate = simulation["sampling_rate"])
 end
 
-"""The `HomeostaticPlasticity` described by a checked network config (target rate from Hz to per ms)."""
-function plasticity_from_config(config::AbstractDict)
-    p = config["inhibitory_plasticity"]
-    return HomeostaticPlasticity(;
-        enabled = p["enabled"], rule = p["rule"], burn_in_ms = p["burn_in_ms"],
-        learning_rate = p["learning_rate"] == 0 ? PLASTICITY_RULES[p["rule"]].learning_rate : p["learning_rate"],
-        target_rate = p["target_rate_hz"] == 0 ? nothing : p["target_rate_hz"] / 1000)
-end
-
 """
     check_parameter_names(config, names)
 
@@ -364,6 +315,7 @@ function load_phenotype_parameters(path::AbstractString)
         path = json_files[argmin(mean_fitness.(json_files))]
     end
     phenotype = JSON3.read(read(path, String))
+    check_no_adaptation(get(phenotype.params, :κAE, 0))
     # S's parameters are not in files from before it existed
     params = MassModelParameters(; (name => Float64(phenotype.params[name])
                                     for name in ALL_PARAMS

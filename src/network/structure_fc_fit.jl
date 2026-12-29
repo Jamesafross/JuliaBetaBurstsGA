@@ -1,7 +1,7 @@
 # Fitting the network's beta functional connectivity (FC) to a target
 # matrix with CMA-ES: the structural connectome (by default), the MEG FC, or
 # the resting-state fMRI FC saved with the connectome (fc.csv, e.g. MICA-MICs
-# from scripts/download_mica_mics.jl).
+# from scripts/network/download_mica_mics.jl).
 #
 # This is a separate optimisation from network_fit.jl, which fits the burst
 # statistics. Here a candidate's score is only how similar its beta
@@ -56,11 +56,11 @@ fitness uses. Throws if the fit targets a matrix that isn't there.
 function fc_targets(settings, structure::AbstractMatrix, meg_aec, fmri_fc = nothing)
     if settings.target == "meg" && meg_aec === nothing
         throw(ArgumentError("[fc_fit] target = \"meg\" needs the MEG beta AEC " *
-                            "(run scripts/meg_functional_connectivity.jl, see [analysis] meg_fc)"))
+                            "(run scripts/meg/meg_functional_connectivity.jl, see [analysis] meg_fc)"))
     end
     if settings.target == "fmri" && fmri_fc === nothing
         throw(ArgumentError("[fc_fit] target = \"fmri\" needs fc.csv in the connectome folder " *
-                            "(made by scripts/download_mica_mics.jl; see [connectome] dir)"))
+                            "(made by scripts/network/download_mica_mics.jl; see [connectome] dir)"))
     end
     if fmri_fc !== nothing && size(fmri_fc) != size(structure)
         throw(ArgumentError("the fMRI FC is $(size(fmri_fc, 1)) regions, the connectome $(size(structure, 1))"))
@@ -108,23 +108,19 @@ end
     score_fc_candidate(candidate, setup; seed) -> NamedTuple
 
 Simulate one candidate and compare its beta AEC with the targets. Returns
-`(aec, comparisons, fitness, err, learned_parameter)` (the last as in
-`simulate_candidate`); on failure `aec` is `nothing`, the
+`(aec, comparisons, fitness, err)`; on failure `aec` is `nothing`, the
 fitness is `PENALTY_FITNESS` and `err` says why.
 """
 function score_fc_candidate(candidate::NetworkCandidate, setup; seed)
-    failed(reason) = (aec = nothing, comparisons = Dict{String,Float64}(), fitness = PENALTY_FITNESS, err = reason,
-                      learned_parameter = nothing)
-    output, learned_parameter = simulate_candidate(candidate, setup.connectome, setup.weights, setup.network_settings,
-                                setup.settings; seed)
+    failed(reason) = (aec = nothing, comparisons = Dict{String,Float64}(), fitness = PENALTY_FITNESS, err = reason)
+    output = simulate_candidate(candidate, setup.connectome, setup.weights, setup.network_settings, setup.settings; seed)
     output === nothing && return failed("simulation blew up")
     aec = candidate_beta_aec(output, number_of_regions(setup.connectome),
                              setup.network_settings.sampling_rate, setup.fc;
                              bold_tr_s = setup.settings.target == "fmri" ? get(setup.settings, :bold_tr_s, 0) : 0)
     comparisons = compare_fc(aec, setup.targets, setup.settings)
     fitness = fc_fitness(comparisons, setup.settings)
-    return (; aec, comparisons, fitness, err = fitness < PENALTY_FITNESS ? nothing : "FC similarity not finite",
-            learned_parameter)
+    return (; aec, comparisons, fitness, err = fitness < PENALTY_FITNESS ? nothing : "FC similarity not finite")
 end
 
 """
@@ -174,18 +170,12 @@ function evaluate_fc_generation(candidates_x::Vector{Vector{Float64}}, gen_dir::
         catch e
             log_info("FC fit gen $gen candidate $i FAILED: $(sprint(showerror, e))")
             (aec = nothing, comparisons = Dict{String,Float64}(), fitness = PENALTY_FITNESS,
-             err = "failed: $(first(sprint(showerror, e), 100))", learned_parameter = nothing)
+             err = "failed: $(first(sprint(showerror, e), 100))")
         end
     end
     println(io, "  done in $(round(elapsed / 60; digits = 1)) min"); flush(io)
     for i in 1:n
         save_fc_candidate(joinpath(gen_dir, "Phenotype$(i)"), i, candidates[i], candidates_x[i], results[i], gen)
-        learned_parameter = results[i].learned_parameter
-        if learned_parameter !== nothing
-            save_learned_parameter(joinpath(gen_dir, "Phenotype$(i)", "learned_parameter.csv"),
-                                    learned_parameter, setup.connectome.labels)
-            log_info("FC fit gen $gen candidate $i: $(describe_learned_parameter(learned_parameter))")
-        end
         problem = results[i].err === nothing ? "" : "  [$(results[i].err)]"
         line = "  $(lpad(i, 3))  fitness $(rpad(fmt(results[i].fitness), 8)) " *
                "$(fmt_comparisons(results[i].comparisons))$problem\n       $(fmt_candidate(candidates[i]))"
@@ -208,7 +198,7 @@ fc_fit_settings_id(genes::Vector{FitGene}, settings) =
 """
     save_fc_fit_reference(out_dir, connectome, targets, settings)
 
-Write what scripts/plot_fc.py needs next to the candidates:
+Write what scripts/network/plot_fc.py needs next to the candidates:
 `region_labels.txt`, `structure.csv` (the scaled structural weights),
 `meg_beta_aec.csv` and `fmri_fc.csv` (if there are) and `fc_target.txt`
 (what the fit targets: "structure", "meg" or "fmri").
@@ -242,9 +232,8 @@ function run_fc_fit!(setup; io::IO = stdout)
     settings, genes = setup.settings, setup.genes
     params = fit_cmaes_parameters(settings, length(genes))
     settings_id = fc_fit_settings_id(genes, settings)
-    add_plasticity_to_settings_id!(settings_id, settings.inhibitory_plasticity)
     state, first_gen = resume_or_start_fit(setup, settings_id; name = "FC fit",
-        other_settings_message = "was saved with other genes, another objective or other inhibitory plasticity; use a new --fc_fit.out_dir")
+        other_settings_message = "was saved with other genes or another objective; use a new --fc_fit.out_dir")
     setup = keep_start_params_of_fit(setup, first_gen; name = "FC fit")
     save_fc_fit_reference(settings.out_dir, setup.connectome, setup.targets, settings)
 

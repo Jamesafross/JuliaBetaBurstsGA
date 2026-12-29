@@ -1,54 +1,102 @@
 #!/usr/bin/env bash
-# `ga`: run this project's scripts by short name, from any folder.
+# `ga`: one command for everything in this project, from any folder.
+# (Without installing it, `./run` in the project folder is the same command.)
 #
-#   ga run main                       main.jl: a new GA run from a random population
-#   ga run main 70                    carry on the GA from GA_data/Gen70 (restart.jl 71)
-#   ga run main latest                carry on from the last finished generation
-#   ga run network [GEN]              network_fit.jl from the best phenotype of GA_data/Gen<GEN>
-#   ga run network_single [GEN]       network.jl: one network run of that phenotype
-#   ga run cmaes [GEN]                cmaes.jl started at the best phenotype of GA_data/Gen<GEN>
-#   ga run fc_fit [GEN]               fc_fit.jl: fit the network's FC to the connectome from
-#                                     the best phenotype of GA_data/Gen<GEN>
-#                                     (network, network_single, cmaes, fc_fit: GEN defaults to the
-#                                     last finished generation)
-#   ga run restart 71                 restart.jl 71 (as before: re-scores Gen70 as Gen71)
-#   ga run make_meg_reference data    scripts/make_meg_reference.jl data
-#   ga run plot_violins 40            scripts/plot_violins.py 40 (with python3)
-#   ga run main --ga.mode=nsga2       --section.key=value overrides pass straight on
-#   ga test                           test/runtests.jl
-#   ga test email                     scripts/send_test_email.jl
-#   ga list                           every name `ga run` knows
-#   ga julia                          Julia REPL with this project's packages
-#   ga setup                          install / update the project's packages
-#   ga where                          print the repository folder
+# Run something by its name:
+#   ga NAME [ARGS] [--section.key=value ...]
+#   ga main                     a new GA run
+#   ga main latest              carry on the GA from its last finished generation (or a number: ga main 70)
+#   ga search --search.start=CMAES_three_slow
+#   ga network_fit 70           fit the network, from the best node of GA generation 70 (default: the last)
+#   ga plot_fitness Search_three
+#   ga list [WORD]              every name with what it does (or only those with WORD in it)
+#   ga help NAME                how to use one of them
 #
-# Every command runs inside the repository folder, whatever folder you type it
-# in, so GA_data/, config/ and paths like GA_data/Gen40 mean the same as
-# with ./run. Give your own files as absolute paths (or ~/...).
+# Long runs, in the background (they carry on when the terminal closes):
+#   ga bg NAME [ARGS]           start it, on three quarters of the cores and at low priority
+#                               (with --name=X to call it X, for two runs of the same program)
+#   ga jobs                     the background runs: still going or not, and how far
+#   ga log [NAME]               follow its output (Ctrl-C stops the following, not the run)
+#   ga progress [NAME]          how far a search is, kept up to date on one line
+#   ga stop NAME                stop it; the same `ga bg` command carries it on
+#                               (log and progress without NAME: the one started last)
 #
-# Julia scripts run as `julia -t auto --project=<repo>`: the packages come
-# from this repository's Project.toml / Manifest.toml, not your global Julia.
+# The project itself:
+#   ga setup                    install or update the Julia packages
+#   ga test [TOPIC ...]         run the tests, all or some (model settings bursts threshold fitness ga search network)
+#   ga test email               send a test email with the [email] settings
+#   ga julia                    a Julia prompt with the project's packages
+#   ga where                    the project folder
 #
-# Install with ./install.sh (puts a link to this file in ~/.local/bin).
+# Paths such as GA_data/Gen40 are in the project folder; give your own files as absolute paths or ~/...
 
 set -euo pipefail
 
-# The repository is the folder above this file's real location (the link
-# in ~/.local/bin is followed).
-script_path="$(readlink -f "${BASH_SOURCE[0]}")"
-repo_dir="$(cd "$(dirname "$script_path")/.." && pwd)"
+caller_dir="$PWD"
+# the project is the folder above this file's real location (the link in ~/.local/bin is followed)
+this_file="$(readlink -f "${BASH_SOURCE[0]}")"
+repo_dir="$(cd "$(dirname "$this_file")/.." && pwd)"
+logs_dir="$repo_dir/logs"
 
-usage() {
-    sed -n '2,31p' "$script_path" | sed 's/^# \{0,1\}//'
+fail() { echo "ga: $*" >&2; exit 1; }
+
+usage() { sed -n '2,/^$/p' "$this_file" | sed 's/^# \{0,1\}//'; }
+
+# --- programs and scripts by name ---------------------------------------------------------
+
+# The file of a name: main -> programs/main.jl, plot_violins -> scripts/runs/plot_violins.py.
+# A path works too, also one from before scripts/ had folders (scripts/plot_violins.py).
+find_script() {
+    local file name="$1"
+    if [[ "$name" == *.jl || "$name" == *.py ]]; then
+        for file in "$caller_dir/$name" "$repo_dir/$name" "$name"; do
+            [[ -f "$file" ]] && { realpath "$file"; return; }
+        done
+        name="$(basename "${name%.*}")"
+    else
+        case "$name" in
+            network) name=network_fit ;;
+            network_single) name=network ;;
+        esac
+    fi
+    for file in "$repo_dir/programs/$name.jl" "$repo_dir"/scripts/*/"$name".jl "$repo_dir"/scripts/*/"$name".py; do
+        [[ -f "$file" ]] && { echo "$file"; return; }
+    done
+    return 1
 }
 
-# Run a Julia file with this project's environment on every core.
-run_julia() {
-    cd "$repo_dir"
-    exec julia -t auto --project="$repo_dir" "$@"
+# The comment or docstring at the top of a script.
+description() {
+    awk 'NR == 1 && /^#!/ { next }
+         /^"""/ { if (inside) exit; inside = 1; sub(/^"""/, ""); print; next }
+         inside { if (/"""/) exit; print; next }
+         /^#/ { sub(/^# ?/, ""); print; next }
+         { exit }' "$1"
 }
 
-# The folder of a GA generation: GA_data/generations/Gen<g>, or the old GA_data/Gen<g>.
+list_scripts() {
+    local word="${1:-}" folder file name lines
+    for folder in programs scripts/runs scripts/meg scripts/network; do
+        lines=""
+        for file in "$repo_dir/$folder"/*.jl "$repo_dir/$folder"/*.py; do
+            [[ -f "$file" ]] || continue
+            name="$(basename "${file%.*}")"
+            case "$name" in
+                network) name=network_single ;;                                   # `ga network` is network_fit
+                restart | mica_mics_zip) continue ;;                # `ga main GEN`, and a part of download_mica_mics
+            esac
+            # the first sentence of its description
+            lines+="$(printf '  %-29s %s' "$name" "$(description "$file" | tr '\n' ' ' | sed -E 's/([.?:])( .*|$)/\1/' | cut -c1-110)")"$'\n'
+        done
+        [[ -n "$word" ]] && lines="$(grep -i -- "$word" <<< "$lines" || true)"
+        [[ -n "$lines" ]] && printf '%s\n%s\n' "$folder:" "${lines%$'\n'}"
+    done
+    return 0
+}
+
+# --- generations of the GA in GA_data -----------------------------------------------------
+
+# GA_data/generations/Gen<g>, or the old GA_data/Gen<g>.
 generation_folder() {
     if [[ -d "$repo_dir/GA_data/Gen$1" && ! -d "$repo_dir/GA_data/generations/Gen$1" ]]; then
         echo "$repo_dir/GA_data/Gen$1"
@@ -57,170 +105,217 @@ generation_folder() {
     fi
 }
 
-# The last finished GA generation: the last row of GA_data/progress.csv, or
-# without one the highest Gen<g> with a gen_info.json (in GA_data/generations,
-# or directly in GA_data for older runs). The highest folder can be a leftover
-# of an earlier, longer run (same rule as src/io/generation_folders.jl).
+# The last finished generation: the last row of progress.csv, or without one the highest
+# Gen<g> with a gen_info.json. The highest folder can be a leftover of an earlier, longer
+# run (same rule as src/io/generation_folders.jl).
 latest_generation() {
-    local dir latest=""
+    local dir number latest=""
     if [[ -f "$repo_dir/GA_data/progress.csv" ]]; then
         latest="$(tail -n 1 "$repo_dir/GA_data/progress.csv" | cut -d, -f1)"
-        if [[ "$latest" =~ ^[0-9]+$ && -f "$(generation_folder "$latest")/gen_info.json" ]]; then
-            echo "$latest"
-            return
-        fi
+        [[ "$latest" =~ ^[0-9]+$ && -f "$(generation_folder "$latest")/gen_info.json" ]] && { echo "$latest"; return; }
         latest=""
     fi
     for dir in "$repo_dir"/GA_data/generations/Gen*/ "$repo_dir"/GA_data/Gen*/; do
         [[ -f "$dir/gen_info.json" ]] || continue
-        local number="${dir%/}"
-        number="${number##*/Gen}"
+        number="${dir%/}"; number="${number##*/Gen}"
         [[ "$number" =~ ^[0-9]+$ ]] || continue
-        if [[ -z "$latest" || "$number" -gt "$latest" ]]; then
-            latest="$number"
-        fi
+        if [[ -z "$latest" || "$number" -gt "$latest" ]]; then latest="$number"; fi
     done
-    if [[ -z "$latest" ]]; then
-        echo "ga: no finished generation in $repo_dir/GA_data" >&2
-        return 1
+    [[ -n "$latest" ]] && echo "$latest"
+}
+
+# A finished generation from "70" or "latest".
+finished_generation() {
+    if [[ "$1" == latest ]]; then
+        latest_generation || fail "no finished generation in $repo_dir/GA_data"
+    elif [[ -f "$(generation_folder "$1")/gen_info.json" ]]; then
+        echo "$1"
+    else
+        fail "GA_data/Gen$1 is not a finished generation (no gen_info.json)"
     fi
-    echo "$latest"
 }
 
-# Turn a GEN argument ("70", "latest" or nothing) into a finished generation number.
-resolve_generation() {
-    local requested="${1:-latest}"
-    if [[ "$requested" == "latest" ]]; then
-        latest_generation
-        return
+is_generation() { [[ "${1:-}" =~ ^[0-9]+$ || "${1:-}" == latest ]]; }
+
+# --- running ------------------------------------------------------------------------------
+
+# Set `script` and `script_args` from NAME [GEN] [ARGS ...].
+choose_script() {
+    [[ $# -gt 0 ]] || fail "say what to run (ga list shows the names)"
+    local name="$1" gen=""; shift
+    script="$(find_script "$name")" || fail "there is nothing called '$name' (ga list shows the names)"
+    script_args=("$@")
+    # some programs start from a GA generation; given as a path they are run as they are
+    [[ "$name" == *.jl || "$name" == *.py ]] && return
+    case "$name" in
+        main)
+            is_generation "${1:-}" || return 0
+            gen="$(finished_generation "$1")"; shift
+            script="$repo_dir/programs/restart.jl"
+            script_args=("$((gen + 1))" "$@")
+            echo "Carrying on the GA from GA_data/Gen$gen" ;;
+        cmaes)
+            is_generation "${1:-}" || return 0           # [cmaes] start decides
+            gen="$(finished_generation "$1")"; shift
+            script_args=("--cmaes.start=GA_data/Gen$gen" "$@") ;;
+        network | network_fit | network_single | fc_fit)
+            if is_generation "${1:-}"; then
+                gen="$(finished_generation "$1")"; shift
+            elif [[ " $*" == *" --model.phenotype="* ]] || grep -qs '^ *phenotype *=' "$repo_dir/network.local.toml"; then
+                return 0
+            else
+                gen="$(latest_generation)" || return 0   # no GA here: config/network decides
+            fi
+            echo "Starting from the best node of GA_data/Gen$gen"
+            script_args=("--model.phenotype=GA_data/Gen$gen" "$@") ;;
+    esac
+}
+
+run_julia() { cd "$repo_dir"; exec julia -t auto --project="$repo_dir" "$@"; }
+
+run_here() {
+    choose_script "$@"
+    if [[ "$script" == *.py ]]; then
+        cd "$repo_dir"
+        exec python3 "$script" "${script_args[@]}"
     fi
-    if [[ ! -f "$(generation_folder "$requested")/gen_info.json" ]]; then
-        echo "ga: GA_data/Gen$requested is not a finished generation (no gen_info.json)" >&2
-        return 1
+    run_julia "$script" "${script_args[@]}"
+}
+
+# --- background runs ----------------------------------------------------------------------
+
+check_name() {
+    [[ "$1" =~ ^[A-Za-z0-9_][A-Za-z0-9_.-]*$ ]] || fail "'$1' is not a run's name: use letters, digits, - and _"
+}
+
+# The process of background run $1, if it is still going. Its number can have been reused by
+# another program since, so the process must have been started with this run's name.
+running_pid() {
+    local pid
+    pid="$(cat "$logs_dir/$1.pid" 2>/dev/null)" || return 1
+    # one command, not a pipe: with pipefail, a pipe into `grep -q` fails now and then although it found the name
+    grep -zqxF "RUN_NAME=$repo_dir:$1" "/proc/$pid/environ" 2>/dev/null || return 1
+    echo "$pid"
+}
+
+# The background run called $1, or the one started last.
+chosen_run() {
+    local name="${1:-}"
+    if [[ -z "$name" ]]; then
+        name="$(ls -t "$logs_dir"/*.pid 2>/dev/null | head -n 1 || true)"
+        [[ -n "$name" ]] || fail "there are no background runs yet (start one with ga bg NAME)"
+        name="$(basename "$name" .pid)"
     fi
-    echo "$requested"
+    check_name "$name"
+    [[ -f "$logs_dir/$name.txt" ]] || fail "no background run called $name (ga jobs lists them)"
+    echo "$name"
 }
 
-# True if the argument is a generation number or "latest" (not an override).
-is_generation() {
-    [[ "${1:-}" =~ ^[0-9]+$ || "${1:-}" == "latest" ]]
+# How far run $1 is, or $2 if it has not said (a run's progress file starts out empty).
+progress_line() {
+    if [[ -s "$logs_dir/$1.progress" ]]; then cat "$logs_dir/$1.progress"; else echo "$2"; fi
 }
 
-# Find the file for a short name: main -> programs/main.jl, plot_violins -> scripts/plot_violins.py.
-find_script() {
-    local name="$1"
-    local candidate
-    for candidate in "$name" "programs/$name" "programs/$name.jl" "scripts/$name" "scripts/$name.jl" "scripts/$name.py"; do
-        if [[ -f "$repo_dir/$candidate" ]]; then
-            echo "$candidate"
-            return 0
-        fi
-    done
-    return 1
+start_in_background() {
+    local name="$1" pid threads command; shift
+    choose_script "$@"
+    [[ -n "$name" ]] || name="$(basename "${script%.*}")"
+    check_name "$name"
+    if pid="$(running_pid "$name")"; then
+        fail "$name is already running: ga log $name follows it, ga stop $name stops it, --name=X starts another next to it"
+    fi
+    mkdir -p "$logs_dir"
+    threads=$(( $(nproc) * 3 / 4 )); (( threads > 0 )) || threads=1
+    command=(julia -t "$threads" --project="$repo_dir" "$script")
+    [[ "$script" == *.py ]] && command=(python3 "$script")
+    echo "=== $(date '+%Y-%m-%d %H:%M:%S')  ${script#"$repo_dir/"} ${script_args[*]}" >> "$logs_dir/$name.txt"
+    : > "$logs_dir/$name.progress"
+    cd "$repo_dir"
+    # a session of its own, so that closing the terminal doesn't reach it
+    RUN_NAME="$repo_dir:$name" RUN_PROGRESS_FILE="$logs_dir/$name.progress" setsid nohup nice -n 19 "${command[@]}" "${script_args[@]}" \
+        >> "$logs_dir/$name.txt" 2>&1 < /dev/null &
+    echo $! > "$logs_dir/$name.pid"
+    sleep 1
+    running_pid "$name" > /dev/null || { tail -n 5 "$logs_dir/$name.txt" >&2; fail "$name stopped straight away"; }
+    echo "Started $name. Follow it: ga log $name   How far: ga jobs   Stop it: ga stop $name"
 }
 
-# Every name `ga run` accepts: the programs in programs/ and everything in scripts/.
-list_scripts() {
-    local file
-    echo "programs/:"
-    for file in "$repo_dir"/programs/*.jl; do
-        case "$(basename "$file")" in
-            network.jl)      echo "  network_single" ;;            # ga run network = network_fit
-            network_fit.jl)  echo "  network (= network_fit)" ;;
-            *) echo "  $(basename "$file" .jl)" ;;
-        esac
+follow_log() {
+    local name; name="$(chosen_run "${1:-}")"
+    running_pid "$name" > /dev/null || echo "($name is not running any more; Ctrl-C to leave)"
+    exec tail -n 40 -F "$logs_dir/$name.txt"
+}
+
+show_progress() {
+    local name line state clear_line=""
+    name="$(chosen_run "${1:-}")"
+    [[ -t 1 ]] && clear_line=$'\r\033[K'
+    while true; do
+        if running_pid "$name" > /dev/null; then state=""; else state="  (not running)"; fi
+        line="$(progress_line "$name" "no progress yet: it is starting, or it is not a search (ga log $name)")$state"
+        # on one line of the terminal, whatever its width: a longer one would not be cleared
+        [[ -n "$clear_line" ]] && line="${line:0:$(( $(tput cols 2>/dev/null || echo 80) - 1 ))}"
+        printf '%s%s' "$clear_line" "$line"
+        [[ -n "$clear_line" && -z "$state" ]] || break
+        sleep 2
     done
-    echo "scripts/:"
-    for file in "$repo_dir"/scripts/*.jl "$repo_dir"/scripts/*.py; do
-        [[ -f "$file" ]] && echo "  $(basename "${file%.*}")"
+    echo
+}
+
+stop_run() {
+    local name pid
+    [[ -n "${1:-}" ]] || fail "say which one to stop (ga jobs lists them)"
+    name="$(chosen_run "$1")"
+    pid="$(running_pid "$name")" || fail "$name is not running"
+    kill -TERM -- "-$pid" 2>/dev/null || kill -TERM "$pid"
+    for _ in {1..20}; do running_pid "$name" > /dev/null || break; sleep 0.5; done
+    # Julia busy in its threads can hang after a polite stop; finished generations are saved anyway
+    if running_pid "$name" > /dev/null; then kill -KILL -- "-$pid" 2>/dev/null || kill -KILL "$pid"; fi
+    echo "Stopped $name. The same ga bg command carries it on if its program can resume."
+}
+
+list_jobs() {
+    local file name state
+    shopt -s nullglob
+    for file in "$logs_dir"/*.pid; do
+        name="$(basename "$file" .pid)"
+        if running_pid "$name" > /dev/null; then state=running; else state="not running"; fi
+        printf '%-24s %-12s %s\n' "$name" "$state" "$(progress_line "$name" "logs/$name.txt")"
     done
 }
+
+# --- the command --------------------------------------------------------------------------
 
 command="${1:-help}"
-shift || true
+[[ $# -gt 0 ]] && shift
 
 case "$command" in
-    run)
-        if [[ $# -eq 0 ]]; then
-            echo "usage: ga run NAME [args...]   (ga list shows the names)" >&2
-            exit 1
-        fi
-        name="$1"
-        shift
-
-        # Names that take a generation to start from.
-        generation_arg=""
-        if is_generation "${1:-}"; then
-            generation_arg="$1"
-            shift
-        fi
-        case "$name" in
-            main)
-                if [[ -z "$generation_arg" ]]; then
-                    run_julia programs/main.jl "$@"
-                fi
-                gen="$(resolve_generation "$generation_arg")"
-                echo "ga: carrying on the GA from GA_data/Gen$gen (restart.jl $((gen + 1)))"
-                run_julia programs/restart.jl "$((gen + 1))" "$@"
-                ;;
-            cmaes)
-                # With no GEN, config/ga/cmaes.toml's [cmaes] start = "ga_best" already means the
-                # last finished generation (or the centre of the gene box with no GA run).
-                [[ -z "$generation_arg" ]] && run_julia programs/cmaes.jl "$@"
-                ;;&
-            network | network_fit | network_single | cmaes | fc_fit)
-                gen="$(resolve_generation "$generation_arg")"
-                case "$name" in
-                    fc_fit)                script=programs/fc_fit.jl;      option="--model.phenotype" ;;
-                    network | network_fit) script=programs/network_fit.jl; option="--model.phenotype" ;;
-                    network_single)        script=programs/network.jl;     option="--model.phenotype" ;;
-                    cmaes)                 script=programs/cmaes.jl;       option="--cmaes.start" ;;
-                esac
-                echo "ga: $script from the best phenotype of GA_data/Gen$gen"
-                run_julia "$script" "$option=GA_data/Gen$gen" "$@"
-                ;;
-        esac
-        # Any other name: a generation number was an ordinary argument after all.
-        if [[ -n "$generation_arg" ]]; then
-            set -- "$generation_arg" "$@"
-        fi
-
-        if ! script="$(find_script "$name")"; then
-            echo "ga: no script called '$name'. These exist:" >&2
-            list_scripts >&2
-            exit 1
-        fi
-        if [[ "$script" == *.py ]]; then
-            cd "$repo_dir"
-            exec python3 "$script" "$@"
-        fi
-        run_julia "$script" "$@"
-        ;;
+    bg)
+        name=""; arguments=()
+        for argument in "$@"; do
+            if [[ "$argument" == --name=* ]]; then name="${argument#--name=}"; else arguments+=("$argument"); fi
+        done
+        start_in_background "$name" "${arguments[@]}" ;;
+    --bg)                                           # the older way: --bg NAME SCRIPT
+        [[ $# -ge 2 ]] || fail "use: ga bg NAME [ARGS]"
+        start_in_background "$@" ;;
+    log | --log)            follow_log "$@" ;;
+    progress | --progress)  show_progress "$@" ;;
+    stop | --stop)          stop_run "$@" ;;
+    jobs | --jobs)          list_jobs ;;
+    list)                   list_scripts "$@" ;;
     test)
-        case "${1:-}" in
-            "")    run_julia test/runtests.jl ;;
-            email) shift; run_julia scripts/send_test_email.jl "$@" ;;
-            *)     echo "usage: ga test [email]" >&2; exit 1 ;;
-        esac
-        ;;
-    list)
-        list_scripts
-        ;;
-    julia | repl)
-        run_julia "$@"
-        ;;
-    setup)
-        run_julia -e 'import Pkg; Pkg.resolve(); Pkg.instantiate(); Pkg.precompile()'
-        ;;
-    where)
-        echo "$repo_dir"
-        ;;
+        if [[ "${1:-}" == email ]]; then shift; run_here send_test_email "$@"; fi
+        run_julia test/runtests.jl "$@" ;;
+    julia | repl)           run_julia "$@" ;;
+    setup)                  run_julia -e 'import Pkg; Pkg.resolve(); Pkg.instantiate(); Pkg.precompile()' ;;
+    where)                  echo "$repo_dir" ;;
     help | -h | --help)
-        usage
-        ;;
-    *)
-        echo "ga: unknown command '$command'" >&2
-        usage >&2
-        exit 1
-        ;;
+        if [[ $# -eq 0 ]]; then usage; exit; fi
+        script="$(find_script "$1")" || fail "there is nothing called '$1' (ga list shows the names)"
+        echo "${script#"$repo_dir/"}"; echo
+        description "$script" ;;
+    run)                    run_here "$@" ;;        # the older way: ga run NAME
+    -*)                     exec julia -t auto --project="$repo_dir" "$command" "$@" ;;
+    *)                      run_here "$command" "$@" ;;
 esac

@@ -1,0 +1,255 @@
+# The settings a run started with. A run that is carried on, or a new fit that starts from an
+# older run, takes them from the config_latest.toml in that run's folder, so its fitness values
+# stay comparable and its nodes keep the same parameters.
+
+"""
+Settings a run keeps when it is carried on, as (section, key) => the value for a run saved
+before that setting existed (`nothing`: the value in today's config). `[fitness] stats` and
+`weights`, `[threshold]` and `[genotype] populations` have rules of their own; see
+`keep_settings_of_run!`.
+"""
+const KEPT_SETTINGS = [
+    # what the model's bursts are compared with
+    ("fitness", "recording") => 0,
+    ("fitness", "match") => "distribution",
+    ("fitness", "scale") => nothing,
+    # extra fitness terms
+    ("fitness", "width_weight") => 0.0,
+    ("fitness", "width_weights") => Float64[],
+    ("fitness", "width_from_generation") => 0,
+    ("fitness", "e_beta_weight") => 0.0,
+    ("fitness", "e_beta_band") => [13.0, 30.0],
+    ("fitness", "beta_share_target") => 0.0,
+    ("fitness", "near_hopf_weight") => 0.0,
+    ("fitness", "near_hopf_decay_rate") => 3.0,
+    ("fitness", "rates_weight") => 0.0,
+    ("fitness", "max_rate_E") => 10.0,
+    ("fitness", "max_rate_S") => 20.0,
+    ("fitness", "min_rate") => 0.0,
+    # the output signal and the bursts found in it
+    ("solver", "output_currents") => "all",
+    ("solver", "output_band") => Float64[],
+    ("bursts", "method") => "hmm",
+    ("bursts", "n_surrogates") => nothing,
+    # which parameters the node has
+    ("genotype", "gap_junctions") => "all",
+    ("genotype", "slow_inputs") => "excitatory",
+]
+
+"""The settings that say how trials are simulated. A new fit from an older run takes them from that run."""
+const TRIAL_SETTINGS = [("solver", key) => nothing for key in ("dt", "buffer_period", "sampling_rate", "trial_duration_ms")]
+
+"""Whether `args` has an override `--section.key=...`."""
+is_given(args, section, key) = any(startswith("--$section.$key="), args)
+
+"""The settings saved in a run folder, or `nothing` if it holds none (a new run)."""
+function saved_settings(run_dir::AbstractString)
+    path = joinpath(run_dir, "config_latest.toml")
+    return isfile(path) ? TOML.parsefile(path) : nothing
+end
+
+"""
+    keep_settings!(cfg, saved, settings; args = String[]) -> cfg
+
+Set each of `settings` (as in `KEPT_SETTINGS`) in `cfg` to its value in `saved`. A
+`--section.key=...` in `args` wins.
+"""
+function keep_settings!(cfg::AbstractDict, saved::AbstractDict, settings; args = String[])
+    for ((section, key), value_before) in settings
+        is_given(args, section, key) && continue
+        value = setting(saved, section, key, value_before)
+        value === nothing && continue
+        cfg[section][key] = convert(typeof(cfg[section][key]), value)
+    end
+    return cfg
+end
+
+"""
+    keep_settings_of_run!(cfg, run_dir; args = String[], only = nothing) -> cfg
+
+Give `cfg` the settings that the run in `run_dir` started with: the `KEPT_SETTINGS` (or just
+those named in `only`, a list of (section, key)), and
+
+- `[fitness] stats` with their `weights`, kept or replaced together as there is one weight per statistic;
+- `[threshold]`, with the Hilbert envelope for a threshold run from before there were wavelets;
+- `[genotype] populations`, 2 for a run from before there was a choice. The run's nodes have no
+  genes for another number, so another one in `args` is an error.
+
+Otherwise a `--section.key=...` in `args` wins. Nothing changes if `run_dir` holds no saved
+settings (a new run).
+"""
+function keep_settings_of_run!(cfg::AbstractDict, run_dir::AbstractString; args = String[], only = nothing)
+    saved = saved_settings(run_dir)
+    saved === nothing && return cfg
+    todays_band = cfg["solver"]["output_band"]
+    keep_settings!(cfg, saved, only === nothing ? KEPT_SETTINGS : filter(kept -> first(kept) in only, KEPT_SETTINGS); args)
+    band = cfg["solver"]["output_band"]
+    band == todays_band ||
+        println("Output filter: ", isempty(band) ? "none" : "$(band[1])-$(band[2]) Hz", ", as $run_dir started with. ",
+                "Use a new out_dir, or --solver.output_band=..., to change it.")
+    only === nothing || return cfg
+
+    fitness = get(saved, "fitness", Dict{String,Any}())
+    if haskey(fitness, "stats") && !is_given(args, "fitness", "stats") && !is_given(args, "fitness", "weights")
+        cfg["fitness"]["stats"] = String.(fitness["stats"])
+        cfg["fitness"]["weights"] = Float64.(get(fitness, "weights", ones(length(fitness["stats"]))))
+    end
+
+    threshold = get(saved, "threshold", Dict{String,Any}())
+    isempty(threshold) || get!(threshold, "envelope", "hilbert")
+    keep_settings!(cfg, saved, [("threshold", key) => nothing for key in keys(cfg["threshold"])]; args)
+
+    populations = setting(saved, "genotype", "populations", 2)
+    is_given(args, "genotype", "populations") && cfg["genotype"]["populations"] != populations &&
+        throw(ArgumentError("the run in $run_dir has $populations populations: start a new one, with another " *
+                            "output.out_dir, for $(cfg["genotype"]["populations"])"))
+    cfg["genotype"]["populations"] = populations
+    return cfg
+end
+
+"""
+    keep_trials_of_run!(cfg, run_dir; args = String[], carried_on = false) -> cfg
+
+Simulate as the run in `run_dir` did: its `TRIAL_SETTINGS` and, if it was a CMA-ES run or is
+`carried_on`, its `[cmaes] num_trials`. A `--section.key=...` in `args` wins.
+"""
+function keep_trials_of_run!(cfg::AbstractDict, run_dir::AbstractString; args = String[], carried_on::Bool = false)
+    saved = saved_settings(run_dir)
+    keep_settings!(cfg, saved, TRIAL_SETTINGS; args)
+    (carried_on || isfile(joinpath(run_dir, "cmaes_state.json"))) &&
+        keep_settings!(cfg, saved, [("cmaes", "num_trials") => nothing]; args)
+    return cfg
+end
+
+"""
+The run folder that a phenotype file, `Gen<g>` folder or run folder is in (the first one going up
+that has a `config_latest.toml`), or `nothing`.
+"""
+function run_folder_of(path::AbstractString)
+    folder = abspath(path)
+    for _ in 1:5        # run/generations/Gen<g>/Phenotype<i>/phenotype<i>.json is the deepest
+        isfile(joinpath(folder, "config_latest.toml")) && return folder
+        folder = dirname(folder)
+    end
+    return nothing
+end
+
+"""
+    output_settings_of_phenotype(phenotype_path, default) -> (; output_currents, output_band)
+
+The `[solver]` settings of the output signal that the phenotype at
+`phenotype_path` (a file, a `Gen<g>` folder or a run folder) was fitted with,
+from the `config_latest.toml` of its run. A run older than a setting used
+`"all"` currents and no filter (`[]`). If there is no saved config above the
+phenotype, they are those of `default` (a `[solver]` section).
+"""
+function output_settings_of_phenotype(phenotype_path::AbstractString, default::AbstractDict)
+    settings_in(solver) = (output_currents = String(get(solver, "output_currents", "all")),
+                           output_band = Float64.(get(solver, "output_band", Float64[])))
+    run_folder = run_folder_of(phenotype_path)
+    run_folder === nothing && return settings_in(default)
+    return settings_in(get(TOML.parsefile(joinpath(run_folder, "config_latest.toml")), "solver", Dict{String,Any}()))
+end
+
+"""
+    started_from_run(start, project_root) -> run folder or nothing
+
+The run folder that `start` (`[cmaes] start` or `[search] start`) names, or `nothing` if it is
+anything else (a phenotype file, a `Gen<g>` folder, several nodes, ...).
+"""
+function started_from_run(start::AbstractString, project_root::AbstractString)
+    start in ("", "ga_best") && return nothing
+    folder = path_in_project(project_root, start)
+    return isfile(joinpath(folder, "config_latest.toml")) ? folder : nothing
+end
+
+"""
+    search_settings_run(cfg, project_root) -> run folder or nothing
+
+The run whose settings search.jl uses: `[search] settings_from`, or else `start` if that is a run folder.
+"""
+function search_settings_run(cfg::AbstractDict, project_root::AbstractString)
+    from = cfg["search"]["settings_from"]
+    isempty(from) && return started_from_run(cfg["search"]["start"], project_root)
+    folder = started_from_run(from, project_root)
+    folder === nothing && throw(ArgumentError("search.settings_from: $from is not a run folder (it has no config_latest.toml)"))
+    return folder
+end
+
+"""
+    update_old_fitness!(cfg, run_dir, today; args = String[]) -> cfg
+
+A new fit that takes its settings from the run in `run_dir` follows that run's fitness, except
+for what did not exist yet or was changed for good since. `today` is the `[fitness]` section
+before that run's settings were taken. From it come
+
+- the firing-rate settings (`rates_weight`, `max_rate_E`, `max_rate_S`, `min_rate`) that the run has not saved;
+- for a run from before `min_rate`, the weights of the statistics that `today` has too: since
+  then duration and rate, which are one statistic, count half.
+
+A run that has them all is followed. `--fitness.<key>=...` in `args` wins.
+"""
+function update_old_fitness!(cfg::AbstractDict, run_dir::AbstractString, today::AbstractDict; args = String[])
+    saved = get(TOML.parsefile(joinpath(run_dir, "config_latest.toml")), "fitness", Dict{String,Any}())
+    fitness = cfg["fitness"]
+    for key in ("rates_weight", "max_rate_E", "max_rate_S", "min_rate")
+        haskey(saved, key) || (fitness[key] = today[key])
+    end
+    given(key) = any(arg -> startswith(arg, "--fitness.$key="), args)
+    if !haskey(saved, "min_rate") && !given("weights")
+        todays_weights = Dict(zip(today["stats"], today["weights"]))
+        fitness["weights"] = [get(todays_weights, stat, weight) for (stat, weight) in zip(fitness["stats"], fitness["weights"])]
+        println("Fitness weights: ", join(("$stat $weight" for (stat, weight) in zip(fitness["stats"], fitness["weights"])), ", "),
+                " (today's, as $(basename(run_dir)) is from before they changed)")
+    end
+    return cfg
+end
+
+"""
+    carry_on_settings!(cfg, program, project_root; args = String[]) -> cfg
+
+Give `cfg` the settings of the run that `program` (such as `"search.jl"`) carries on or starts from:
+
+- `restart.jl`: the run in `[output] out_dir`;
+- `sweep.jl` around a node (`[sweep] center`): the run the node is from;
+- `cmaes.jl` and `search.jl` with a run folder as `start` (or `[search] settings_from`): that run,
+  with its trials too, and with today's fitness settings where it is from before they existed
+  (`update_old_fitness!`). If their `out_dir` already holds a run, they carry that one on with
+  exactly the settings it has saved.
+
+Every program that carries on by itself also keeps the output filter and the inputs of S of the run in
+its `out_dir`, and stops if that run used a feature that has been removed.
+"""
+function carry_on_settings!(cfg::AbstractDict, program::AbstractString, project_root::AbstractString; args = String[])
+    # the program's section with its out_dir
+    section = get(Dict("restart.jl" => "output", "cmaes.jl" => "cmaes", "sweep.jl" => "sweep", "search.jl" => "search"),
+                  program, nothing)
+    section === nothing && return cfg
+    out_dir = joinpath(project_root, cfg[section]["out_dir"])
+    saved = saved_settings(out_dir)
+    saved === nothing || drop_removed_settings!(saved)      # an error if it used one of them
+
+    source_run = program == "restart.jl" ? out_dir :
+                 program == "cmaes.jl" ? started_from_run(cfg["cmaes"]["start"], project_root) :
+                 program == "search.jl" ? search_settings_run(cfg, project_root) :
+                 isempty(cfg["sweep"]["center"]) ? nothing :
+                 run_folder_of(path_in_project(project_root, cfg["sweep"]["center"]))
+    is_new_fit = program in ("cmaes.jl", "search.jl")
+    carries_on = saved !== nothing && (program == "search.jl" || (program == "cmaes.jl" && source_run !== nothing))
+    carries_on && (source_run = out_dir)
+
+    if source_run !== nothing
+        todays_fitness = deepcopy(cfg["fitness"])
+        keep_settings_of_run!(cfg, source_run; args)
+        is_new_fit && keep_trials_of_run!(cfg, source_run; args, carried_on = carries_on)
+        is_new_fit && !carries_on && update_old_fitness!(cfg, source_run, todays_fitness; args)
+    end
+    keep_settings_of_run!(cfg, out_dir; args, only = [("solver", "output_band"), ("genotype", "slow_inputs")])
+
+    program == "restart.jl" && saved !== nothing && cfg["genotype"]["populations"] == 3 && cfg["genotype"]["slow_inputs"] == "all" &&
+        setting(saved, "genotype", "slow_inputs", "excitatory") == "excitatory" &&
+        error("this run started before S had inhibition, gap junctions and fast synapses onto I: its nodes are outside the bounds " *
+              "of the model with them. Start a new run (main.jl with another output.out_dir), or leave out " *
+              "genotype.slow_inputs=all to carry this one on as it was")
+    return cfg
+end

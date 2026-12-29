@@ -2,11 +2,11 @@
 # best ones briefly, then run CMA-ES from the best few. Or give it a node, and it goes straight
 # to CMA-ES. Settings: [search] of config/ga (with [sweep] and [cmaes]); output in Search_data/.
 #
-#   ./run programs/search.jl --search.settings_from=RUN          everything, with the settings of an earlier run
-#   ./run programs/search.jl --search.start=RUN_OR_PHENOTYPE     only CMA-ES, from that node
+#   ga search --search.settings_from=RUN          everything, with the settings of an earlier run
+#   ga search --search.start=RUN_OR_PHENOTYPE     only CMA-ES, from that node
 #
-# Long: put it in the background with ./run --bg search programs/search.jl ... (then ./run --progress search
-# for how far it is, ./run --log search for its output).
+# Long: put it in the background with ga bg search ... (then ga progress search
+# for how far it is, ga log search for its output).
 #
 # Rerun the same command to carry on a stopped search. The best run is a CMA-ES run folder, so
 # it can be used for a sweep around it (--sweep.center=...) or as the start of another search.

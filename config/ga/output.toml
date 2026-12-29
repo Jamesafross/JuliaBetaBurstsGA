@@ -14,7 +14,7 @@ out_dir = "GA_data"       # GA output folder; any other folder also gets its own
 #   export GA_EMAIL_USER="you@example.com"
 #   export GA_EMAIL_PASSWORD="app password"     # e.g. a Gmail app password
 #   export GA_EMAIL_TO="you@example.com"        # or set to below
-# Check the settings first with: ./run scripts/send_test_email.jl
+# Check the settings first with: ga send_test_email
 # A failed email is logged in ga_log.txt and never stops the GA.
 enabled = false
 every_n_generations = 1         # email after every N-th generation (and always after the last)

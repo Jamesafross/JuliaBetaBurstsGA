@@ -1,5 +1,5 @@
 # Building one group connectome from many participants' matrices, as shared
-# by MICA-MICs (micapipe output; see scripts/download_mica_mics.jl):
+# by MICA-MICs (micapipe output; see scripts/network/download_mica_mics.jl):
 #
 #   - structural connectivity (SC): weighted streamline counts,
 #   - edge lengths: mean tract length of each connection (mm),

@@ -189,7 +189,7 @@ end
                   homotopic_boost = nothing, suffix = "") -> Vector{String}
 
 Draw one connectivity `measure` of every point saved in a
-scripts/network_sweep.jl folder (`data/point_G<g>_v<v>.jld2`), in
+scripts/network/network_sweep.jl folder (`data/point_G<g>_v<v>.jld2`), in
 `fc/fc_matrices<suffix>.png` (all points on one colour scale) and
 `fc/fc_matrices_own_scale<suffix>.png` (each on its own). `meg` is the MEG's matrix of
 the same measure; it is left out if its regions are not the network's. For a
@@ -217,7 +217,7 @@ end
 """
     plot_synchrony(path, groups, versions)
 
-Distributions behind the table of scripts/synchrony_check.jl. One row per entry of `versions`
+Distributions behind the table of scripts/network/synchrony_check.jl. One row per entry of `versions`
 ("raw", "corrected"); columns: R(t) over time, the PLV over pairs, and the share of the
 AEC in each of its first 10 modes. `groups` has a `name => results` pair per line, where
 `results[k][version]` is a `synchrony_measures` result. Runs are pooled (first two) or averaged (modes).

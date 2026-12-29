@@ -4,16 +4,16 @@
 # "hmm":       a time-delay embedded HMM per trial or region (settings in [hmm])
 # "threshold": beta envelope above a threshold (settings in [threshold]), much faster
 # Each method has its own MEG reference: before the first run with a method, make it with
-#   ./run scripts/make_meg_reference.jl [DATA_DIR] --bursts.method=threshold
+#   ga make_meg_reference [DATA_DIR] --bursts.method=threshold
 method = "hmm"
 # Noise copies per signal for the excess statistics ([fitness] stats = ["duration_excess", ...],
 # docs/src/threshold.md); not made when no excess statistic is used. After changing it, rerun
-# scripts/make_meg_reference.jl.
+# scripts/meg/make_meg_reference.jl.
 n_surrogates = 5
 
 [threshold]
 # Settings of the threshold method (the ThresholdBursts folder, docs/src/threshold.md).
-# After changing them, rerun scripts/make_meg_reference.jl.
+# After changing them, rerun scripts/meg/make_meg_reference.jl.
 # The defaults follow Pauls et al. (2022, NeuroImage 257:119308), who used the method of
 # Tinkhauser et al. (2017, Brain 140:2968) on resting MEG.
 new_fs = 100          # downsample to this rate (Hz)
@@ -46,7 +46,7 @@ seed = 1
 #   init_repeats = 2, tolerance = 1e-4  1.7x faster
 #   init_repeats = 1                    rejected: burst rate +6%, biased
 # The MEG reference uses the same settings: rerun
-# scripts/make_meg_reference.jl after changing them.
+# scripts/meg/make_meg_reference.jl after changing them.
 init_repeats = 5      # random initialisations, the best one is trained on
 tolerance = 1e-4      # stop when the free energy changes by less than this (relative)
 

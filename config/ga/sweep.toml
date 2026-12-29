@@ -3,7 +3,7 @@
 [sweep]
 # Parameter sweep (sweep.jl): phenotypes sampled across the parameter bounds
 # with no selection, to see how each parameter affects the burst statistics
-# (analyse with scripts/param_associations.py). Resumable: rerun to carry on.
+# (analyse with scripts/runs/param_associations.py). Resumable: rerun to carry on.
 n_samples = 2000
 num_trials = 10              # trials per phenotype (0: same as ga.num_trials)
 trial_duration_ms = 60000    # length of each trial (0: same as solver.trial_duration_ms)

@@ -60,7 +60,8 @@ let solver = burst_config["solver"],
     end
     solver["output_currents"], solver["output_band"] = fitted_with
     basename(PROGRAM_FILE) == "network_fit.jl" &&
-        keep_output_band_of_run!(burst_config, project_path(network_config["fit"]["out_dir"]); args = ARGS)
+        keep_settings_of_run!(burst_config, project_path(network_config["fit"]["out_dir"]); args = ARGS,
+                              only = [("solver", "output_band")])
     set_output_currents!(solver["output_currents"])
     set_output_band!(solver["output_band"])
 

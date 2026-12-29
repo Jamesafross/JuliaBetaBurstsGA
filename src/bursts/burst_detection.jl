@@ -4,7 +4,7 @@
 # - "threshold": the beta envelope above a threshold (the ThresholdBursts folder)
 #
 # Both return the same statistics, and everything that measures bursts (GA,
-# CMA-ES, ABC, sweep, network, MEG reference) goes through `burst_stats`, so
+# CMA-ES, sweep, network, MEG reference) goes through `burst_stats`, so
 # the model and the MEG are always measured in the same way.
 
 include(joinpath(@__DIR__, "..", "..", "ThresholdBursts", "src", "ThresholdBursts.jl"))
@@ -128,13 +128,3 @@ function save_phenotype_bursts(phenotype_dir::AbstractString, signals::AbstractM
     return stats
 end
 
-"""
-    burst_override_args(cfg) -> Vector{String}
-
-The burst settings of `cfg` as `--section.key=value` options, for handing
-them to another program (pipeline.jl to network_fit.jl).
-"""
-function burst_override_args(cfg::AbstractDict)
-    return ["--$section.$key=$(sprint(TOML.print, Dict("v" => value))[5:(end - 1)])"
-            for section in BURST_SECTIONS for (key, value) in sort(collect(cfg[section]); by = first)]
-end

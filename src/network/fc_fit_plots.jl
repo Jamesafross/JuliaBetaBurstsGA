@@ -9,7 +9,7 @@
 #
 # Regions are drawn left hemisphere then right and, for Schaefer
 # parcellations (names like "Vis_1_L"), grouped by network, with lines
-# between the groups. scripts/plot_connectome.py --fit draws the best N of
+# between the groups. scripts/network/plot_connectome.py --fit draws the best N of
 # the whole fit side by side.
 
 using CairoMakie

@@ -27,7 +27,7 @@
 #                              Copies data/connectome/ up first (or downloads it on the VM)
 #   cloud/gcp.sh network-log   follow the network fit's output
 #   cloud/gcp.sh network-halt  stop the network fit (anything else carries on)
-#   cloud/gcp.sh sweep [ARGS]  (re)start scripts/network_sweep.jl on the VM: a grid over coupling and velocity
+#   cloud/gcp.sh sweep [ARGS]  (re)start scripts/network/network_sweep.jl on the VM: a grid over coupling and velocity
 #                              with the FC, the burst statistics and their fitness against the MEG at every
 #                              point (--sweep.bursts=true, 240 s runs unless ARGS say otherwise), e.g.
 #                              `sweep --sweep.global_coupling=0...4:9 --sweep.conduction_velocity=2...20:7`
@@ -37,11 +37,11 @@
 #   cloud/gcp.sh param-sweep [ARGS]   (re)start programs/sweep.jl on the VM: many single nodes with all the
 #                              parameters changed at once, e.g. in a box around the best node of a GA run on the VM:
 #                              `param-sweep --sweep.center=GA_data_three_pooled --sweep.width=0.1 --sweep.out_dir=Sweep_data_three`.
-#                              Carries on if that folder exists. Then pull and run scripts/param_interactions.py
+#                              Carries on if that folder exists. Then pull and run scripts/runs/param_interactions.py
 #   cloud/gcp.sh param-sweep-log    follow its output
 #   cloud/gcp.sh param-sweep-halt   stop it (anything else carries on)
 #   cloud/gcp.sh clean [RUNS]  list the run folders on the VM (size, date), or delete the ones given by name,
-#                              pattern in quotes or number, after asking (scripts/clean_runs.py; run that
+#                              pattern in quotes or number, after asking (scripts/runs/clean_runs.py; run that
 #                              itself for this computer's). Whatever is in use is refused
 #   cloud/gcp.sh start         start the VM again (after a pre-emption, stop or budget stop): the runs carry on.
 #                              No machines left in its zone: tries other machine types, then moves it (with its disk)
@@ -462,7 +462,7 @@ follow_log() {
 pull_results() {
     require_running_vm
     refresh_ssh_config
-    # sweeps put in the new folder layout here (scripts/redraw_sweep.jl) are not
+    # sweeps put in the new folder layout here (scripts/network/redraw_sweep.jl) are not
     # copied again: that would bring their old files back
     local tidied=() marker
     for marker in "$repo_dir"/Network_data/sweep_*/.tidied; do
@@ -482,12 +482,12 @@ pull_results() {
     echo "Copied into $repo_dir/GA_data*_rec*/, GA_data*_pooled/, FC_fit*/, Network_fit*/, Sweep_data*/ and Network_data/sweep_*/"
 }
 
-# List or delete run folders on the VM, with this computer's scripts/clean_runs.py
+# List or delete run folders on the VM, with this computer's scripts/runs/clean_runs.py
 # (the VM's code may be older). ssh -t, so that it can ask before deleting.
 clean_vm() {
     require_running_vm
     refresh_ssh_config
-    rsync -a "$repo_dir/scripts/clean_runs.py" "$SSH_HOST:$VM_REPO/scripts/.clean_runs_from_here.py"
+    rsync -a "$repo_dir/scripts/runs/clean_runs.py" "$SSH_HOST:$VM_REPO/scripts/.clean_runs_from_here.py"
     ssh -t "$SSH_HOST" "python3 $VM_REPO/scripts/.clean_runs_from_here.py $([ $# -eq 0 ] || printf '%q ' "$@")"
 }
 
@@ -507,7 +507,7 @@ start_fc_fit() {
     require_running_vm
     refresh_ssh_config
     local connectomes=("$repo_dir"/data/connectome_mica_mics_*/)
-    [ -d "${connectomes[0]}" ] || { echo "No data/connectome_mica_mics_*/ here: run julia scripts/download_mica_mics.jl first"; exit 1; }
+    [ -d "${connectomes[0]}" ] || { echo "No data/connectome_mica_mics_*/ here: run ga download_mica_mics first"; exit 1; }
     on_vm "mkdir -p $VM_REPO/data"
     for connectome in "${connectomes[@]}"; do rsync -az "${connectome%/}" "$SSH_HOST:$VM_REPO/data/"; done
     on_vm "git -C $VM_REPO pull -q --ff-only origin $GCP_BRANCH || echo 'Could not update the code on the VM: run cloud/gcp.sh setup'"
@@ -556,7 +556,7 @@ prepare_network_job() {
     on_vm "git -C $VM_REPO pull -q --ff-only origin $GCP_BRANCH || echo 'Could not update the code on the VM: run cloud/gcp.sh setup'"
     on_vm "ls $VM_REPO/data/connectome/*.csv > /dev/null 2>&1 || \
            (cd $VM_REPO && \$(systemctl show -p Environment ga-runs.service | grep -o 'JULIA_BIN=[^ ]*' | cut -d= -f2) \
-                --project=. scripts/download_connectome.jl)"
+                --project=. scripts/network/download_connectome.jl)"
 }
 
 # use_local_phenotype [ARGS...]: puts ARGS in the array job_args. If they have a
@@ -576,7 +576,7 @@ use_local_phenotype() {
             continue
         fi
         echo "Looking up the phenotype in $path ..."
-        file="$("$repo_dir/run" "$repo_dir/scripts/best_phenotype.jl" "$arg" | tail -n 1)"
+        file="$("$repo_dir/run" best_phenotype "$arg" | tail -n 1)"
         [ -f "$repo_dir/$file" ] || { echo "Could not find the phenotype of $path"; exit 1; }
         staging="$(mktemp -d)"
         mkdir -p "$staging/$(dirname "$file")"
@@ -627,14 +627,14 @@ start_network_fit() {
     echo "Follow it with: cloud/gcp.sh network-log    Results: cloud/gcp.sh pull (Network_fit*/)"
 }
 
-# A grid over coupling and velocity (scripts/network_sweep.jl) with the burst
+# A grid over coupling and velocity (scripts/network/network_sweep.jl) with the burst
 # statistics on and 240 s runs like the MEG, unless the arguments say otherwise.
 start_sweep() {
     prepare_network_job
     [[ " $* " == *"--sweep.bursts"* ]] || set -- --sweep.bursts=true "$@"
     [[ " $* " == *"--sweep.duration_ms"* ]] || set -- --sweep.duration_ms=240000 "$@"
     use_local_phenotype "$@"
-    start_job network_sweep scripts/network_sweep.jl "${job_args[@]}"
+    start_job network_sweep scripts/network/network_sweep.jl "${job_args[@]}"
     echo "Follow it with: cloud/gcp.sh sweep-log    Results: cloud/gcp.sh pull (Network_data/sweep_*/)"
 }
 

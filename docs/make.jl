@@ -11,7 +11,7 @@ using Documenter
 # The GA code is a set of scripts rather than a package, so here it is
 # loaded into a module of its own (the same way the tests load it), which
 # gives Documenter a module to read the docstrings from. Nothing is run:
-# config.toml is not read and no log is started.
+# config/ is not read and no log is started.
 module JuliaBetaBurstsGA
     using TOML, LinearAlgebra, StaticArrays, Random, Parameters, Dates, MAT,
           DelimitedFiles, JSON3, ProgressMeter, Statistics, DSP, StatsBase, JLD2
@@ -24,11 +24,14 @@ end
 # in the docs without anyone having to add it by hand.
 const API_FOLDERS = [
     # folder     page title                    what is in it
-    ("model",   "The neural mass model",      "The single-region neural mass model, its parameters and the Euler-Maruyama solver."),
-    ("ga",      "Genetic algorithm",          "The GA loop, the multi-objective (NSGA-II) selection, the CMA-ES optimiser, evaluation of a generation, fitness, selection, duplicate checks, diversity, mutation, crossover, the genotype coding and the parameter sweep."),
-    ("bursts",  "Burst statistics",           "Burst statistics from the HMM (through HMMMAR.jl) or the threshold method, and the MEG reference."),
-    ("io",      "Config, logging and output", "Reading and checking config.toml, the log, saving and loading phenotypes, generation reports and plots."),
-    ("network", "Network",                    "The 78-region network: connectome, network model, fitting the network to the MEG, regional heterogeneity, functional connectivity, analysis, settings and plots."),
+    ("model",    "The neural mass model",      "The single-region neural mass model, its parameters and their coding as genes, and the Euler-Maruyama solver."),
+    ("bursts",   "Burst statistics",           "Burst statistics from the HMM (through HMMMAR.jl) or the threshold method, and the MEG reference."),
+    ("fitness",  "Fitness",                    "Simulating a generation of phenotypes and scoring their bursts against the MEG."),
+    ("ga",       "Genetic algorithm",          "The GA loop: selection, duplicate checks, diversity, mutation and crossover."),
+    ("search",   "Sweep, CMA-ES and search",   "The parameter sweep, CMA-ES, and the search that combines them."),
+    ("settings", "Settings",                   "Every setting with its allowed values, reading and checking them, and which ones a carried-on run keeps."),
+    ("io",       "Logging and output",         "The log, saving and loading phenotypes, generation reports, plots and emails."),
+    ("network",  "Network",                    "The 78-region network: connectome, network model, fitting the network to the MEG, regional heterogeneity, functional connectivity, analysis, settings and plots."),
 ]
 
 """Write docs/src/api/<folder>.md: a title, a short intro, the list of files
@@ -78,21 +81,22 @@ makedocs(
         "Running the GA"                => "running.md",
         "Running on a cloud spot VM"    => "cloud.md",
         "CMA-ES optimiser"              => "cmaes.md",
-        "ABC-SMC: acceptable parameter sets" => "abc.md",
         "Tracking a run and plotting"   => "tracking.md",
         "Parameter sweep and analysis"  => "sweep.md",
         "78-region network"             => "network.md",
         "Drive plane: bifurcations and noise" => "dynamics.md",
         "How HMMMAR.jl is used"         => "hmmmar.md",
         "Threshold burst method"        => "threshold.md",
-        "Spike-frequency adaptation"    => "adaptation.md",
         "Scripts"                       => "scripts.md",
         "API reference" => [
             "Types and parameter table"  => "api/types.md",
             "The neural mass model"      => "api/model.md",
-            "Genetic algorithm"          => "api/ga.md",
             "Burst statistics"           => "api/bursts.md",
-            "Config, logging and output" => "api/io.md",
+            "Fitness"                    => "api/fitness.md",
+            "Genetic algorithm"          => "api/ga.md",
+            "Sweep, CMA-ES and search"   => "api/search.md",
+            "Settings"                   => "api/settings.md",
+            "Logging and output"         => "api/io.md",
             "Network"                    => "api/network.md",
         ],
     ],

@@ -1,7 +1,7 @@
 # How strongly two regions are linked by paths through other regions, not only
 # by their direct connection: measures of network communication computed from
 # the structural weights alone, without a simulation. Used by
-# scripts/indirect_paths.jl.
+# scripts/network/indirect_paths.jl.
 #
 # All take a symmetric weight matrix with a zero diagonal and return a matrix
 # that is larger for a closer link, with a zero diagonal.

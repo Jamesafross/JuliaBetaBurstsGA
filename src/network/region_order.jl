@@ -8,7 +8,7 @@
 # left, so the check also uses the envelope correlations and two well-known
 # maps: alpha is strongest at the back of the head, beta over the sensorimotor
 # cortex.
-# Used by scripts/check_meg_region_order.jl.
+# Used by scripts/meg/check_meg_region_order.jl.
 
 """
 Centre of each AAL region, (left, right), in MNI coordinates (x, y, z in mm).

@@ -39,7 +39,7 @@ data/connectome/*.csv
 data/connectome/labels.txt
 docs/build/
 
-# ABC-SMC runs (abc.jl)
+# output of programs that were removed (ABC-SMC, and the GA-to-network pipeline below)
 ABC_data/
 ABC_*/
 abc_log.txt
@@ -63,11 +63,8 @@ MEG_data/
 meg_data/
 
 # written by docs/make.jl from the src/ folders
-docs/src/api/model.md
-docs/src/api/ga.md
-docs/src/api/bursts.md
-docs/src/api/io.md
-docs/src/api/network.md
+docs/src/api/*.md
+!docs/src/api/types.md
 
 # per-machine settings, merged over config/ga / config/network (see README, Config)
 config.local.toml
@@ -82,7 +79,6 @@ network.local.toml
 .vscode/
 *.swp
 .ipynb_checkpoints/
-# GA then network fit (pipeline.jl)
 Pipeline_network_fit/
 
 # Google Cloud settings for cloud/gcp.sh (see cloud/gcp.env.example)
@@ -90,7 +86,7 @@ cloud/gcp.env
 per_recording_cloud.txt
 FC_sweep/
 
-# scripts/compare_burst_methods.jl
+# scripts/meg/compare_burst_methods.jl
 burst_method_comparison.csv
 compare_burst_methods_log.txt
 compare_burst_methods_log.txt.old
@@ -102,6 +98,6 @@ threshold_levels_log.txt.old
 # the starting phenotype cloud/gcp.sh copies to the VM
 Start_phenotype/
 
-# the copy of scripts/clean_runs.py that cloud/gcp.sh clean puts on the VM
+# the copy of scripts/runs/clean_runs.py that cloud/gcp.sh clean puts on the VM
 scripts/.clean_runs_from_here.py
 /logs/

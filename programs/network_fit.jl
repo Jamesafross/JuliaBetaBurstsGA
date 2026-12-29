@@ -1,9 +1,9 @@
 # Fit the 78-region network to the MEG burst statistics with CMA-ES.
 #
-#   julia -t auto programs/network_fit.jl [--section.key=value ...]
+#   ga network_fit [--section.key=value ...]
 #
 # e.g. starting from the GA's generation 70:
-#   julia -t auto programs/network_fit.jl --model.phenotype=GA_data/generations/Gen70
+#   ga network_fit --model.phenotype=GA_data/generations/Gen70
 #
 # Settings are in [fit] in config/network/fit.toml (what is fitted, ranges, generations,
 # population); the connectome, simulation length and starting coupling come
@@ -62,7 +62,7 @@
 #   config_latest.toml         the burst and fitness settings used (config/ga)
 #
 # Violins of a generation, as for the GA:
-#   python scripts/plot_violins.py 5 --ga-data Network_fit
+#   ga plot_violins 5 --ga-data Network_fit
 
 const LOG_NAME = "network_fit_log.txt"
 include(joinpath(@__DIR__, "..", "src", "setup", "init_network.jl"))
@@ -96,7 +96,7 @@ setup = (
 
 if max(fit_settings.fc_weight, fit_settings.fc_pattern_weight, fit_settings.fc_ssim_weight) > 0 && setup.fc.meg_aec === nothing
     error("[fit] fc_weight, fc_pattern_weight or fc_ssim_weight > 0 needs the MEG beta AEC for the same regions as the connectome " *
-          "(run scripts/meg_functional_connectivity.jl, see [analysis] meg_fc)")
+          "(run scripts/meg/meg_functional_connectivity.jl, see [analysis] meg_fc)")
 end
 
 mkpath(fit_settings.out_dir)
@@ -133,7 +133,7 @@ println("  $(fit_settings.num_trials) × $(setup.network_settings.duration_ms / 
         fit_settings.beta_weight > 0 ? " + $(fit_settings.beta_weight) × ($(fit_settings.beta_target) - beta share of the 13-48 Hz power, if lower)" : "")
 if setup.fc !== nothing
     println("  saving each candidate's beta AEC; ", setup.fc.meg_aec === nothing ?
-            "no MEG AEC to compare with (run scripts/meg_functional_connectivity.jl)" :
+            "no MEG AEC to compare with (run scripts/meg/meg_functional_connectivity.jl)" :
             "correlation with the MEG AEC in the log (region order $(config["connectome"]["region_order"]), unconfirmed)")
 end
 println("  output in $(fit_settings.out_dir), details in $LOG_NAME")

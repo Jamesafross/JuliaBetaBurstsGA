@@ -14,7 +14,7 @@ spread_parameters = ["η_0E", "η_0I"]  # parameters given a fitted random sprea
 regional_parameters = []   # e.g. ["αII", "ΔE"]: every region gets its own value of these, fitted to the burst statistics
                            # of its own MEG region (mean over recordings) at a fixed coupling; local_parameters and
                            # spread_parameters are then not used. Pick ones that leave the FC alone with
-                           # scripts/regional_parameter_check.jl. The MEG rows must be in [connectome] region_order.
+                           # scripts/network/regional_parameter_check.jl. The MEG rows must be in [connectome] region_order.
 regional_stats = []        # with regional_parameters: the burst statistics each region is fitted to, e.g. ["duration", "power"].
                            # []: [fitness] stats and weights, as in the GA
 regional_weights = []      # one weight per regional_stats; []: all 1. With the threshold method the rate is fixed by the
