@@ -30,6 +30,8 @@ stands for the fast, parvalbumin (PV) cells). It is absent while
 - `κSSI`: synaptic coupling from I to S. These synapses have the time course (`αII`) and reversal
   potential (`VsynII`) of those from I onto I: both are GABA-A synapses of PV cells on interneurons
 - `κVSS`: gap-junction coupling between S cells
+- `κAE`, `τAE`: spike-frequency adaptation of E, a slow potassium current that E's own firing builds up and that
+  lowers its drive: its strength and time constant (ms), α and τ_A of Gast, Schmidt & Knösche (2020)
 
 There are no synapses from S onto S and no gap junctions between I and S: neither is
 found in cortex, or hardly (see `THREE_POPULATION_BOUNDS`).
@@ -74,6 +76,8 @@ found in cortex, or hardly (see `THREE_POPULATION_BOUNDS`).
     κSSI::Float64 = 0.0
     κVSS::Float64 = 0.0
     αIS::Float64 = αS
+    κAE::Float64 = 0.0
+    τAE::Float64 = 100.0
 end
 
 """Whether the node has the third population S: whether S is connected to anything."""
@@ -96,12 +100,18 @@ const GA_PARAM_ORDER = (
 """
 What came on 29 Dec 2026: inhibition of S by I, gap junctions between S cells, and a time course of
 its own for the synapses from S onto I. Runs from before do not have them (`set_slow_inputs!`): there the first
-two are 0 and `αIS` is `αS`. They are the last parameters, so the saved values of those runs are still in the right places.
+two are 0 and `αIS` is `αS`. They come after S's other parameters, so the saved values of those runs are still in the right places.
 """
 const SLOW_INPUT_PARAMS = (:κSSI, :κVSS, :αIS)
 
-"""The parameters of the third population S, in order (see `GA_PARAM_ORDER`)."""
-const THIRD_POPULATION_PARAMS = (:σS, :τxS, :κSSE, :κSES, :κSIS, :αSE, :αS, :VsynSE, :ΔS, :η_0S, :τS, SLOW_INPUT_PARAMS...)
+"""
+The spike-frequency adaptation of E, also from 29 Dec 2026. Nodes from before have none (κAE is 0), and
+runs from before are carried on without it (`set_adaptation!`). Last of all, for the same reason.
+"""
+const ADAPTATION_PARAMS = (:κAE, :τAE)
+
+"""The parameters only a node with three populations has, in order (see `GA_PARAM_ORDER`): those of S, then the adaptation of E."""
+const THIRD_POPULATION_PARAMS = (:σS, :τxS, :κSSE, :κSES, :κSIS, :αSE, :αS, :VsynSE, :ΔS, :η_0S, :τS, SLOW_INPUT_PARAMS..., ADAPTATION_PARAMS...)
 
 """Every parameter of the model, those of the third population last."""
 const ALL_PARAMS = (GA_PARAM_ORDER..., THIRD_POPULATION_PARAMS...)
@@ -200,6 +210,20 @@ What reaches S from I and from itself:
   conductance they are weaker, 0.23 against 0.38 nS (Campagnola et al. 2022, Science 375:eabj5861).
 - Left out: S to S synapses (never seen by Ma et al. or Hu & Agmon, 2% of PV-to-pyramidal in
   Pfeffer et al.) and I-S gap junctions (17% of pairs, coefficient under 1%; Hu et al. 2011, J Neurosci 31:3351).
+
+Spike-frequency adaptation of E (Gast, Schmidt & Knösche 2020, Neural Comput 32:1615; docs/src/adaptation.md):
+
+- Its strength (κAE) covers what pyramidal cells show: their rate falls by 51% (deep layers) to 67% (superficial) during a
+  step of current (cat visual cortex, Ahmed et al. 1998, Cereb Cortex 8:462). A QIF neuron needs κAE = (π τE)² f (1/(1 - F)² - 1)
+  to fall by a fraction F to f: 200 for 51% and 500 for 67%, at 10 Hz and τE = 25 ms. The minimum, a tenth of
+  the maximum as for the connections above, is there because pyramidal cells certainly adapt.
+- Its time constant (τAE): AE falls to 1/e of its peak in 2.15 τAE, so 108-430 ms here. The medium afterhyperpolarisation, mostly
+  M-current, lasts 50-200 ms (Gu et al. 2005, J Physiol 566:689), one through SK channels has a time constant of about 200 ms (Gill &
+  Hansel 2020, eNeuro 7:ENEURO.0453-19.2020), and the data of Ahmed et al. imply about 40 ms in superficial and 100 ms in deep
+  layers (Liu & Wang 2001, J Comput Neurosci 10:25). It does not go lower because the mean field needs τAE well above τE: at
+  20 ms it overstates the rhythm that spiking neurons make. The slow afterhyperpolarisation, of seconds, is left out.
+- Not in the model: adaptation of S. SOM cells adapt too, PV cells do not (Fanselow et al. 2008, J Neurophysiol 100:2640), but
+  no strength was found to base it on.
 """
 const THREE_POPULATION_BOUNDS = Dict{Symbol,Tuple{Float64,Float64}}(
     # membrane time constants (ms)
@@ -232,6 +256,10 @@ const THREE_POPULATION_BOUNDS = Dict{Symbol,Tuple{Float64,Float64}}(
     :κSSI   => (0.0, 20.0),
     :κVSS   => (0.0, 0.8),      # as κVII
     :αIS    => (0.25, 1.0),     # as αII
+
+    # adaptation of E
+    :κAE    => (50.0, 500.0),
+    :τAE    => (50.0, 200.0),   # ms
 )
 
 """

@@ -106,6 +106,7 @@ function plot_local_node(path, times_s, states, signal, params; title)
                             ("gES\n(S → E)", [(params.κSES .* column(:gS), "gES", s_colour)]),
                             ("gIS\n(S → I)", [(params.κSIS .* column(:gIS), "gIS", s_colour)]),
                             ("gSI\n(I → S)", [(column(:gSI), "gSI", i_colour)])])
+    third && params.κAE != 0 && push!(rows, ("AE\n(adaptation of E)", [(column(:AE), "AE", e_colour)]))
     push!(rows, ("noise input", noises))
 
     fig = Figure(size = (1400, 150 * length(rows) + 80), fontsize = 14)

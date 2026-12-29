@@ -74,6 +74,8 @@ const CONFIG_SCHEMA = Dict{String,Vector{ConfigKey}}(
         ConfigKey("populations", Int, 2; check = in((2, 3)), rule = "2 or 3"),
         # how S is connected: "all", or "excitatory" for runs started before 29 Dec 2026 (set_slow_inputs!)
         ConfigKey("slow_inputs", String, "all"; check = in(("all", "excitatory")), rule = "\"all\" or \"excitatory\""),
+        # spike-frequency adaptation of E in a node with S; false for runs started before 29 Dec 2026 (set_adaptation!)
+        ConfigKey("adaptation", Bool, true),
     ],
     "ga" => [
         ConfigKey("num_generations", Int, REQUIRED; check = >=(1), rule = "≥ 1"),
@@ -439,6 +441,8 @@ function cross_checks(cfg)
             "sweep.vary: \"$name\" is held at 0 by genotype.gap_junctions = \"$(cfg["genotype"]["gap_junctions"])\"")
         Symbol(name) in SLOW_INPUT_CHOICES[cfg["genotype"]["slow_inputs"]] && push!(problems,
             "sweep.vary: \"$name\" is not free with genotype.slow_inputs = \"$(cfg["genotype"]["slow_inputs"])\"")
+        Symbol(name) in ADAPTATION_PARAMS && !cfg["genotype"]["adaptation"] && push!(problems,
+            "sweep.vary: \"$name\" is not free with genotype.adaptation = false")
     end
 
     uses_excess_stats(cfg) && cfg["bursts"]["method"] != "threshold" && push!(problems,
@@ -840,6 +844,24 @@ function keep_slow_inputs_of_run!(cfg::AbstractDict, run_dir::AbstractString; ar
     any(arg -> startswith(arg, "--genotype.slow_inputs="), args) && return cfg
     saved_genotype = get(TOML.parsefile(saved_path), "genotype", Dict{String,Any}())
     cfg["genotype"]["slow_inputs"] = get(saved_genotype, "slow_inputs", "excitatory")
+    return cfg
+end
+
+"""
+    keep_adaptation_of_run!(cfg, run_dir; args = String[]) -> cfg
+
+When a run is carried on, keep whether E adapts (`[genotype] adaptation`): as in
+`run_dir/config_latest.toml`, or `false` for a run saved before there was adaptation.
+`--genotype.adaptation=true` in `args` still wins, for a sweep of it around the node of an older run. A new
+fit that only takes its settings from an older run does not call this: it gets today's model.
+Nothing changes if `run_dir` holds no saved config (a new run).
+"""
+function keep_adaptation_of_run!(cfg::AbstractDict, run_dir::AbstractString; args = String[])
+    saved_path = joinpath(run_dir, "config_latest.toml")
+    isfile(saved_path) || return cfg
+    any(arg -> startswith(arg, "--genotype.adaptation="), args) && return cfg
+    saved_genotype = get(TOML.parsefile(saved_path), "genotype", Dict{String,Any}())
+    cfg["genotype"]["adaptation"] = get(saved_genotype, "adaptation", false)
     return cfg
 end
 
