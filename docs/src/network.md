@@ -89,13 +89,13 @@ MEG with the model's `corrected` rows, which have had the MEG's leakage correcti
 
 ## Steps
 
-    ga download_connectome                       # once: data/connectome/
-    ga meg_functional_connectivity data  # once: MEG FC from your .mat files
-    ga network_single --model.phenotype=GA_data/generations/Gen40   # one network run
-    ga network_sweep                     # coupling × velocity sweep
+    bfit download_connectome                       # once: data/connectome/
+    bfit meg_functional_connectivity data  # once: MEG FC from your .mat files
+    bfit network_single --model.phenotype=GA_data/generations/Gen40   # one network run
+    bfit network_sweep                     # coupling × velocity sweep
 
 Settings are in `config/network/` (checked like the GA settings; override any key
-with `--section.key=value`). The HMM settings come from `[hmm]` in
+with `--section.key=value`). The burst settings come from `[bursts]`, `[threshold]` and `[hmm]` in
 `config/ga/bursts.toml`. `model.phenotype` takes a `phenotype<i>.json` file or a
 `GA_data/generations/Gen<g>` folder (its best phenotype by mean fitness).
 
@@ -126,7 +126,7 @@ with `--section.key=value`). The HMM settings come from `[hmm]` in
 | `data/` | the connectivity matrices of each point (`.jld2`) |
 
 The figures show `[analysis] fc_measure`; the other measures are in the CSV.
-`ga redraw_sweep [SWEEP_DIR | all]` (default: the latest) scores and
+`bfit redraw_sweep [SWEEP_DIR | all]` (default: the latest) scores and
 draws a finished sweep again, for example with
 `--analysis.fc_measure=coherence` or after making the MEG FC again. It also
 puts sweeps from before these folders in this layout.
@@ -169,7 +169,7 @@ on, takes over a minute more.
   `weight_normalisation = "region_input"` every region's total input is 1, so
   well-connected regions are not driven harder than the others. The average
   input is the same, so the same G can be compared:
-  `ga network_sweep --connectome.weight_normalisation=region_input`.
+  `bfit network_sweep --connectome.weight_normalisation=region_input`.
 - `connectome.weight_transform = "power"` with `weight_exponent` (γ): weights are
   `streamlines^γ`, one scale that takes in the other two transforms (next section).
 - `connectome.homotopic_boost` (h, off by default): strengthens the connection
@@ -232,7 +232,7 @@ log, 74% with the raw counts).
 `network_fit.jl` can fit γ as one value for the whole network, like G (also at a
 fixed G and velocity), within `[fit] weight_exponent_range`:
 
-    ga network_fit --connectome.weight_transform=power \
+    bfit network_fit --connectome.weight_transform=power \
         --connectome.weight_exponent=0.16 --fit.fit_weight_exponent=true --fit.fc_weight=10 \
         --fit.out_dir=Network_fit_gamma
 
@@ -244,7 +244,7 @@ with `regional_parameters`, and `fc_fit.jl` uses `weight_exponent` but does not 
 
 ## Fitting the network to the burst statistics
 
-    ga network_fit --model.phenotype=GA_data/generations/Gen70
+    bfit network_fit --model.phenotype=GA_data/generations/Gen70
 
 The single-region GA scores a parameter set by trials that are all copies of
 the same region, so its burst statistics can't spread as widely as the
@@ -294,7 +294,7 @@ statistics, `phenotype<i>.json`, `network<i>.json` with every fitted value),
 `Gen<g>/summary.txt`, `Gen<g>/violins.png` (the best 5 candidates' burst
 statistics, regions pooled, next to the MEG), `progress.csv`, and the CMA-ES
 state. For other candidates or generations use the GA's script:
-`ga plot_violins 5 --ga-data Network_fit --top 8`.
+`bfit plot_violins 5 --ga-data Network_fit --top 8`.
 
 With `save_fc = true` (the default) every candidate's beta-band functional
 connectivity is saved as well: the amplitude envelope correlation, with the
@@ -328,21 +328,21 @@ the burst amplitude shows it (`beta_share` in `network<i>.json`). Without `meg_d
 are still saved and the correlations are NaN. This needs the MEG rows to be in
 `connectome.region_order` (default `"nottingham"`); `scripts/meg/check_meg_region_order.jl` checks it.
 
-To look at one phenotype's network, `ga plot_fc GEN [PHENOTYPE]`
+To look at one phenotype's network, `bfit plot_fc GEN [PHENOTYPE]`
 (default: the generation's best) draws the model and MEG AEC matrices, each
 connection's model AEC against its MEG AEC, and the strongest model
 connections on a circle of regions (`--edges`, default 2%). A second row
 shows the matrices with each region's overall strength taken out: some regions
 have strong FC with everything, and that alone can give a high r, so the
-second r says how much of the finer pattern matches. `ga
+second r says how much of the finer pattern matches. `bfit
 meg_fc_pattern` prints the same comparison between the MEG
-recordings, to know how high that second r could go. `ga
+recordings, to know how high that second r could go. `bfit
 indirect_paths` gives the same two numbers for the connectome
 itself: its direct connections, and paths through other regions. The script saves
 `beta_fc.png` in the phenotype's folder. It reads `region_labels.txt` and
 `meg_beta_aec.csv`, which `network_fit.jl` writes in its output folder when
 it starts. It reads `Network_fit/`; give another folder with `--fit-dir`. The GA's violin
-script reads it: `ga plot_violins 5 --ga-data Network_fit`.
+script reads it: `bfit plot_violins 5 --ga-data Network_fit`.
 
 The region order (`connectome.region_order`) does not matter for the pooled
 burst statistics; it matters for comparing connectivity with the MEG, and for
@@ -350,7 +350,7 @@ the fit region by region below.
 
 ### Region by region
 
-    ga network_fit --fit.regional_parameters='["αII","ΔE"]' --fit.fixed_coupling=true \
+    bfit network_fit --fit.regional_parameters='["αII","ΔE"]' --fit.fixed_coupling=true \
         --fit.start_global_coupling=1 --coupling.conduction_velocity=8 --fit.fc_weight=2 \
         --fit.start_sigma=0.007 --fit.population_size=12 --fit.num_trials=2 --fit.out_dir=Network_fit_regional
 
@@ -399,7 +399,7 @@ the differences between regions.
   parameters with a sweep around the node ([Parameter sweep and analysis](@ref), "Combinations").
 - **Which parameters.** Regions with different beta frequencies lose their FC, so
   the parameters should change the bursts and not the frequency. That depends on
-  the node: `ga regional_parameter_check` tries every parameter
+  the node: `bfit regional_parameter_check` tries every parameter
   and shows what a small regional difference in it does to the FC and the bursts.
   On a rebuilt copy of an earlier fit, αII and ΔE were good choices, while the same
   size of difference in η_0E, κSEE or κSEI removed the FC.
@@ -426,9 +426,9 @@ Code: `src/network/network_model_fit.jl`.
 `fc_fit.jl` is a separate optimisation (CMA-ES again) that fits the
 network's beta functional connectivity rather than its burst statistics:
 
-    ga fc_fit --model.phenotype=GA_data/generations/Gen70
-    ga fc_fit --fc_fit.measure="eigenmodes"
-    ga fc_fit --fc_fit.target="meg"
+    bfit fc_fit --model.phenotype=GA_data/generations/Gen70
+    bfit fc_fit --fc_fit.measure="eigenmodes"
+    bfit fc_fit --fc_fit.target="meg"
 
 Each candidate's beta AEC is computed as in the burst fit (`[analysis]`
 settings, resampled to the HMM rate) and scored as
@@ -472,7 +472,7 @@ the same layout as `Network_fit/` (no burst statistics or violins), plus
 `structure.csv` and `fc_target.txt`. Rerunning carries on; a new
 `--fc_fit.out_dir` starts afresh.
 
-`ga plot_fc GEN --fit-dir FC_fit` draws the best candidate
+`bfit plot_fc GEN --fit-dir FC_fit` draws the best candidate
 against what it was fitted to (the structure by default; `--against meg`
 for the MEG).
 
@@ -485,12 +485,12 @@ shares processed SC, tract lengths and resting-state fMRI FC for 50 healthy
 adults in 18 parcellations, so the network can be put on a measured
 connectome with a measured FC to fit, without running tractography.
 
-    ga download_mica_mics                   # once: data/connectome_mica_mics_schaefer100/
-    ga plot_connectome data/connectome_mica_mics_schaefer100
-    ga fc_fit --model.phenotype=GA_data/generations/Gen70 \
+    bfit download_mica_mics                   # once: data/connectome_mica_mics_schaefer100/
+    bfit plot_connectome data/connectome_mica_mics_schaefer100
+    bfit fc_fit --model.phenotype=GA_data/generations/Gen70 \
         --connectome.dir=data/connectome_mica_mics_schaefer100 --connectome.region_order=as_saved \
         --fc_fit.target=fmri --fc_fit.duration_ms=420000 --fc_fit.out_dir=FC_fit_mica_mics_bold
-    ga plot_connectome --fit FC_fit_mica_mics_bold --top 4
+    bfit plot_connectome --fit FC_fit_mica_mics_bold --top 4
 
 `download_mica_mics.jl [PARCELLATION]` finds the micapipe zips on OSF
 (`MICs/derivatives/micapipe/micapipe_MICs_v1.*.zip`) through the OSF API (no

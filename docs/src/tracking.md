@@ -14,7 +14,7 @@
   Turn off with `[output] plots = false`.
 - For nicer plots by hand, `scripts/runs/plot_violins.py` (needs numpy and
   matplotlib) reads the same files:
-  `ga plot_violins 12` (top 5 of Gen12),
+  `bfit plot_violins 12` (top 5 of Gen12),
   `--top 8 --rank mean`, `--phenotypes 3 17 41`, `--style new` (light violins + points), `--no-tails`, `--gens 1 5 10 20` (best
   phenotype per generation), `--out fig.pdf`. `--meg-only` plots just the
   MEG data (no generation needed), and `--by-recording` splits the MEG
@@ -24,7 +24,7 @@
   as a step line, the population median and interquartile range, and one
   small panel per fitness term (duration, amplitude, rate, interval, E-beta) for the
   best phenotype and the population median
-  (`ga plot_fitness GA 40`). For CMA-ES the bold line is the distribution
+  (`bfit plot_fitness GA 40`). For CMA-ES the bold line is the distribution
   mean, and a search folder (`Search_three`) draws all its CMA-ES runs. Options: `--elite-means` (best
   long-run mean of phenotypes scored more than once), `--noise-floor`
   (fitness expected from trial noise alone, from the MEG values),
@@ -49,8 +49,8 @@ stored in `config/`:
 export GA_EMAIL_USER="you@gmail.com"
 export GA_EMAIL_PASSWORD="app password"   # Gmail: an app password, not the account password
 export GA_EMAIL_TO="you@gmail.com"        # or [email] to = "..."
-ga send_test_email          # check the login first
-ga main --email.enabled=true --email.every_n_generations=5
+bfit send_test_email          # check the login first
+bfit main --email.enabled=true --email.every_n_generations=5
 ```
 
 `smtp_url` defaults to Gmail (`smtps://smtp.gmail.com:465`), which needs

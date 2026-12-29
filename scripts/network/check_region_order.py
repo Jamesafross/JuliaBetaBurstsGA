@@ -3,7 +3,7 @@
 
 Run by hand. Needs numpy (and internet once, for the atlas coordinates).
 
-    ga check_region_order data/connectome_mica_mics_schaefer100
+    bfit check_region_order data/connectome_mica_mics_schaefer100
 
 Every region of a Schaefer parcellation has a known position (the atlas
 authors' centroid coordinates, in label order). The tract length between

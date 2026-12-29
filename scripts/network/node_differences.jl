@@ -1,6 +1,6 @@
 # FC of the network at one coupling and velocity, with slightly different regions.
 #
-#   ga node_differences [--section.key=value ...]
+#   bfit node_differences [--section.key=value ...]
 #
 # Normally every region has the same fitted parameters. Here one of them
 # ([node_differences] parameter) is a little different in each region:

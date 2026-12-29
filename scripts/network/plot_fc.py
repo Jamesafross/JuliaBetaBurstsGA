@@ -25,26 +25,26 @@ matrices is only the border between the hemispheres.
 Examples (from the repository root):
 
     # best phenotype (lowest fitness) of generation 5
-    ga plot_fc 5
+    bfit plot_fc 5
 
     # phenotype 1 (the CMA-ES mean) of generation 5
-    ga plot_fc 5 1
+    bfit plot_fc 5 1
 
     # the strongest 5% of connections on the circle, saved as PDF
-    ga plot_fc 5 --edges 0.05 --out gen5_fc.pdf
+    bfit plot_fc 5 --edges 0.05 --out gen5_fc.pdf
 
     # any other output folder
-    ga plot_fc 5 --fit-dir Network_fit_pattern
-    ga plot_fc 5 --fit-dir Network_fit_run2
+    bfit plot_fc 5 --fit-dir Network_fit_pattern
+    bfit plot_fc 5 --fit-dir Network_fit_run2
 
     # the FC fit (fc_fit.jl): compared with what it fitted (the structural
     # connectome by default); --against meg to compare with the MEG instead
-    ga plot_fc 5 --fit-dir FC_fit
-    ga plot_fc 5 --fit-dir FC_fit --against meg
+    bfit plot_fc 5 --fit-dir FC_fit
+    bfit plot_fc 5 --fit-dir FC_fit --against meg
 
     # an FC fit to the MICA-MICs fMRI FC (scripts/network/plot_connectome.py --fit
     # draws more panels for that)
-    ga plot_fc 5 --fit-dir FC_fit_mica_mics
+    bfit plot_fc 5 --fit-dir FC_fit_mica_mics
 
 Without --fit-dir, the script looks in Network_fit and Pipeline_network_fit
 (from the old pipeline.jl) and uses whichever has the generation; if both

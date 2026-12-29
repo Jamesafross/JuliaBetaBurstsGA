@@ -33,8 +33,8 @@ share of the time, and duration × rate is nearly constant. The first lines
 printed say how nearly.
 
 Usage:
-  ga param_interactions Sweep_local
-  ga param_interactions Sweep_local --min-beta 0.6 --top 15
+  bfit param_interactions Sweep_local
+  bfit param_interactions Sweep_local --min-beta 0.6 --top 15
 
 Writes to --out (default associations/<sweep folder name>):
   interactions.png   parameter × parameter shares (diagonal: alone), for duration, rate, amplitude and beta share

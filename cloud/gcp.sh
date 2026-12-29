@@ -507,7 +507,7 @@ start_fc_fit() {
     require_running_vm
     refresh_ssh_config
     local connectomes=("$repo_dir"/data/connectome_mica_mics_*/)
-    [ -d "${connectomes[0]}" ] || { echo "No data/connectome_mica_mics_*/ here: run ga download_mica_mics first"; exit 1; }
+    [ -d "${connectomes[0]}" ] || { echo "No data/connectome_mica_mics_*/ here: run bfit download_mica_mics first"; exit 1; }
     on_vm "mkdir -p $VM_REPO/data"
     for connectome in "${connectomes[@]}"; do rsync -az "${connectome%/}" "$SSH_HOST:$VM_REPO/data/"; done
     on_vm "git -C $VM_REPO pull -q --ff-only origin $GCP_BRANCH || echo 'Could not update the code on the VM: run cloud/gcp.sh setup'"

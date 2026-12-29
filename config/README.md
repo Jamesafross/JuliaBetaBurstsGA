@@ -40,10 +40,17 @@ exactly as in the GA.
 
 Nodes to start a network sweep or fit from (see `config/nodes/README.md`).
 
+## The old defaults: `config/presets/old.toml`
+
+`--preset=old` puts back the defaults from before 29 Dec 2026 for one run: HMM bursts, a node of E and
+I only, and every gap junction fitted (`bfit main --preset=old`). The file holds only those three
+settings. A `--section.key=value` next to it wins, and so do the saved settings of a run that is
+carried on. Any other `config/presets/NAME.toml` works the same way, as `--preset=NAME`.
+
 ## Changing a setting
 
 - For one run: `--section.key=value` on the command line, e.g.
-  `ga main --ga.num_generations=50`.
+  `bfit main --ga.num_generations=50`.
 - For good: edit the file above.
 - For one machine only (email addresses, run sizes on thor): put the keys in
   `config.local.toml` (GA) or `network.local.toml` (network) in the
@@ -54,6 +61,6 @@ Every setting is checked when it is loaded (src/settings/config_schema.jl and
 src/network/network_config.jl): typos, wrong types and out-of-range values
 stop the run before anything is simulated. Each run saves the settings it
 used as one file, `<run folder>/config_latest.toml` (plus a dated copy), so
-you can always see what a run used. A restart reads the settings here again,
-except the `[fitness]` width and E-beta settings and `[solver] output_currents`
-and `output_band`, which it keeps from the run's saved file.
+you can always see what a run used. A run that is carried on keeps what it
+is compared with and which parameters its nodes have from that file (`KEPT_SETTINGS` in
+src/settings/carried_on_settings.jl); the rest is read here again.

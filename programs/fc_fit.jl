@@ -1,16 +1,16 @@
 # Fit the network's beta functional connectivity to the structural
 # connectome, the MEG FC or an fMRI FC (MICA-MICs) with CMA-ES.
 #
-#   ga fc_fit [--section.key=value ...]
+#   bfit fc_fit [--section.key=value ...]
 #
 # e.g. starting from the best phenotype of the GA's generation 70, or from
 # the burst fit's latest mean:
-#   ga fc_fit --model.phenotype=GA_data/generations/Gen70
-#   ga fc_fit --model.phenotype=Network_fit/generations/Gen30/Phenotype1/phenotype1.json
+#   bfit fc_fit --model.phenotype=GA_data/generations/Gen70
+#   bfit fc_fit --model.phenotype=Network_fit/generations/Gen30/Phenotype1/phenotype1.json
 #
 # On the MICA-MICs connectome (Schaefer 100), fitting its resting-state fMRI FC
 # (make the connectome first with scripts/network/download_mica_mics.jl):
-#   ga fc_fit --connectome.dir=data/connectome_mica_mics_schaefer100 \
+#   bfit fc_fit --connectome.dir=data/connectome_mica_mics_schaefer100 \
 #       --connectome.region_order=as_saved --fc_fit.target=fmri --fc_fit.out_dir=FC_fit_mica_mics
 #
 # A separate optimisation from network_fit.jl (which fits the burst
@@ -48,7 +48,7 @@
 #   start_phenotype.txt    the phenotype file the run started from (start_phenotype.json is a copy of it)
 #
 # Plot the best candidate of a generation against its target:
-#   ga plot_fc 5 --fit-dir FC_fit
+#   bfit plot_fc 5 --fit-dir FC_fit
 
 const LOG_NAME = "fc_fit_log.txt"
 include(joinpath(@__DIR__, "..", "src", "setup", "init_network.jl"))

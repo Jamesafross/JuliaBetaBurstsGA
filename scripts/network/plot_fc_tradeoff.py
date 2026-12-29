@@ -1,6 +1,6 @@
 """Burst fitness against FC match, for every candidate of a network fit.
 
-    ga plot_fc_tradeoff [RUN]      # RUN: the fit's folder, default Network_fit
+    bfit plot_fc_tradeoff [RUN]      # RUN: the fit's folder, default Network_fit
 
 With [fit] fc_weight > 0 the fitness of programs/network_fit.jl is the burst
 fitness plus fc_weight x (1 - r), with r the correlation of the candidate's
@@ -20,7 +20,7 @@ RUN/fc_tradeoff.png.
 With --pick W it prints only the phenotype file of the candidate that would be
 best at fc_weight W, to start another fit from:
 
-    ga plot_fc_tradeoff Network_fit --pick 10
+    bfit plot_fc_tradeoff Network_fit --pick 10
 
 and with --pick-pattern P as well, the best at fc_weight W and fc_pattern_weight P.
 --pick-ssim S counts the SSIM too, at fc_ssim_weight S.

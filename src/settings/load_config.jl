@@ -45,6 +45,7 @@ function apply_overrides!(raw::AbstractDict, args)
     for arg in args
         override = match(r"^--([A-Za-z_][A-Za-z0-9_]*)\.([A-Za-z_][A-Za-z0-9_]*)=(.*)$", arg)
         if override === nothing
+            startswith(arg, "--preset=") && continue        # read by apply_preset!
             startswith(arg, "--") && throw(ConfigError(["cannot read option $arg; use --section.key=value"]))
             push!(other_args, arg)
             continue
@@ -131,19 +132,41 @@ function merge_local_config!(raw::AbstractDict, path::AbstractString)
     return raw
 end
 
+"""Folder of the presets: named sets of GA settings, one small TOML file each."""
+const PRESET_DIR = normpath(joinpath(@__DIR__, "..", "..", "config", "presets"))
+
+"""
+    apply_preset!(raw, args) -> raw
+
+With `--preset=NAME` in `args`, set the keys that `config/presets/NAME.toml` holds. They
+replace those of config/ga and `config.local.toml`; a `--section.key=value` replaces them.
+"""
+function apply_preset!(raw::AbstractDict, args)
+    for arg in filter(startswith("--preset="), args)
+        name = chopprefix(arg, "--preset=")
+        names = [first(splitext(file)) for file in readdir(PRESET_DIR) if endswith(file, ".toml")]
+        name in names || throw(ConfigError(["there is no preset \"$name\"; choose from: $(join(names, ", "))"]))
+        for (section, settings) in TOML.parsefile(joinpath(PRESET_DIR, "$name.toml"))
+            merge!(get!(raw, section, Dict{String,Any}()), settings)
+        end
+    end
+    return raw
+end
+
 """
     load_config(path = GA_CONFIG_DIR; args = String[], use_local = true) -> Dict
 
 Read the GA settings (the files in config/ga, or one TOML file such as a
 run's `config_latest.toml`; see `read_config_files`), then
 `config.local.toml` if it exists (its keys win; see `merge_local_config!`),
-apply `--section.key=value` overrides from `args`, and check the result (see
-`check_config`). The result has every key, with defaults filled in.
+apply a `--preset=NAME` (`apply_preset!`) and then the `--section.key=value`
+overrides from `args`, and check the result (see `check_config`). The result has every key, with defaults filled in.
 `use_local = false` reads the tracked settings only.
 """
 function load_config(path::AbstractString = GA_CONFIG_DIR; args = String[], use_local::Bool = true)
     raw = read_config_files(path)
     use_local && merge_local_config!(raw, path)
+    apply_preset!(raw, args)
     apply_overrides!(raw, args)
     return check_config(raw)
 end

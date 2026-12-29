@@ -5,7 +5,7 @@ Run by hand (not part of any run). Needs numpy and matplotlib.
 
 1. The connectome (e.g. MICA-MICs from scripts/network/download_mica_mics.jl):
 
-    ga plot_connectome data/connectome_mica_mics_schaefer100
+    bfit plot_connectome data/connectome_mica_mics_schaefer100
 
    Saves connectome.png in that folder:
      - structural weights (log 1 + w), tract lengths and fMRI FC as matrices,
@@ -22,8 +22,8 @@ Run by hand (not part of any run). Needs numpy and matplotlib.
 2. The best few candidates of an FC fit (programs/fc_fit.jl) against its target
    (the fit itself saves a figure of each generation, Gen<g>/fc_fit.png):
 
-    ga plot_connectome --fit FC_fit_mica_mics            # best 4
-    ga plot_connectome --fit FC_fit_mica_mics --top 6
+    bfit plot_connectome --fit FC_fit_mica_mics            # best 4
+    bfit plot_connectome --fit FC_fit_mica_mics --top 6
 
    Saves fc_fit_top4.png in the fit folder: the target, the N best
    candidates (lowest fitness over all generations so far) and the mean of

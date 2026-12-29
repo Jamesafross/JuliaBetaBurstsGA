@@ -15,7 +15,7 @@ The best single score of a generation is optimistic (the luckiest of many
 noisy scores), so judge by the solid lines, and rescore the final picks on
 fresh noise with scripts/runs/rescore_phenotypes.jl. Needs numpy and matplotlib.
 
-    ga compare_optimisers [--ga GA_data] [--cmaes CMAES_from_ga] [--out compare.png]
+    bfit compare_optimisers [--ga GA_data] [--cmaes CMAES_from_ga] [--out compare.png]
 """
 
 import argparse

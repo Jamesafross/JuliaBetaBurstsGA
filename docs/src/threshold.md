@@ -3,7 +3,7 @@
 Beta bursts can be found in two ways, chosen with `[bursts] method` in
 `config/ga/bursts.toml`:
 
-- `"hmm"` (default): a time-delay embedded HMM per trial or region
+- `"hmm"`: a time-delay embedded HMM per trial or region
   ([How HMMMAR.jl is used](@ref));
 - `"threshold"`: the 13-30 Hz amplitude over time (Morlet wavelets), and every
   stretch above its 75th percentile for at least 100 ms is a burst.
@@ -47,25 +47,25 @@ amplitude over 200 ms.
 
 ## Using it
 
-    ga make_meg_reference DATA_DIR --bursts.method=threshold       # once
-    ga main --bursts.method=threshold --output.out_dir=GA_data_threshold
+It is the default since 29 Dec 2026:
 
-To use it everywhere, set `method = "threshold"` in `config/ga/bursts.toml`
-or `config.local.toml` instead.
+    bfit make_meg_reference DATA_DIR       # once
+    bfit main --output.out_dir=GA_data_threshold
+
+For the HMM instead, add `--bursts.method=hmm` to both.
 
 - Its MEG reference is kept in `meg_data/threshold/`; the HMM's stays in
   `meg_data/`. The plot scripts pick the one the run used.
 - After changing a `[threshold]` setting, rerun `make_meg_reference.jl`.
   A run stops at the start if the reference was made with other settings.
-- `restart.jl` keeps the method and settings the run started
-  with. CMA-ES, sweep and network fits read the config each time, so use a
-  new output folder when you change method.
+- A run that is carried on (GA, CMA-ES, search, sweep, network fit) keeps the method it started with.
+  Use a new output folder to change it.
 - Fitness values from the two methods are not comparable.
 
 To see how the two methods differ on your own recordings, or on a phenotype:
 
-    ga compare_burst_methods DATA_DIR
-    ga compare_burst_methods GA_data/generations/Gen40/Phenotype3/phenotype3.json --ga.num_trials=20
+    bfit compare_burst_methods DATA_DIR
+    bfit compare_burst_methods GA_data/generations/Gen40/Phenotype3/phenotype3.json --ga.num_trials=20
 
 On MEG recordings the script also tests each method on its own: whether a
 region's statistics repeat between the two halves of a recording and between
@@ -109,8 +109,8 @@ Gaussian signal, whatever its spectrum.
 
 Choose them in `[fitness] stats`, alone or next to the raw ones, with one weight each (`weights`, `[1, 1, 1]` by default, must have as many entries):
 
-    ga make_meg_reference DATA_DIR --bursts.method=threshold       # once, also after an update from before the excess existed
-    ga main --bursts.method=threshold --output.out_dir=GA_data_excess \
+    bfit make_meg_reference DATA_DIR       # once, also after an update from before the excess existed
+    bfit main --output.out_dir=GA_data_excess \
         '--fitness.stats=["duration_excess", "power_excess", "num_bursts_excess"]'
 
 - They are off by default, and no noise is made for the model unless one is in `stats`.
@@ -192,7 +192,7 @@ it fits the MEG well. On the 44 trials the HMM took 26 s and the threshold 0.05 
 
 ### Hits and false alarms
 
-`ga burst_hit_test [N_REGIONS]` plants bursts at known times in
+`bfit burst_hit_test [N_REGIONS]` plants bursts at known times in
 MEG-like noise and compares them one by one with what each method finds. From
 24 signals of 240 s per strength (peak of the planted bursts over the SD of the background
 in the beta band):
@@ -245,7 +245,7 @@ of the chance spread between two noises.
 A higher threshold makes each burst more likely to be real, but the mean duration and rate
 get closer to noise: it cuts long bursts down towards the 100 ms minimum and leaves fewer to
 average. The GA fits those statistics, not single bursts, so the default stays at 75.
-`ga threshold_levels` makes the same comparison on MEG recordings.
+`bfit threshold_levels` makes the same comparison on MEG recordings.
 
 ## The code
 

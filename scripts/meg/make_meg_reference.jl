@@ -2,7 +2,7 @@
 # burst method the GA uses for the model ([bursts] method in
 # config/ga/bursts.toml), or with the one given:
 #
-#   ga make_meg_reference [DATA_DIR] [--bursts.method=threshold]
+#   bfit make_meg_reference [DATA_DIR] [--bursts.method=hmm]
 #
 # Reads every .jld2/.mat file in DATA_DIR (default meg_data/raw_data), each a
 # regions × time matrix (either orientation), and writes

@@ -5,7 +5,7 @@
     s = ga_settings_from_config(cfg; project_root = "/x")
     sp = s.solver_parameters
     @test s.pop_size == cfg["ga"]["population_size"]
-    @test s.meg_data_dir == joinpath("/x", "meg_data")
+    @test s.meg_data_dir == joinpath("/x", "meg_data", "threshold")
     @test s.ga_data_dir == joinpath("/x", "GA_data")
     other_run = load_config(GA_CONFIG_DIR; use_local = false,
                             args = ["--output.out_dir=GA_data_recording1"])
@@ -130,6 +130,19 @@ end
     @test_throws Exception load_config(; use_local = false, args = ["--solver.output_band=[48, 1]"])
 end
 
+@testset "presets" begin
+    load(args...) = load_config(; use_local = false, args = collect(args))
+    today, old = load(), load("--preset=old")
+    chosen(cfg) = (cfg["bursts"]["method"], cfg["genotype"]["populations"], cfg["genotype"]["gap_junctions"])
+    @test chosen(today) == ("threshold", 3, "inhibitory") && chosen(old) == ("hmm", 2, "all")
+    # nothing else differs, and a setting on the command line wins, wherever it stands
+    @test old == load("--bursts.method=hmm", "--genotype.populations=2", "--genotype.gap_junctions=all")
+    @test chosen(load("--genotype.populations=3", "--preset=old")) == ("hmm", 3, "all")
+    @test_throws "choose from: old" load("--preset=older")
+    # a network program gives its arguments to config/network too, which has no presets
+    @test load_network_config(; use_local = false, args = ["--preset=old"]) == load_network_config(; use_local = false)
+end
+
 @testset "settings of removed features" begin
     old = read_config_files(GA_CONFIG_DIR)
     old["ga"]["mode"] = "single"
@@ -168,6 +181,26 @@ end
     write(joinpath(root, "New_fit", "config_latest.toml"), replace(config, "2.0" => "3.0"))
     carried_on = settings("search.jl", "--search.start=Old_run", "--search.out_dir=New_fit")
     @test carried_on["fitness"]["rates_weight"] == 3 && carried_on["cmaes"]["num_trials"] == 7
+    # so are a CMA-ES run and a sweep, whatever they started from, though today's defaults are others
+    node(cfg) = (cfg["genotype"]["populations"], cfg["genotype"]["gap_junctions"])
+    @test node(untouched) == (3, "inhibitory")
+    two = "[genotype]\npopulations = 2\ngap_junctions = \"all\"\n"
+    write(joinpath(root, "New_fit", "config_latest.toml"), "[bursts]\nmethod = \"hmm\"\n" * two)
+    for carried_on in (settings("cmaes.jl", "--cmaes.out_dir=New_fit"), settings("sweep.jl", "--sweep.out_dir=New_fit"),
+                       settings("search.jl", "--search.out_dir=New_fit"), settings("generation_report.jl", "--output.out_dir=New_fit"),
+                       settings("trial_noise.jl", "New_fit", "6"))
+        @test node(carried_on) == (2, "all") && carried_on["bursts"]["method"] == "hmm"
+    end
+    # a new fit from a node of a run takes that node's parameters, but is otherwise as config/ga says
+    write(joinpath(mkpath(joinpath(root, "GA_data")), "config_latest.toml"), "[bursts]\nmethod = \"hmm\"\n" * two)
+    for new_fit in (settings("cmaes.jl"), settings("cmaes.jl", "--cmaes.start=GA_data/generations/Gen3"),
+                    settings("search.jl", "--search.start=GA_data/Gen3/Phenotype1/phenotype1.json, Old_run/Gen1"),
+                    settings("rescore_phenotypes.jl", "GA_data/Gen3/Phenotype1/phenotype1.json"))
+        @test node(new_fit) == (2, "all") && new_fit["bursts"]["method"] == "threshold"
+        @test new_fit["fitness"] == untouched["fitness"]
+    end
+    @test node(settings("cmaes.jl", "--cmaes.start=")) == node(settings("search.jl")) == (3, "inhibitory")
+    @test node(settings("cmaes.jl", "--genotype.gap_junctions=inhibitory")) == (2, "inhibitory")
     # but not one that used a feature that is gone
     write(joinpath(root, "New_fit", "config_latest.toml"), "[genotype]\npopulations = 3\nadaptation = true\n")
     @test_throws "was removed" settings("search.jl", "--search.out_dir=New_fit")

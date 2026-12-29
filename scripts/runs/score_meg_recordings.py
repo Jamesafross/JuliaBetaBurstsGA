@@ -7,7 +7,7 @@ recordings pooled, with the settings of a GA run. The run's best phenotype is
 scored against the same recordings, so the two can be compared directly. A
 model about as close to the other people as a real person is has little left to gain.
 
-Usage: ga score_meg_recordings [RUN]
+Usage: bfit score_meg_recordings [RUN]
 
 RUN is a GA run folder (default GA_data). Its [fitness] settings, burst method
 and best phenotype (lowest mean fitness of its latest finished generation) are
@@ -59,8 +59,8 @@ def read_recordings(meg_dir, stats):
     paths = {stat: os.path.join(meg_dir, f"real_data_{SUFFIXES[stat]}.txt") for stat in stats}
     missing = [path for path in paths.values() if not os.path.isfile(path)]
     if missing:
-        raise SystemExit(f"missing {', '.join(missing)}: make them with ga make_meg_reference "
-                         "(add --bursts.method=threshold for a run with that method)")
+        raise SystemExit(f"missing {', '.join(missing)}: make them with bfit make_meg_reference "
+                         "(add --bursts.method=hmm for a run with that method)")
     tables = {stat: np.loadtxt(path, ndmin=2) for stat, path in paths.items()}
     return [{stat: table[k] for stat, table in tables.items()} for k in range(len(tables[stats[0]]))]
 

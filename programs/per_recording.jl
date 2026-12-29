@@ -1,14 +1,14 @@
 # Fit the GA to each MEG recording separately, all at the same time, and/or to
 # all recordings pooled.
 #
-#   ga per_recording [THREADS_PER_RUN] [RUNS...] [--section.key=value ...]
+#   bfit per_recording [THREADS_PER_RUN] [RUNS...] [--section.key=value ...]
 #
 # RUNS picks the runs: rec<k> for recording k, pooled for all recordings
 # pooled together. With no RUNS, every recording gets its own run. Examples:
 #
-#   ga per_recording                  # rec1, rec2, rec3
-#   ga per_recording pooled           # one pooled run, all threads
-#   ga per_recording 8 pooled rec2    # pooled and rec2, 8 threads each
+#   bfit per_recording                  # rec1, rec2, rec3
+#   bfit per_recording pooled           # one pooled run, all threads
+#   bfit per_recording 8 pooled rec2    # pooled and rec2, 8 threads each
 #
 # Recording k (row k of meg_data/real_data_files.txt) is fitted with
 # --fitness.recording=k into GA_data_rec<k>/; the pooled run uses
@@ -27,7 +27,7 @@
 # log file) are global to a Julia session.
 #
 # Keep it going after logging out with tmux/screen, or:
-#   ga bg per_recording
+#   bfit bg per_recording
 
 const LOG_NAME = "per_recording_log.txt"
 const SINGLE_THREAD_OK = true   # the runs get the threads, not this process

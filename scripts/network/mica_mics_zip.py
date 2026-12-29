@@ -21,8 +21,8 @@ as plain matrices, whether the zip holds micapipe 0.1 text files
 (..._atlas-schaefer-100_desc-..._full-connectome.shape.gii, ..._desc-FC.shape.gii).
 
 Examples:
-    ga mica_mics_zip --list URL [URL ...]
-    ga mica_mics_zip --parcellation schaefer100 --out data/mica_mics/extracted URL [URL ...]
+    bfit mica_mics_zip --list URL [URL ...]
+    bfit mica_mics_zip --parcellation schaefer100 --out data/mica_mics/extracted URL [URL ...]
 
 With several URLs (the zip versions), the first that has all three matrices
 for the parcellation is used, preferring text files.

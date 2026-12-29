@@ -1,7 +1,7 @@
 # How spread out a saved GA generation is, to see whether the best phenotypes
 # have converged onto one point and to choose [diversity] elite_min_distance.
 #
-#   ga population_diversity GEN [N_TOP]
+#   bfit population_diversity GEN [N_TOP]
 #
 # Prints the gene spread (mean root mean square gene distance; uniformly
 # random phenotypes are about 0.41 apart) of the whole generation and of its
@@ -12,7 +12,7 @@
 include(joinpath(@__DIR__, "..", "..", "src", "setup", "init.jl"))
 
 args = script_args()
-isempty(args) && error("usage: ga population_diversity GEN [N_TOP]")
+isempty(args) && error("usage: bfit population_diversity GEN [N_TOP]")
 gen = parse(Int, args[1])
 n_top = parse(Int, get(args, 2, "10"))
 

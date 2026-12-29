@@ -3,7 +3,8 @@
 Phenotype files kept in the repository, to start a sweep or network fit from:
 `--model.phenotype=config/nodes/igaps_fc.json`.
 
-`igaps_fc.json`: only I-I gap junctions (κVEE = κVEI = 0). Not a GA result: it was
+`igaps_fc.json`: only I-I gap junctions (κVEE = κVEI = 0), E and I only (add `--genotype.populations=2` to fit
+it alone with CMA-ES). Not a GA result: it was
 found on 2026-12-27 by varying an earlier network fit's node (rebuilt from printed values, E gap
 junctions removed) and keeping what gave beta connectivity and MEG-like threshold bursts in the
 network. On its own its beta dies away at about 2.7 per second and the noise into E is weak
@@ -38,5 +39,5 @@ MEG's typical region (210 ms, amplitude 0.52, 1.1 per second with the threshold 
 It was found before S got inhibition from I and gap junctions of its own, so κSSI and κVSS are 0 in it and S acts on I as slowly as on E.
 
 So its beta needs S: without it the same E and I run at gamma. Mean rates E 20, I 14, S 34 Hz.
-To fit from it, run CMA-ES: `ga cmaes --cmaes.start=config/nodes/three_populations.json
---genotype.populations=3 --genotype.gap_junctions=inhibitory --bursts.method=threshold --cmaes.out_dir=CMAES_three`.
+To fit from it, run CMA-ES: `bfit cmaes --cmaes.start=config/nodes/three_populations.json
+--cmaes.out_dir=CMAES_three`.

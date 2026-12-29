@@ -1,6 +1,6 @@
 # How does the height of the burst threshold change what is found in the MEG?
 #
-#   ga threshold_levels [DATA_DIR] [--section.key=value ...]
+#   bfit threshold_levels [DATA_DIR] [--section.key=value ...]
 #
 # Finds the bursts of every recording in DATA_DIR (default meg_data/raw_data)
 # with the threshold method at several percentiles, and does the same on noise

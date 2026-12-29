@@ -1,6 +1,6 @@
 # Score and draw a finished network sweep again, without running it again.
 #
-#   ga redraw_sweep [SWEEP_DIR ... | all] [--analysis.fc_measure=aec]
+#   bfit redraw_sweep [SWEEP_DIR ... | all] [--analysis.fc_measure=aec]
 #
 # SWEEP_DIR is a Network_data/sweep_<timestamp> folder (default: the latest;
 # "all": every one). scripts/network/network_sweep.jl does all this itself at the end;

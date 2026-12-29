@@ -4,7 +4,7 @@
 Run by hand on a run's output folder (it is not part of the run itself).
 Needs numpy and matplotlib.
 
-Usage: ga plot_fitness [RUN ...] [UP_TO_GEN] [options]
+Usage: bfit plot_fitness [RUN ...] [UP_TO_GEN] [options]
 
 RUN is a run folder (GA_data, CMAES_from_ga, a network fit's
 Network_fit, ...; "GA" and "CMAES" are short for
@@ -53,14 +53,14 @@ Failed and early-stopped phenotypes are left out.
 
 Examples (from the repository root):
 
-    ga plot_fitness                      # GA run, all generations
-    ga plot_fitness GA 40                # GA run up to generation 40
-    ga plot_fitness Search_three         # the CMA-ES runs of a search, running or finished
-    ga plot_fitness Network_fit # network fit (Phenotype1 = CMA-ES mean)
-    ga plot_fitness CMAES_rec1 --recording 1   # a fit to MEG recording 1 only
-    ga plot_fitness GA 40 --elite-means --noise-floor
-    ga plot_fitness GA CMAES --x evals --out fitness.pdf
-    ga plot_fitness GA --top 3 --rank mean --linear --from-gen 10
+    bfit plot_fitness                      # GA run, all generations
+    bfit plot_fitness GA 40                # GA run up to generation 40
+    bfit plot_fitness Search_three         # the CMA-ES runs of a search, running or finished
+    bfit plot_fitness Network_fit # network fit (Phenotype1 = CMA-ES mean)
+    bfit plot_fitness CMAES_rec1 --recording 1   # a fit to MEG recording 1 only
+    bfit plot_fitness GA 40 --elite-means --noise-floor
+    bfit plot_fitness GA CMAES --x evals --out fitness.pdf
+    bfit plot_fitness GA --top 3 --rank mean --linear --from-gen 10
 """
 
 import argparse

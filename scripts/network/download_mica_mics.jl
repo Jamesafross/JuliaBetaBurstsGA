@@ -2,13 +2,13 @@
 # save one group connectome for the network model: structural weights, tract
 # lengths and resting-state fMRI FC, cortical regions only.
 #
-#   ga download_mica_mics [PARCELLATION] [options]
+#   bfit download_mica_mics [PARCELLATION] [options]
 #
-#   ga download_mica_mics                  # schaefer100 (recommended)
-#   ga download_mica_mics aparc            # Desikan-Killiany, 68 regions
-#   ga download_mica_mics schaefer200
-#   ga download_mica_mics --list           # which parcellations there are
-#   ga download_mica_mics --local DIR      # use files you already have
+#   bfit download_mica_mics                  # schaefer100 (recommended)
+#   bfit download_mica_mics aparc            # Desikan-Killiany, 68 regions
+#   bfit download_mica_mics schaefer200
+#   bfit download_mica_mics --list           # which parcellations there are
+#   bfit download_mica_mics --local DIR      # use files you already have
 #                                                        # (DIR holds the sub-HC* folders)
 #
 # Options:
@@ -312,7 +312,7 @@ function build_group_connectome(options)
             "$(round(sc_fc; digits = 3)) (usually 0.3-0.5)")
     sc_fc < 0.2 && println("  WARNING: SC and FC agree less than usual: their regions may not line up " *
                            "(check the rows above, or try --non-cortical-rows)")
-    println("Plot it:  ga plot_connectome $(relpath(out_dir, PROJECT_ROOT))")
+    println("Plot it:  bfit plot_connectome $(relpath(out_dir, PROJECT_ROOT))")
 end
 
 readme_text(parcellation, n_participants, n_regions, options) = """

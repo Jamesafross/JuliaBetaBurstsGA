@@ -1,7 +1,7 @@
 # Do paths through other regions predict the MEG's beta AEC better than the
 # direct structural connections do? Uses only the connectome, no simulation.
 #
-#   ga indirect_paths [meg_aec.csv] [--section.key=value ...]
+#   bfit indirect_paths [meg_aec.csv] [--section.key=value ...]
 #
 # Reads the connectome ([connectome] dir, in its region_order) and the MEG
 # connectivity saved by scripts/meg/meg_functional_connectivity.jl ([analysis]

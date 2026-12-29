@@ -126,7 +126,7 @@ function load_connectome(dir::AbstractString; region_order = nothing)
     files = ("labels.txt", "weights.csv", "tract_lengths_mm.csv")
     for file in files
         isfile(joinpath(dir, file)) || error("$(joinpath(dir, file)) not found. " *
-            "Run `ga download_connectome` first.")
+            "Run `bfit download_connectome` first.")
     end
     labels = String.(vec(readdlm(joinpath(dir, "labels.txt"), String)))
     weights = readdlm(joinpath(dir, "weights.csv"), ',', Float64)

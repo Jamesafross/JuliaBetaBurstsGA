@@ -233,8 +233,8 @@ function check_meg_reference(meg_data_dir::AbstractString; stats = (:duration, :
     isempty(missing_files) && return nothing
     throw(ArgumentError("""MEG reference data missing in $meg_data_dir: $(join(missing_files, ", ")).
         meg_data/ is not tracked by git. Make the files with
-            ga make_meg_reference [folder of MEG recordings, default meg_data/raw_data]
-        (add --bursts.method=threshold if this run was started with it),
+            bfit make_meg_reference [folder of MEG recordings, default meg_data/raw_data]
+        (add --bursts.method=hmm if this run was started with the HMM),
         or copy them from another machine."""))
 end
 

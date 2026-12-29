@@ -1,6 +1,6 @@
 # Run the GA from a random initial population.
 #
-#   ga main [--section.key=value ...]
+#   bfit main [--section.key=value ...]
 #
 # e.g. main.jl --ga.population_size=200 --ga.num_trials=20
 

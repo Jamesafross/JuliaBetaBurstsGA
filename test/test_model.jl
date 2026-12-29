@@ -100,11 +100,11 @@ end
 end
 
 @testset "third population" begin
-    @test load_config(; use_local = false)["genotype"]["populations"] == 2
+    @test load_config(; use_local = false)["genotype"]["populations"] == 3
     @test_throws ConfigError load_config(; use_local = false, args = ["--genotype.populations=4"])
-    three = ["--genotype.populations=3"]
+    two_populations, three = ["--genotype.populations=2"], ["--genotype.populations=3"]
     @test load_config(; use_local = false, args = three)["genotype"]["populations"] == 3
-    @test_throws ConfigError load_config(; use_local = false, args = ["--sweep.vary=[\"τS\"]"])
+    @test_throws ConfigError load_config(; use_local = false, args = [two_populations; "--sweep.vary=[\"τS\"]"])
     @test load_config(; use_local = false, args = [three; "--sweep.vary=[\"τS\"]"])["sweep"]["vary"] == ["τS"]
     @test TWO_POPULATION_BOUNDS == PARAM_BOUNDS
     @test isempty(intersect(GA_PARAM_ORDER, THIRD_POPULATION_PARAMS))
@@ -256,7 +256,7 @@ end
     # a run that is carried on keeps its number
     run_dir = mktempdir()
     kept(args = String[]) = keep_settings_of_run!(load_config(; use_local = false, args), run_dir; args)["genotype"]["populations"]
-    @test kept(three) == 3
+    @test kept() == 3 && kept(two_populations) == 2
     write(joinpath(run_dir, "config_latest.toml"), "[genotype]\npopulations = 3\n")
     @test kept() == 3 && kept(three) == 3
     @test_throws ArgumentError kept(["--genotype.populations=2"])
@@ -273,7 +273,7 @@ end
 end
 
 @testset "inhibitory gap junctions only" begin
-    @test load_config(; use_local = false)["genotype"]["gap_junctions"] == "all"
+    @test load_config(; use_local = false)["genotype"]["gap_junctions"] == "inhibitory"
     @test_throws Exception load_config(; use_local = false, args = ["--genotype.gap_junctions=some"])
     inhibitory = ["--genotype.gap_junctions=inhibitory"]
     @test_throws Exception load_config(; use_local = false, args = [inhibitory; "--sweep.vary=[\"κVEE\"]"])

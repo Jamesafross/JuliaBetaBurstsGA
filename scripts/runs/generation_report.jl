@@ -2,7 +2,7 @@
 # mean fitness and their burst statistics next to the MEG data, and redraw
 # its violin plot (Gen<GEN>/violins.png).
 #
-#   ga generation_report GEN [N_TOP]
+#   bfit generation_report GEN [N_TOP]
 
 include(joinpath(@__DIR__, "..", "..", "src", "setup", "init.jl"))
 

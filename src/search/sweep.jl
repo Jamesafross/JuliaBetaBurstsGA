@@ -4,7 +4,7 @@
 # layout as a GA generation (Phenotype<i>/phenotype<i>.json and
 # pop_current_burst_*.txt), so scripts/runs/param_associations.py reads both.
 #
-#   ga sweep [--sweep.key=value ...]
+#   bfit sweep [--sweep.key=value ...]
 
 """Ways of sampling the parameter space: Latin hypercube or uniform random."""
 const SWEEP_DESIGNS = ("lhs", "random", "screened")
@@ -333,6 +333,6 @@ function run_sweep!(settings; io::IO = stdout)
     end
     foreach(wait, workers)
     println(io, "Sweep finished: $(n_done[]) phenotypes in $(fmt_duration(time() - start_time)). ",
-            "Analyse with: ga param_interactions $out_dir")
+            "Analyse with: bfit param_interactions $out_dir")
     return csv
 end

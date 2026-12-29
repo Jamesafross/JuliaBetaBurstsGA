@@ -4,10 +4,10 @@
 # config/ga; output goes to Sweep_data/ in the same layout as a GA
 # generation. Rerun the same command to resume a stopped sweep.
 #
-#   ga sweep [--sweep.key=value ...]
+#   bfit sweep [--sweep.key=value ...]
 #
 # e.g. sweep.jl --sweep.n_samples=500 --sweep.num_trials=5
-# Then:  ga param_associations Sweep_data
+# Then:  bfit param_associations Sweep_data
 
 const LOG_NAME = "sweep_log.txt"
 include(joinpath(@__DIR__, "..", "src", "setup", "init.jl"))

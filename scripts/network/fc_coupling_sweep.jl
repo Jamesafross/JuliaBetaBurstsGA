@@ -1,8 +1,8 @@
 # How the model's FC changes with the global coupling G.
 #
-#   ga fc_coupling_sweep [G values] [--section.key=value ...]
+#   bfit fc_coupling_sweep [G values] [--section.key=value ...]
 #
-#   ga fc_coupling_sweep 0,1,2,5,10,20,40 \
+#   bfit fc_coupling_sweep 0,1,2,5,10,20,40 \
 #       --model.phenotype=GA_data_pooled \
 #       --connectome.dir=data/connectome_mica_mics_schaefer100 --connectome.region_order=as_saved
 #
