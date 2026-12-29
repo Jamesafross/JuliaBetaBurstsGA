@@ -25,6 +25,8 @@ can copy are in [Command examples](@ref).
 |---|---|
 | `bfit compare_burst_methods [PATH]` | bursts of the same MEG files (or of a phenotype JSON) with the HMM and with the threshold method, side by side; see [Threshold burst method](@ref) |
 | `bfit threshold_levels [DATA_DIR]` | the threshold method on the MEG and on noise with the same spectrum, at the 75th to 95th percentile: separation from noise, repeatability and number of bursts |
+| `bfit hcp_meg SUBJECT ... \| all [--download]` | HCP resting MEG to recordings of 78 AAL regions like those in `meg_data/raw_data`, one file per run in `meg_data/hcp` (numpy, scipy); see [More people: HCP MEG](@ref) |
+| `bfit compare_recordings [NEW_DIR] [OLD_DIR]` | spectra, burst statistics and alpha/beta maps of two folders of recordings side by side (default `meg_data/hcp` and `meg_data/raw_data`) |
 | `bfit make_meg_reference [DATA_DIR]` | recompute the MEG burst statistics (`meg_data/threshold/real_data_*.txt`) with the same burst method as the model (`--bursts.method=hmm`: into `meg_data/`). Reads every `.mat`/`.jld2` file in `DATA_DIR` (default `meg_data/raw_data`). Sampling rate and variable name come from `[meg]` in `config/ga/bursts.toml`. |
 | `bfit convert_meg_to_jld2` | convert the MEG `.mat` files in `meg_data/raw_data` to `.jld2`, which loads faster |
 | `bfit meg_functional_connectivity DATA_DIR` | MEG functional connectivity (beta AEC and burst coincidence), averaged over files, for comparison with the network |
@@ -33,6 +35,29 @@ can copy are in [Command examples](@ref).
 | `bfit burst_regions [MEG_DIR]` | which regions have long bursts in each recording, whether they are neighbours and the same on both sides, with a brain map (numpy, matplotlib) |
 | `bfit burst_stability [PARTS] [DATA_DIR]` | whether a recording's long bursts are there throughout or come and go: burst statistics, envelope similarity and occipital alpha/theta for each third |
 | `bfit check_meg_region_order [DATA_DIR]` | which order the recordings' 78 AAL regions are in: similarity against distance, homotopic AEC and the alpha and beta maps, scored for each plausible order |
+
+### More people: HCP MEG
+
+About 95 people of the HCP Young Adult study have three resting MEG runs of about 6 minutes. With access to
+`s3://hcp-openaccess` set up in `aws configure`:
+
+    bfit hcp_meg 105923 --download       # one person
+    bfit compare_recordings              # next to the recordings we have
+    bfit bg hcp_meg all --download       # everybody in hcp_meg_subjects.txt; bfit log follows it
+
+The recipe is that of the recordings we have (Seedat et al. 2020), written in `scripts/shared/beamform_aal.py`,
+which knows nothing about the HCP and can be used for other data. `bfit help hcp_meg` has the details and options.
+
+Each run is a recording of its own, because the head is somewhere else in the helmet each time and the existing
+recordings are about as long. Runs of one person are **not** independent: a statistic across people should
+take one value per person.
+
+What still differs from the recordings we have:
+
+- the scanner (248 magnetometers, not 275 gradiometers), so noise and leakage differ;
+- the runs are cut wherever there was an artefact, and the stretches put end to end (`runs.csv` says how often);
+- the paper doesn't say how voxels are scaled before a region's sum, so signals have unit variance here. Burst
+  detection scales every signal by itself, so this doesn't matter for the fits.
 
 ## Looking at a run (`scripts/runs/`)
 
