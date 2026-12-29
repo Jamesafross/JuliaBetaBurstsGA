@@ -1,6 +1,19 @@
 # Reading a saved generation back in, to restart the GA from it.
 
 """
+    chromosome_from_saved(saved) -> Vector{Float64}
+
+The genes of a saved phenotype (the contents of its JSON file) in the coding in use, rebuilt from its parameter values.
+"""
+function chromosome_from_saved(saved)
+    haskey(saved, :param_vec) || return Float64.(saved.chromosome)
+    # a file from a fit with a gate has more values than one without: by name there is no mixing them up
+    has_gate = haskey(saved, :params) && get(saved.params, :dG, 0) != 0
+    params = has_gate ? with_gates_of_fit(params_from_json(saved)) : vector_to_params(Float64.(saved.param_vec))
+    return encode_params(params)
+end
+
+"""
     make_population_from_data(gen_dir, pop_size) -> Vector{Phenotype}
 
 Rebuild a population from the `Phenotype<i>/phenotype<i>.json` files of an
@@ -15,9 +28,7 @@ function make_population_from_data(gen_dir::AbstractString, pop_size::Integer)
         # Rebuild the genes from the saved parameter values, so a generation
         # saved with another coding (e.g. before log scaling) keeps its
         # parameters; old files without param_vec fall back to the genes.
-        chromosome = haskey(saved, :param_vec) ?
-                     encode_params(vector_to_params(Float64.(saved.param_vec))) :
-                     Float64.(saved.chromosome)
+        chromosome = chromosome_from_saved(saved)
         objective_history = haskey(saved, :objective_history) ?
                             [Float64.(terms) for terms in saved.objective_history] :
                             Vector{Float64}[]

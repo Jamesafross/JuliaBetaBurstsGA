@@ -17,13 +17,15 @@ How bursts are found: `method` (`:hmm` or `:threshold`, from `[bursts]`) and
 the settings of each method, `hmm` (`hmm_options_from_config`) and
 `threshold` (`threshold_options_from_config`). `n_surrogates` is `[bursts]
 n_surrogates` if `[fitness] stats` asks for an excess statistic
-(`uses_excess_stats`) and 0 otherwise, so the noise is only made when needed.
+(`uses_excess_stats`) and 0 otherwise, so the noise is only made when needed. `shape_stats` says
+whether to measure the beta spectrum's spread and the envelope's similarity too (`uses_shape_stats`).
 """
 function burst_options_from_config(cfg::AbstractDict)
     section = get(cfg, "bursts", Dict{String,Any}())
     return (method = Symbol(get(section, "method", "hmm")),
             hmm = hmm_options_from_config(cfg), threshold = threshold_options_from_config(cfg),
-            n_surrogates = uses_excess_stats(cfg) ? Int(get(section, "n_surrogates", DEFAULT_N_SURROGATES)) : 0)
+            n_surrogates = uses_excess_stats(cfg) ? Int(get(section, "n_surrogates", DEFAULT_N_SURROGATES)) : 0,
+            shape_stats = uses_shape_stats(cfg))
 end
 
 """The HMM with HMMMAR's own settings: used when no config is given."""
@@ -53,12 +55,17 @@ Burst statistics of every row of `data` (trials or regions × time, at `fs`
 Hz) with the method in `burst_options` (see `burst_options_from_config`):
 the fields of `hmm_burst_stats` or `threshold_burst_stats`, which are the
 same. With `burst_options.n_surrogates` above 0 also the excess of each statistic
-over noise with the row's own spectrum (`excess_over_noise`). `seed_offset` is
+over noise with the row's own spectrum (`excess_over_noise`), and with `burst_options.shape_stats` the
+`beta_shape_stats`. `seed_offset` is
 added to the HMM's seed and to that of the noise (the threshold method itself has no
 randomness).
 """
 function burst_stats(data::AbstractMatrix, fs::Real, burst_options::NamedTuple;
                      threaded::Bool = true, seed_offset::Integer = 0)
+    if get(burst_options, :shape_stats, false)
+        stats = burst_stats(data, fs, merge(burst_options, (; shape_stats = false)); threaded, seed_offset)
+        return merge(stats, beta_shape_stats(data, fs; threaded))
+    end
     n_surrogates = get(burst_options, :n_surrogates, 0)
     if n_surrogates > 0
         raw_options = merge(burst_options, (; n_surrogates = 0))

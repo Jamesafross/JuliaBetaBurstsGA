@@ -45,7 +45,7 @@ function set_log_scaled!(names)
 end
 
 """True if parameter `name` is coded on a log10 scale (one of S's: if its counterpart in E or I is)."""
-is_log_scaled(name::Symbol) = get(THIRD_POPULATION_LOG_SCALED, name, name) in LOG_SCALED
+is_log_scaled(name::Symbol) = is_gate_timescale(name) || get(THIRD_POPULATION_LOG_SCALED, name, name) in LOG_SCALED
 
 """The parameters held at a fixed value, which have no gene (set with `set_gap_junctions!` and `set_slow_inputs!`)."""
 const FIXED_PARAMS = Dict{Symbol,Float64}()
@@ -59,8 +59,11 @@ has_gene(name::Symbol) = !haskey(FIXED_PARAMS, name) && !haskey(TIED_PARAMS, nam
 """How many populations a node has: 2 (E and I) or 3 (also S). Set with `set_populations!`."""
 const POPULATIONS = Ref(2)
 
-"""The parameters of the model in use, in order: `GA_PARAM_ORDER`, then S's if there are three populations."""
-param_order() = POPULATIONS[] == 3 ? ALL_PARAMS : GA_PARAM_ORDER
+"""The parameters of the model in use, in order: `GA_PARAM_ORDER`, S's if there are three populations, then the gate's (`gate_params`)."""
+param_order() = (node_param_order()..., gate_params()...)
+
+"""`param_order()` without the gate's parameters."""
+node_param_order() = POPULATIONS[] == 3 ? ALL_PARAMS : GA_PARAM_ORDER
 
 """
     set_populations!(n) -> n
@@ -140,13 +143,12 @@ end
 
 """The chromosome (one gene per parameter in `fitted_params()`) for a set of parameters."""
 encode_params(params::MassModelParameters) =
-    [encode_param(name, getfield(params, name)) for name in fitted_params()]
+    [encode_param(name, param_value(params, name)) for name in fitted_params()]
 
 """The parameters coded by a chromosome; the ones without a gene get their fixed value."""
 function decode_params(chromosome::AbstractVector{<:Real})
     names = fitted_params()
     length(chromosome) == length(names) || throw(ArgumentError(
         "chromosome has $(length(chromosome)) genes, expected $(length(names))"))
-    return MassModelParameters(; FIXED_PARAMS...,
-                               (name => decode_param(name, gene) for (name, gene) in zip(names, chromosome))...)
+    return params_from_values((FIXED_PARAMS..., (name => decode_param(name, gene) for (name, gene) in zip(names, chromosome))...))
 end

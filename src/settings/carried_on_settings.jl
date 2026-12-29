@@ -13,6 +13,8 @@ const KEPT_SETTINGS = [
     ("fitness", "recording") => 0,
     ("fitness", "match") => "distribution",
     ("fitness", "scale") => nothing,
+    ("fitness", "regions") => "all",
+    ("fitness", "long_burst_ms") => 230.0,
     # extra fitness terms
     ("fitness", "width_weight") => 0.0,
     ("fitness", "width_weights") => Float64[],
@@ -34,6 +36,10 @@ const KEPT_SETTINGS = [
     # which parameters the node has
     ("genotype", "gap_junctions") => "all",
     ("genotype", "slow_inputs") => "excitatory",
+    ("gate", "mode") => "off",
+    ("gate", "recordings") => nothing,
+    ("gate", "start_depth") => nothing,
+    ("gate", "start_timescale") => nothing,
 ]
 
 """The settings that say how trials are simulated. A new fit from an older run takes them from that run."""
@@ -111,13 +117,13 @@ end
     keep_node_of_run!(cfg, run_dir; args = String[]) -> cfg
 
 Only the settings that say which parameters a node has (`[genotype] populations`, `gap_junctions`
-and `slow_inputs`), from the run in `run_dir`: for a new fit that starts from one of its nodes.
-A `--genotype.<key>=...` in `args` wins.
+and `slow_inputs`, and `[gate]`), from the run in `run_dir`: for a new fit that starts from one of its nodes.
+A `--genotype.<key>=...` or `--gate.<key>=...` in `args` wins.
 """
 function keep_node_of_run!(cfg::AbstractDict, run_dir::AbstractString; args = String[])
     saved = saved_settings(run_dir)
     saved === nothing && return cfg
-    node_settings = filter(kept -> first(first(kept)) == "genotype", KEPT_SETTINGS)
+    node_settings = filter(kept -> first(first(kept)) in ("genotype", "gate"), KEPT_SETTINGS)
     return keep_settings!(cfg, saved, [node_settings; ("genotype", "populations") => 2]; args)
 end
 
@@ -219,6 +225,51 @@ function update_old_fitness!(cfg::AbstractDict, run_dir::AbstractString, today::
     return cfg
 end
 
+"""The statistics a fit with a gate needs, and their weights: without them its depth and timescale can hardly be told."""
+const GATE_FITNESS_STATS = ["beta_spread" => 1.0, "similarity_300" => 0.5, "similarity_500" => 0.5,
+                            "similarity_1000" => 0.5, "similarity_2000" => 0.5]
+
+"""
+How fast (per second) the beta rhythm of a node with a gate may die away before the near-Hopf term grows. The damped node
+#10 (ΔE = 1, 10 per second) has a beta spread of 14.6 Hz, and at 15 per second (ΔE = 1.3) it has 15.0.
+"""
+const GATE_DECAY_RATE = 15.0
+
+"""
+    use_gate_fitness!(cfg; args = String[]) -> cfg
+
+The fitness of a new fit with a gate ([gate] mode), except for what a `--fitness.<key>=...` in `args` says:
+
+- the `GATE_FITNESS_STATS` are added to the statistics;
+- the near-Hopf term allows a beta rhythm that dies away at up to `GATE_DECAY_RATE`, not 3 per second. Closer to a rhythm of its own
+  a node has a sharp spectrum, the opposite of `beta_spread`. Without the term the best nodes have no beta rhythm at
+  all: they only filter the gated noise;
+- with a gate per recording, medians are compared (one node with one gate can't spread like 78 regions), and those of the
+  regions with long bursts, where there is waxing and waning to fit.
+"""
+function use_gate_fitness!(cfg::AbstractDict; args = String[])
+    cfg["gate"]["mode"] == "off" && return cfg
+    fitness = cfg["fitness"]
+    given(key) = is_given(args, "fitness", key)
+    if !given("stats") && !given("weights")
+        for (stat, weight) in GATE_FITNESS_STATS
+            stat in fitness["stats"] && continue
+            push!(fitness["stats"], stat)
+            push!(fitness["weights"], weight)
+            isempty(fitness["width_weights"]) || push!(fitness["width_weights"], 1.0)
+        end
+    end
+    given("near_hopf_decay_rate") || (fitness["near_hopf_decay_rate"] = max(fitness["near_hopf_decay_rate"], GATE_DECAY_RATE))
+    if cfg["gate"]["mode"] == "per_recording"
+        given("match") || (fitness["match"] = "typical")
+        given("regions") || (fitness["regions"] = "long")
+        given("recording") || (fitness["recording"] = 0)
+    end
+    println("Fitness for a node with a gate: ", join(fitness["stats"], ", "), "; a beta rhythm that dies away at up to ",
+            fitness["near_hopf_decay_rate"], "/s (weight ", fitness["near_hopf_weight"], "); ", fitness["match"], " values of ", fitness["regions"] == "long" ? "the regions with long bursts" : "all regions")
+    return cfg
+end
+
 """
     run_of_start_node(start, project_root) -> run folder or nothing
 
@@ -262,6 +313,7 @@ Give `cfg` the settings of the run that `program` (such as `"search.jl"`) carrie
   (`update_old_fitness!`);
 - `cmaes.jl` and `search.jl` with another start: only which parameters the node has
   (`keep_node_of_run!`), from the run the node is from;
+- any new `cmaes.jl` or `search.jl` fit with a gate also gets the fitness terms the gate needs (`use_gate_fitness!`);
 - scripts that look at a run (`run_looked_at`): that run. `rescore_phenotypes.jl` compares nodes of
   several runs under today's fitness, so it takes only which parameters they have.
 
@@ -298,6 +350,7 @@ function carry_on_settings!(cfg::AbstractDict, program::AbstractString, project_
         start_run = run_of_start_node(cfg[section]["start"], project_root)
         start_run === nothing || keep_node_of_run!(cfg, start_run; args)
     end
+    is_new_fit && !carries_on && use_gate_fitness!(cfg; args)
 
     program == "restart.jl" && saved !== nothing && cfg["genotype"]["populations"] == 3 && cfg["genotype"]["slow_inputs"] == "all" &&
         setting(saved, "genotype", "slow_inputs", "excitatory") == "excitatory" &&

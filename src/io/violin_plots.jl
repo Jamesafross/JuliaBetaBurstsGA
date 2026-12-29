@@ -10,11 +10,17 @@ const VIOLIN_STATS = (
     interval   = "Time between bursts (ms)",
 )
 
-"""The panels of the violin plots: the raw statistics, then any excess statistics the fitness uses."""
+"""The titles of the panels of the shape statistics (`SHAPE_STAT_SUFFIXES`)."""
+const SHAPE_TITLES = (beta_spread = "Beta spread (Hz)", similarity_300 = "Envelope similarity, 0.3 s",
+                      similarity_500 = "Envelope similarity, 0.5 s", similarity_1000 = "Envelope similarity, 1 s",
+                      similarity_2000 = "Envelope similarity, 2 s")
+
+"""The panels of the violin plots: the raw statistics, then any excess and shape statistics the fitness uses."""
 function violin_panels()
     excess = filter(name -> haskey(EXCESS_STAT_SUFFIXES, name), fitness_options_stats())
     titles = map(name -> VIOLIN_STATS[Symbol(chopsuffix(string(name), "_excess"))] * ", above noise", excess)
-    return merge(VIOLIN_STATS, NamedTuple{excess}(titles))
+    shape = filter(name -> haskey(SHAPE_STAT_SUFFIXES, name), fitness_options_stats())
+    return merge(VIOLIN_STATS, NamedTuple{excess}(titles), NamedTuple{shape}(map(name -> SHAPE_TITLES[name], shape)))
 end
 
 """Finite values of one burst statistic file, or an empty vector if it is missing."""

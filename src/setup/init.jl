@@ -42,12 +42,14 @@ const burst_options   = burst_options_from_config(cfg)
 const SAVE_TIMESERIES = get(get(cfg, "output", Dict()), "save_timeseries", false)
 const fitness_options = fitness_options_from_config(cfg)
 
-# how many populations a node has, which parameters are coded on a log10 scale, and which gap
-# junctions are fitted ([genotype])
+# how many populations a node has, which parameters are coded on a log10 scale, which gap
+# junctions are fitted ([genotype]), and whether its noise has a slow gate ([gate])
 set_populations!(cfg["genotype"]["populations"])
 set_log_scaled!(cfg["genotype"]["log_scale"])
 set_gap_junctions!(cfg["genotype"]["gap_junctions"])
 set_slow_inputs!(cfg["genotype"]["slow_inputs"])
+set_noise_gate!(cfg["gate"]["mode"]; recordings = cfg["gate"]["recordings"], start_depth = cfg["gate"]["start_depth"],
+                start_timescale = cfg["gate"]["start_timescale"])
 
 const ga_settings = ga_settings_from_config(cfg; project_root)
 const sampling_rate = ga_settings.sampling_rate

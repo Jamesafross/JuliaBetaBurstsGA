@@ -81,6 +81,7 @@ makedocs(
         "Running the GA"                => "running.md",
         "Running on a cloud spot VM"    => "cloud.md",
         "CMA-ES optimiser"              => "cmaes.md",
+        "Slow gate on the noise"        => "gate.md",
         "Tracking a run and plotting"   => "tracking.md",
         "Parameter sweep and analysis"  => "sweep.md",
         "78-region network"             => "network.md",

@@ -1,0 +1,18 @@
+# The slow gate on a node's noise inputs (src/model/noise_gate.jl) and how a fit treats it.
+
+[gate]
+# The MEG's beta is spread over the whole band, so it dies away fast, yet it has longer bursts than noise with that
+# spectrum. A damped node does both if its input slowly gets stronger and weaker: every noise input is multiplied by
+# exp(dG z - dG²), where z is slow noise with SD 1 and timescale τG (ms). The mean input power is the same at any depth dG.
+mode = "off"               # "off": no gate, the model before 29 Dec 2026
+                           # "shared": one gate; its dG and τG are fitted with the node
+                           # "per_recording": one node for all recordings, but a dG and τG for each (dG_1, τG_1, dG_2, ...).
+                           # The trials take turns: trial 1 has recording 1's gate and is scored against recording 1, and so on.
+                           # A new cmaes.jl or search.jl fit with a gate also changes the fitness, unless told otherwise with a
+                           # --fitness flag: beta_spread and similarity_* are added, the near-Hopf term allows a beta rhythm that
+                           # dies away at up to 15 per second (near_hopf_decay_rate), and with
+                           # "per_recording" the medians are compared (match = "typical"), over the long-burst regions (regions = "long").
+                           # ΔE may go up to 2 instead of 1, for more damped nodes. A run that is carried on keeps its value.
+recordings = 3             # how many MEG recordings "per_recording" fits (the rows of meg_data/real_data_*.txt)
+start_depth = [0.25, 0.22, 0.22]             # where the fit starts if the starting node has no gate: one value, or one
+start_timescale = [400.0, 500.0, 2000.0]     # per recording (ms). These were set by hand for 3001, 3010 and 3019

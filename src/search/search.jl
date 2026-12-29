@@ -24,6 +24,39 @@ function search_starts(settings, sweep_settings; project_root::AbstractString, i
     return files[chosen]
 end
 
+"""
+    parse_changes(text) -> Vector of (name => value)
+
+What `[search] change` says, e.g. "ΔE=1.0, κSEE=2".
+"""
+function parse_changes(text::AbstractString)
+    return map(split(text, ","; keepempty = false)) do change
+        parts = strip.(split(change, "="))
+        value = length(parts) == 2 ? tryparse(Float64, parts[2]) : nothing
+        name = Symbol(first(parts))
+        value === nothing && throw(ArgumentError("cannot read \"$change\"; write name=value, with commas between"))
+        name in ALL_PARAMS || is_gate_param(name) || throw(ArgumentError("unknown parameter $name"))
+        name => value
+    end
+end
+
+"""
+    start_genes(file, change, project_root) -> Vector{Float64}
+
+The genes CMA-ES starts from: those of the node in `file`, with the parameters named in `change` (`parse_changes`) set to
+new values. A node from before today's bounds is moved inside them; a new value outside them is an error.
+"""
+function start_genes(file::AbstractString, change::AbstractString, project_root::AbstractString)
+    genes = clamp.(chromosome_from_json(file, project_root), 0.0, 1.0)
+    for (name, value) in parse_changes(change)
+        k = findfirst(==(name), fitted_params())
+        k === nothing && throw(ArgumentError("search.change: $name is not fitted with these settings"))
+        PARAM_BOUNDS[name][1] <= value <= PARAM_BOUNDS[name][2] || throw(ArgumentError("search.change: $name = $value is outside its bounds $(PARAM_BOUNDS[name])"))
+        genes[k] = encode_param(name, value)
+    end
+    return genes
+end
+
 """The phenotype files of a sweep that have a fitness, with those fitnesses and their genes."""
 function scored_sweep_nodes(sweep_dir::AbstractString)
     files, fitnesses, genes = String[], Float64[], Vector{Float64}[]
@@ -86,10 +119,11 @@ function run_search!(settings, sweep_settings, cmaes_settings; project_root::Abs
     progress = SEARCH_PROGRESS[] = SearchProgress(search_stages(settings, sweep_settings, cmaes_settings))
     isempty(settings.start) && save_config(sweep_settings.out_dir)
     starts = search_starts(settings, sweep_settings; project_root, io)
-    genes = [clamp.(chromosome_from_json(file, project_root), 0.0, 1.0) for file in starts]
+    change = get(settings, :change, "")
+    genes = [start_genes(file, change, project_root) for file in starts]
     folders = [joinpath(settings.out_dir, "CMAES_$k") for k in eachindex(starts)]
     println(io, "\nCMA-ES from $(length(starts)) node$(length(starts) == 1 ? "" : "s"):")
-    foreach((folder, file) -> println(io, "  $(basename(folder))  $file"), folders, starts)
+    foreach((folder, file) -> println(io, "  $(basename(folder))  $file", isempty(change) ? "" : "  with $change"), folders, starts)
     total = cmaes_settings.num_generations
     first_part = first_part_generations(settings, cmaes_settings, length(starts))
     n_before = isempty(settings.start) ? 2 : 0             # stages before CMA-ES; there can be fewer starts than asked for

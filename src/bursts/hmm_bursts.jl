@@ -28,15 +28,16 @@ const EXCESS_STAT_SUFFIXES = (
     interval_excess   = "burst_interval_excess",
 )
 
-"""File suffix of a statistic, raw (`:duration`) or excess (`:duration_excess`)."""
-stat_suffix(name::Symbol) = getproperty(merge(BURST_STAT_SUFFIXES, EXCESS_STAT_SUFFIXES), name)
+"""File suffix of a statistic: raw (`:duration`), excess (`:duration_excess`) or shape (`:beta_spread`)."""
+stat_suffix(name::Symbol) = getproperty(merge(BURST_STAT_SUFFIXES, EXCESS_STAT_SUFFIXES, SHAPE_STAT_SUFFIXES), name)
 
 """Name of the excess of a raw statistic, e.g. `:duration` -> `:duration_excess`."""
 excess_name(name::Symbol) = Symbol(name, "_excess")
 
-"""The names of the statistics in `stats` that are saved to files: the raw ones, then any excess ones."""
+"""The names of the statistics in `stats` that are saved to files: the raw ones, then any excess and shape ones."""
 saved_stat_names(stats) =
-    (keys(BURST_STAT_SUFFIXES)..., filter(name -> haskey(stats, name), keys(EXCESS_STAT_SUFFIXES))...)
+    (keys(BURST_STAT_SUFFIXES)...,
+     filter(name -> haskey(stats, name), (keys(EXCESS_STAT_SUFFIXES)..., keys(SHAPE_STAT_SUFFIXES)...))...)
 
 """
     hmm_options_from_config(cfg) -> NamedTuple
@@ -134,7 +135,7 @@ const RATES_FILE = "pop_current_rates_penalty.txt"
 
 Write each statistic as one space-delimited row to
 `dir/<prefix>_<suffix>.txt`, the format `calculate_fitness` reads, and, if
-`stats` has them, the excess statistics (`EXCESS_STAT_SUFFIXES`) in the same way
+`stats` has them, the excess (`EXCESS_STAT_SUFFIXES`) and shape statistics (`SHAPE_STAT_SUFFIXES`) in the same way
 and the trials' E-beta ratios to `dir/E_BETA_FILE` and the near-Hopf penalty to
 `dir/NEAR_HOPF_FILE`, and the firing-rate penalty to `dir/RATES_FILE`.
 """

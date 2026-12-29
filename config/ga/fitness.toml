@@ -19,6 +19,13 @@ weights = [0.5, 1.0, 0.5]  # duration and rate at half weight: with the threshol
                            # (duration × rate is fixed at ~0.22, r -0.98 in the MEG), so at full weight that
                            # statistic would count twice against amplitude. Every run before 29 Dec 2026 used [1, 1, 1];
                            # restart.jl keeps the run's weights.
+# Two more kinds, for the MEG and the model alike (src/bursts/beta_shape.jl): "beta_spread", over how many Hz beta's
+# power is spread (a sharp rhythm has long bursts for the wrong reason), and "similarity_300", "similarity_500",
+# "similarity_1000" and "similarity_2000", how like itself the beta envelope is that many ms later, which says how slowly
+# beta waxes and wanes. A fit with a gate ([gate] in gate.toml) adds them by itself. They need bfit make_meg_reference
+# to have been run since 29 Dec 2026.
+regions = "all"            # the MEG regions compared with: "all", or "long", only those with bursts over long_burst_ms
+long_burst_ms = 230.0      # ms, mean burst duration of a region
 recording = 0              # 0: all MEG recordings pooled; k: recording k only (row k of
                            # meg_data/real_data_*.txt, named in real_data_files.txt), to fit one person
 width_weight = 1.0         # > 0 adds a width term per stat, |IQR(model) - IQR(MEG)| / IQR(MEG), times

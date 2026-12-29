@@ -19,7 +19,8 @@
 # The length of the state says which model it is: `mass_model_drift` has a method for each.
 #
 # It is integrated with Euler-Maruyama: the same scheme as StochasticDiffEq's
-# EM() with a fixed step (additive noise on xE and xI only), but on a
+# EM() with a fixed step (noise on xE, xI and xS only, multiplied by the slow gate of
+# noise_gate.jl if the node has one), but on a
 # stack-allocated state and without the solver's per-step overhead.
 
 using StaticArrays
@@ -185,6 +186,7 @@ function run_mass_model(u::State, dt::Real, time_range::AbstractVector, p, time_
 
     current = Vector{Float64}(undef, length(time_range))
     sqrt_dt = sqrt(dt)
+    gate = noise_gate(p, dt, rng)
     next_output = 1
     if output_steps[1] == 0
         current[1] = mass_model_current(u, p)
@@ -192,7 +194,7 @@ function run_mass_model(u::State, dt::Real, time_range::AbstractVector, p, time_
         next_output = 2
     end
     for step in 1:output_steps[end]
-        u = u + dt * mass_model_drift(u, p) + noise_step(State, p, sqrt_dt, rng)
+        u = u + dt * mass_model_drift(u, p) + next_factor!(gate) * noise_step(State, p, sqrt_dt, rng)
         if step == output_steps[next_output]
             value = mass_model_current(u, p)
             if !isfinite(value)
@@ -245,9 +247,10 @@ end
 function fill_states!(states, u::State, dt::Real, steps_per_sample::Integer, p, rng::AbstractRNG) where {State<:SVector}
     states[1, :] .= u
     sqrt_dt = sqrt(dt)
+    gate = noise_gate(p, dt, rng)
     for sample in 2:size(states, 1)
         for _ in 1:steps_per_sample
-            u = u + dt * mass_model_drift(u, p) + noise_step(State, p, sqrt_dt, rng)
+            u = u + dt * mass_model_drift(u, p) + next_factor!(gate) * noise_step(State, p, sqrt_dt, rng)
         end
         all(isfinite, u) || break       # blew up: the rest stays NaN
         states[sample, :] .= u

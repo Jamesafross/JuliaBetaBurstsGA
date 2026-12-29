@@ -135,7 +135,10 @@ fmt_gap_junctions() = join([label for (name, label) in (:κVEE => "E-E", :κVEI 
 """The fitness statistics and how they are scaled, for the run header."""
 function fmt_fitness_options()
     recording = get(fitness_options, :recording, 0)
-    against = recording == 0 ? "all MEG recordings" : "MEG recording $recording only"
+    recordings = get(fitness_options, :recordings, 1)
+    against = recordings > 1 ? "each of $recordings MEG recordings with a gate of its own" :
+              recording == 0 ? "all MEG recordings" : "MEG recording $recording only"
+    get(fitness_options, :regions, :all) === :long && (against *= " (regions with bursts over $(fmt(fitness_options.long_burst_ms)) ms)")
     width_weight = get(fitness_options, :width_weight, 0.0)
     width_weights = get(fitness_options, :width_weights, ())
     factors = all(==(1), width_weights) ? "" : " (per stat: $(join(fmt.(width_weights), ", ")))"
@@ -158,7 +161,8 @@ for the rate, so that "ratx_w" still fits its column).
 """
 function short_stat(name::Symbol)
     labels = (duration = "dur", power = "pow", num_bursts = "rate", interval = "int", e_beta = "Ebeta", near_hopf = "Hopf",
-              rates = "fire")
+              rates = "fire", beta_spread = "spread", similarity_300 = "sim.3", similarity_500 = "sim.5",
+              similarity_1000 = "sim1", similarity_2000 = "sim2")
     text = string(name)
     endswith(text, "_width") && return short_stat(Symbol(chopsuffix(text, "_width"))) * "_w"
     endswith(text, "_excess") && return first(short_stat(Symbol(chopsuffix(text, "_excess"))), 3) * "x"
@@ -261,10 +265,11 @@ function generation_report(gen::Integer, gen_dir::AbstractString, population::Ve
         end
     end
 
-    println(io, "\nParameters of the best phenotype (#$(top[1])):")
     best_params = population[top[1]].params
+    print(io, shape_report(joinpath(gen_dir, "Phenotype$(top[1])"), meg_data_dir, best_params))
+    println(io, "\nParameters of the best phenotype (#$(top[1])):")
     for names in Iterators.partition(param_order(), 7)
-        println(io, "  ", join((rpad("$name=$(round(getfield(best_params, name); sigdigits = 4))", 14)
+        println(io, "  ", join((rpad("$name=$(round(param_value(best_params, name); sigdigits = 4))", 14)
                                 for name in names)))
     end
     for rates in resting_rates(best_params)
@@ -272,6 +277,36 @@ function generation_report(gen::Integer, gen_dir::AbstractString, population::Ve
                 join(("$name $(fmt(rate))" for (name, rate) in zip(("E", "I", "S"), rates)), ", "))
     end
     println(io, "="^78)
+    return String(take!(io))
+end
+
+"""
+    shape_report(phenotype_dir, meg_data_dir, params; options = fitness_options) -> String
+
+A phenotype next to the MEG on everything the fitness compares, as model / MEG medians, one row per recording it
+is fitted to. Empty unless the fitness uses shape statistics (`SHAPE_STAT_SUFFIXES`) or a gate per recording.
+"""
+function shape_report(phenotype_dir::AbstractString, meg_data_dir::AbstractString, params; options = fitness_options)
+    stats = get(options, :stats, ())
+    recordings = get(options, :recordings, 1)
+    recordings > 1 || any(name -> haskey(SHAPE_STAT_SUFFIXES, name), stats) || return ""
+    io = IOBuffer()
+    println(io, "\nThe best phenotype against the MEG, medians (model / MEG):")
+    println(io, rpad("", 8), join(rpad.(short_stat.(stats), 19)), "gate")
+    try
+        meg = meg_reference(meg_data_dir; options...)
+        for r in 1:recordings
+            cells = map(enumerate(stats)) do (k, name)
+                model = read_model_stat(joinpath(phenotype_dir, "pop_current_$(stat_suffix(name)).txt"), r, recordings)
+                "$(fmt(median(model); d = 2)) / $(fmt(median(meg.values[k, r]); d = 2))"
+            end
+            println(io, rpad(recordings > 1 ? "rec $r" : "", 8), join(rpad.(cells, 19)),
+                    params.dG == 0 ? "none" : fmt_gates(params_of_trial(params, r)))
+        end
+    catch e
+        e isa ArgumentError || rethrow()
+        println(io, "  not available: $(e.msg)")
+    end
     return String(take!(io))
 end
 

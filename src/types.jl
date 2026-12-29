@@ -1,6 +1,21 @@
 # The GA's data types and the table of model parameters: their order in a
 # chromosome, their allowed ranges, and which are coded on a log scale.
 
+"""The timescale (ms) of the gate on the noise if none is given."""
+const DEFAULT_GATE_TIMESCALE = 500.0
+
+"""
+Bounds of the gate's depth. By hand, 0.2-0.25 matched the long-burst regions of three recordings
+and 0.1 the others. At 0.6 the noise is 6 times stronger at z = 1.5 than at z = -1.5.
+"""
+const GATE_DEPTH_BOUNDS = (0.0, 0.6)
+
+"""
+Bounds of the gate's timescale (ms), a gene on a log scale. By hand, 400-2000 ms matched three recordings. Below
+200 ms the gate is as fast as a burst, and above 3 s a trial of a minute has too few ups and downs to tell.
+"""
+const GATE_TIMESCALE_BOUNDS = (200.0, 3000.0)
+
 """
 Parameters of the neural mass model (E = excitatory, I = inhibitory; XY =
 from population Y onto X, e.g. κSEI is the synaptic coupling from I to E).
@@ -30,6 +45,12 @@ stands for the fast, parvalbumin (PV) cells). It is absent while
 - `κSSI`: synaptic coupling from I to S. These synapses have the time course (`αII`) and reversal
   potential (`VsynII`) of those from I onto I: both are GABA-A synapses of PV cells on interneurons
 - `κVSS`: gap-junction coupling between S cells
+
+The slow gate on the noise of every population (src/model/noise_gate.jl), absent while `dG` is 0, the default:
+
+- `dG`, `τG`: its depth and its timescale (ms)
+- `gates`: a (depth, timescale) for each MEG recording, if the node was fitted to several at once
+  with a gate for each. `dG` and `τG` are then those of a typical recording
 
 There are no synapses from S onto S and no gap junctions between I and S: neither is
 found in cortex, or hardly (see `THREE_POPULATION_BOUNDS`).
@@ -74,6 +95,9 @@ found in cortex, or hardly (see `THREE_POPULATION_BOUNDS`).
     κSSI::Float64 = 0.0
     κVSS::Float64 = 0.0
     αIS::Float64 = αS
+    dG::Float64 = 0.0
+    τG::Float64 = DEFAULT_GATE_TIMESCALE
+    gates::Tuple = ()
 end
 
 """Whether the node has the third population S: whether S is connected to anything."""

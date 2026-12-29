@@ -179,6 +179,9 @@ bfit score_meg_recordings GA_data_three_pooled
 # which regions have bursts longer than 230 ms in each recording, and a map of them
 bfit burst_regions meg_data/threshold --longer-than 230
 
+# are the long bursts there in every third of a recording?
+bfit burst_stability
+
 # is the model's beta peak as wide as the MEG's? (spectra of the node and of the regions)
 bfit power_spectra CMAES_three_slow/generations/Gen40/Phenotype10/phenotype10.json
 

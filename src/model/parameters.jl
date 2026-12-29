@@ -2,15 +2,45 @@
 # parameter sets within PARAM_BOUNDS.
 
 """
+    params_from_values(pairs) -> MassModelParameters
+
+Parameters from (name => value) pairs, which may include those of a gate per recording (`dG_1`, `τG_1`, ...).
+"""
+function params_from_values(pairs)
+    values = Dict{Symbol,Float64}(name => value for (name, value) in pairs)
+    params = MassModelParameters(; (pair for pair in values if hasfield(MassModelParameters, first(pair)))...)
+    haskey(values, :dG_1) || return params
+    n = count(name -> startswith(string(name), "dG_"), keys(values))
+    return with_gates(params, [(values[Symbol("dG_", k)], values[Symbol("τG_", k)]) for k in 1:n])
+end
+
+"""
+    params_from_json(saved) -> MassModelParameters
+
+The parameters in a saved `phenotype<i>.json` by their names. S's and the gate's are not in files from before they existed.
+"""
+function params_from_json(saved)
+    check_no_adaptation(get(saved.params, :κAE, 0))
+    params = MassModelParameters(; (name => Float64(saved.params[name]) for name in (ALL_PARAMS..., :dG, :τG)
+                                    if name in GA_PARAM_ORDER || haskey(saved.params, name))...)
+    gates = get(saved.params, :gates, [])
+    return isempty(gates) ? params : with_gates(params, gates)
+end
+
+"""
     vector_to_params(values) -> MassModelParameters
 
-Parameters from a vector of values in `param_order()`. Values of a node with S saved before it had
+Parameters from a vector of values in `param_order()`, or without the gate's, which come last: those are then
+the ones a fit starts with (`with_gates_of_fit`). Values of a node with S saved before it had
 `SLOW_INPUT_PARAMS`, which come last, are read with those at their defaults: 0, and `αS` for `αIS`.
 Nodes saved on 29 Dec 2026 can have two more values, E's adaptation, which was removed
 (`check_no_adaptation`).
 """
 function vector_to_params(values::AbstractVector{<:Real})
-    names = param_order()
+    n_gate = length(gate_params())
+    n_gate > 0 && length(values) == length(param_order()) &&
+        return params_from_values(name => Float64(value) for (name, value) in zip(param_order(), values))
+    names = node_param_order()
     if POPULATIONS[] == 3 && length(values) == length(names) + 2
         check_no_adaptation(values[end - 1])
         values = values[1:end - 2]
@@ -20,7 +50,7 @@ function vector_to_params(values::AbstractVector{<:Real})
     complete || throw(ArgumentError(
         "$(length(values)) parameter values for a node of $(POPULATIONS[]) populations, which has $(length(names)). " *
         "Is it from a run with another [genotype] populations? (--preset=old: 2)"))
-    return MassModelParameters(; (name => Float64(value) for (name, value) in zip(names, values))...)
+    return with_gates_of_fit(params_from_values(name => Float64(value) for (name, value) in zip(names, values)))
 end
 
 """Stop if a saved node was fitted with the spike-frequency adaptation of E (`strength` κAE), which the model no longer has."""
@@ -33,7 +63,7 @@ check_no_adaptation(strength::Real) = strength == 0 ? nothing : throw(ArgumentEr
 
 The parameter values as a vector, in `param_order()`.
 """
-params_to_vector(params::MassModelParameters) = [getfield(params, name) for name in param_order()]
+params_to_vector(params::MassModelParameters) = [param_value(params, name) for name in param_order()]
 
 """
     random_mass_model_parameters(rng) -> MassModelParameters
@@ -50,5 +80,5 @@ function random_mass_model_parameters(rng::AbstractRNG = Random.default_rng())
         values[name] = get(FIXED_PARAMS, name, low + (high - low) * rand(rng))
     end
     foreach(((name, followed),) -> values[name] = values[followed], POPULATIONS[] == 3 ? collect(TIED_PARAMS) : [])
-    return MassModelParameters(; (name => values[name] for name in param_order())...)
+    return params_from_values(values)
 end

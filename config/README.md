@@ -16,6 +16,7 @@ cmaes, search, sweep and the scripts).
 | `simulation.toml` | `[solver]`                                        | the neural mass model simulation of each trial |
 | `bursts.toml`     | `[bursts]` `[threshold]` `[hmm]` `[meg]`          | how bursts are found (HMM or threshold) and the MEG files |
 | `fitness.toml`    | `[fitness]`                                       | how burst statistics are scored against the MEG |
+| `gate.toml`       | `[gate]`                                          | the slow gate on the noise, and fitting one node with a gate per recording |
 | `output.toml`     | `[output]` `[email]`                              | what each run saves, summary emails |
 | `cmaes.toml`      | `[cmaes]`                                         | CMA-ES (cmaes.jl) |
 | `search.toml`     | `[search]`                                        | screen, sweep, then CMA-ES (search.jl) |

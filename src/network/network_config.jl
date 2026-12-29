@@ -8,7 +8,7 @@ const ORTHOGONALISATION_METHODS = ("pairwise", "symmetric", "none")
 
 # [fit] regional_stats: the statistics that need no noise copies (the `_excess` ones are only measured when
 # [fitness] stats asks for them)
-const REGIONAL_STAT_NAMES = filter(!endswith("_excess"), FITNESS_STAT_NAMES)
+const REGIONAL_STAT_NAMES = filter(name -> !endswith(name, "_excess") && name ∉ SHAPE_STAT_NAMES, FITNESS_STAT_NAMES)
 
 # [fc_fit] choices (see src/network/structure_fc_fit.jl and structure_function.jl)
 const FC_TARGETS = ("structure", "meg", "fmri")
@@ -315,12 +315,7 @@ function load_phenotype_parameters(path::AbstractString)
         path = json_files[argmin(mean_fitness.(json_files))]
     end
     phenotype = JSON3.read(read(path, String))
-    check_no_adaptation(get(phenotype.params, :κAE, 0))
-    # S's parameters are not in files from before it existed
-    params = MassModelParameters(; (name => Float64(phenotype.params[name])
-                                    for name in ALL_PARAMS
-                                    if name in GA_PARAM_ORDER || haskey(phenotype.params, name))...)
-    return params, path
+    return params_from_json(phenotype), path
 end
 
 """
