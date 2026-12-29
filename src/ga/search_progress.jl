@@ -27,12 +27,13 @@ mutable struct SearchProgress
     last_step::Float64                    # when the last node finished
     work::Dict{Symbol,Float64}            # done since the start of this process, per kind,
     seconds::Dict{Symbol,Float64}         # and how long that took: a carried-on search has done more, but not now
+    warning::String                       # shown in the line; "": none
     file::String                          # "": none
     last_write::Float64
     lock::ReentrantLock
 end
 SearchProgress(stages; file = get(ENV, "RUN_PROGRESS_FILE", "")) =
-    SearchProgress(stages, 0, time(), time(), Dict{Symbol,Float64}(), Dict{Symbol,Float64}(), file, 0.0, ReentrantLock())
+    SearchProgress(stages, 0, time(), time(), Dict{Symbol,Float64}(), Dict{Symbol,Float64}(), "", file, 0.0, ReentrantLock())
 
 """The search in progress, or `nothing` (every program but search.jl)."""
 const SEARCH_PROGRESS = Ref{Union{Nothing,SearchProgress}}(nothing)
@@ -82,6 +83,7 @@ function enter_stage!(progress::SearchProgress, k::Integer; done::Integer = 0, i
     lock(progress.lock) do
         foreach(stage -> stage.done = stage.steps, progress.stages[1:k-1])
         progress.current = k
+        progress.warning = ""
         k <= length(progress.stages) && (progress.stages[k].done = clamp(done, 0, progress.stages[k].steps))
         progress.last_step = time()
         write_progress(progress; force = true)
@@ -106,6 +108,13 @@ function progress_step!(n::Integer = 1)
         progress.last_step = now
         write_progress(progress)
     end
+    return nothing
+end
+
+"""Show `warning` in the search's progress line from now on ("" takes it away; does nothing outside a search)."""
+function set_progress_warning!(warning::AbstractString)
+    progress = SEARCH_PROGRESS[]
+    progress === nothing || lock(() -> progress.warning = warning, progress.lock)
     return nothing
 end
 
@@ -145,6 +154,7 @@ function progress_line_of(progress::SearchProgress; width::Integer = 12)
             "$(stage.name), generation $(min(stage.done ÷ stage.group + 1, stage.steps ÷ stage.group)) of $(stage.steps ÷ stage.group)"
     left = seconds_left(progress)
     return "$(bar(floor(Int, width * fraction))) $(lpad(percent, 3))%  " *
+           (isempty(progress.warning) ? "" : "$(progress.warning)  ") *       # early in the line: ./run --progress cuts it at the terminal's width
            (isfinite(left) ? "about $(fmt_duration(left)) left" : "time left not known yet") * ", $elapsed so far  ·  $where"
 end
 

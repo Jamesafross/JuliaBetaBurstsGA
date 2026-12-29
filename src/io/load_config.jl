@@ -236,6 +236,7 @@ const CONFIG_SCHEMA = Dict{String,Vector{ConfigKey}}(
         ConfigKey("num_trials", Int, 0; check = >=(0), rule = "≥ 0 (0: ga.num_trials)"),
         ConfigKey("seed", Int, 1),
         ConfigKey("stop_spread", Float64, 1e-3; check = >=(0), rule = "≥ 0"),
+        ConfigKey("stagnation_generations", Int, 10; check = >=(0), rule = "≥ 0 (0: no warning)"),
         ConfigKey("out_dir", String, "CMAES_from_ga"; check = !isempty, rule = "non-empty"),
     ],
     # ABC-SMC, a cloud of acceptable parameter sets (abc.jl; src/ga/abc_smc.jl, src/ga/run_abc.jl)

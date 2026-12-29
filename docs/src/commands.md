@@ -142,11 +142,11 @@ cat GA_data/pipeline_state.json
 ## CMA-ES
 
 ```bash
-# refine the GA's best phenotype (start = "ga_best", sigma0 = 0.1), or carry on from CMAES_from_ga/cmaes_state.json
+# refine the GA's best phenotype (start = "ga_best", sigma0 = 0.04), or carry on from CMAES_from_ga/cmaes_state.json
 julia -t auto programs/cmaes.jl
 
-# 30 candidates per generation (the value in config/ga/cmaes.toml); 0 gives the textbook 13
-julia -t auto programs/cmaes.jl --cmaes.population_size=30
+# 60 candidates per generation (the value in config/ga/cmaes.toml); 0 gives the textbook 13
+julia -t auto programs/cmaes.jl --cmaes.population_size=60
 
 # search the whole box from its centre instead, in its own folder
 julia -t auto programs/cmaes.jl --cmaes.start= --cmaes.sigma0=0.3 --cmaes.out_dir=CMAES_centre

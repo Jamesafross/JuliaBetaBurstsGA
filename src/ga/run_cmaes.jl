@@ -57,6 +57,7 @@ function cmaes_settings_from_config(cfg::AbstractDict; project_root::AbstractStr
         evaluate_mean     = section["evaluate_mean"],
         seed              = section["seed"],
         stop_spread       = section["stop_spread"],
+        stagnation_generations = section["stagnation_generations"],
         out_dir           = out_dir,
         solver_parameters = solver_parameters_from_config(solver_cfg),
         sampling_rate     = cfg["solver"]["sampling_rate"],
@@ -200,6 +201,7 @@ Run CMA-ES for generations `first_gen:settings.num_generations` (see
    by partial fitness, then failed) and update the distribution;
 4. write the report, violins, `progress.csv` and the state.
 
+Warns, without stopping, when the fit has stopped improving (`stagnation_warning`).
 Stops early once the distribution has shrunk below `stop_spread` in every
 gene. Returns the final state; its `mean` (reflected into the box) is the
 answer.
@@ -244,14 +246,16 @@ function run_cmaes!(settings; restart_gen = nothing, io::IO = stdout)
         report *= mean_line * "CMA-ES after generation $gen: $(fmt_cmaes_state(state)), " *
                   "$n_parents parents ($n_scored of $(params.λ) candidates fully scored), " *
                   "mean moved $(fmt(mean_step)) in genes\n"
+        append_progress_csv(joinpath(settings.out_dir, "progress.csv"),
+                            cmaes_progress_row(gen, state, fitnesses, stopped; mean_fitness = mean_fitness_now,
+                                               best_phenotype = idx_min, n_parents, mean_step, elapsed))
+        warning = stagnation_warning(settings.out_dir, gen, get(settings, :stagnation_generations, 0))
+        isempty(warning) || (report *= "WARNING: $warning\n")
+        set_progress_warning!(isempty(warning) ? "" : "NOT IMPROVING")
         print(io, report); flush(io)
         write(joinpath(gen_dir, "summary.txt"), report)
         log_info("\n" * report)
         settings.plots && save_violin_plot(gen, gen_dir, population, settings.n_top, settings)
-
-        append_progress_csv(joinpath(settings.out_dir, "progress.csv"),
-                            cmaes_progress_row(gen, state, fitnesses, stopped; mean_fitness = mean_fitness_now,
-                                               best_phenotype = idx_min, n_parents, mean_step, elapsed))
 
         save_cmaes_state_files("cmaes_state.json", settings.out_dir, gen_dir, state;
                                generation = gen, settings_id = cmaes_settings_id())
@@ -295,6 +299,51 @@ function cmaes_progress_row(gen::Integer, state::CMAESState, fitnesses::Abstract
         axis_ratio = axis_ratio(state),
         minutes = round(elapsed / 60; digits = 2),
     )
+end
+
+"""The least the fitness must improve from one window of generations to the next (a share) not to count as stagnation."""
+const STAGNATION_IMPROVEMENT = 0.03
+
+"""
+    is_stagnating(fitness, spread, window) -> Bool
+
+Whether a CMA-ES run has stopped improving without closing in. `fitness` (of the distribution
+mean) and `spread` have one value per generation. True if the median fitness of the last `window`
+generations is less than `STAGNATION_IMPROVEMENT` below that of the `window` before (medians,
+because one generation is noisy), while the search still spreads at least 90% as much
+as `window` generations ago. A flat fitness with a shrinking spread is a run that converges, not
+one that is stuck. False before generation `2 * window`, and always for `window = 0`.
+"""
+function is_stagnating(fitness::AbstractVector, spread::AbstractVector, window::Integer)
+    (window > 0 && length(fitness) >= 2 * window) || return false
+    middle(values) = (finite = filter(isfinite, values); isempty(finite) ? Inf : median(finite))
+    recent, before = middle(fitness[end-window+1:end]), middle(fitness[end-2window+1:end-window])
+    improved = isfinite(recent) && recent < (1 - STAGNATION_IMPROVEMENT) * before
+    return !improved && spread[end] >= 0.9 * spread[end-window]
+end
+
+"""
+    stagnation_warning(run_dir, generation, window) -> String
+
+What to tell the user if the CMA-ES run in `run_dir` `is_stagnating` at `generation`, by its
+`progress.csv` ("" if it is not). A failed distribution mean (penalty fitness) is left out, and the generations' median
+fitness is used if the mean is not evaluated.
+"""
+function stagnation_warning(run_dir::AbstractString, generation::Integer, window::Integer)
+    window > 0 || return ""
+    values, header = readdlm(joinpath(run_dir, "progress.csv"), ',', Any; header = true)
+    column(name) = Float64.(values[:, findfirst(==(name), vec(header))])
+    generations = column("generation")
+    # a generation that was run again counts with its last row
+    rows = [findlast(==(g), generations) for g in 1:generation if g in generations]
+    fitness = replace(f -> f < PENALTY_FITNESS ? f : NaN, column("mean_fitness")[rows])
+    all(isnan, fitness) && (fitness = column("median_this_gen")[rows])
+    spread = column("spread")[rows]
+    is_stagnating(fitness, spread, window) || return ""
+    return "not improving: the fitness has not dropped by $(round(Int, 100 * STAGNATION_IMPROVEMENT))% over the last $window " *
+           "generations and the search is not closing in (spread $(fmt(spread[end-window])) -> $(fmt(spread[end]))). " *
+           "Start a new search from its best node with a smaller --cmaes.sigma0 or a larger --cmaes.population_size; if that " *
+           "stays flat too, this may be the best the model can do."
 end
 
 """Parameters as `name=value` pairs to 4 significant digits, on one line."""
