@@ -21,6 +21,18 @@ needed. Julia's thread count is fixed when it starts, so either add `-t auto`
 after which plain `julia programs/main.jl`, `julia programs/cmaes.jl` etc. use every core. A
 script started on one thread prints a warning.
 
+## Long runs in the background
+
+`./run` starts any script with the right project and every core. With `--bg NAME` it runs in the background, on
+three quarters of the cores and at low priority, and carries on when the terminal closes (Linux only):
+
+    ./run --bg search programs/search.jl --search.start=CMAES_three_slow
+    ./run --log search      # follow its output; Ctrl-C stops the following, not the run
+    ./run --stop search
+    ./run --jobs            # all of them, and whether they are still going
+
+The output is kept in `logs/NAME.txt`.
+
 ## The main commands
 
     julia -t auto programs/main.jl                        # GA from a random population
