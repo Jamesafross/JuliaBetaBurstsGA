@@ -170,6 +170,8 @@ on, takes over a minute more.
   well-connected regions are not driven harder than the others. The average
   input is the same, so the same G can be compared:
   `./run scripts/network_sweep.jl --connectome.weight_normalisation=region_input`.
+- `connectome.weight_transform = "power"` with `weight_exponent` (γ): weights are
+  `streamlines^γ`, one scale that takes in the other two transforms (next section).
 - `connectome.homotopic_boost` (h, off by default): strengthens the connection
   of each region with its mirror region in the other hemisphere, which
   tractography underestimates, as Finger et al. (2016) do. It adds `h ×` the
@@ -194,6 +196,51 @@ on, takes over a minute more.
   random patterns (`[node_differences]`). With the pooled E-I fit's working
   point, η_0E moves a region's beta peak by about 2 Hz per 2% of its GA range,
   and 5% already pushes some regions out of the beta band, so stay at a few %.
+
+## The weight exponent
+
+The streamline counts run from 1 to over 100,000, so how they are turned into
+weights decides whether a region listens to a few others or to nearly all of them.
+`weight_transform = "power"` makes that a number, γ = `weight_exponent`: `w' = w^γ`, applied to
+the raw streamline counts, before the homotopic boost and the normalisation.
+
+| γ | |
+|---|---|
+| 1 | the raw counts, exactly `"none"` |
+| 0.15-0.17 | closest to `"log"`, but not equal to it (r = 0.98 over connections, about 10% apart) |
+| 0.2-0.3 | already more uneven than the log |
+| 0 | every existing connection weighs the same; pairs without streamlines stay at 0 |
+
+These are for the AAL78 connectome of `scripts/download_connectome.jl` (93% of the pairs are connected). The
+default is still `"log"`. With `"mean_input"` or `"region_input"` the average total input
+is 1 at any γ, so the same G can be compared; with `"max"` or `"none"` γ would also change the
+total input.
+
+How well the weights themselves match the MEG beta AEC, without any simulation (MEG matrix read
+back from a plot, `"region_input"`), r and pattern r (without region strengths):
+
+| γ | 0 | 0.1 | 0.16 | 0.25 | 0.5 | 1 | log |
+|---|---|---|---|---|---|---|---|
+| r | 0.11 | 0.29 | 0.32 | 0.33 | 0.31 | 0.26 | 0.31 |
+| pattern r | 0.12 | 0.44 | 0.50 | 0.53 | 0.51 | 0.43 | 0.48 |
+
+The match is almost flat between about 0.15 and 0.5, so do not expect a fit to pin γ down from the
+connectome alone. What γ can change is the dynamics: higher values concentrate the
+input on a few strong connections (the 8 strongest carry 21% of a region's input with the
+log, 74% with the raw counts).
+
+`network_fit.jl` can fit γ as one value for the whole network, like G (also at a
+fixed G and velocity), within `[fit] weight_exponent_range`:
+
+    julia -t auto programs/network_fit.jl --connectome.weight_transform=power \
+        --connectome.weight_exponent=0.16 --fit.fit_weight_exponent=true --fit.fc_weight=10 \
+        --fit.out_dir=Network_fit_gamma
+
+The result is `weight_exponent` in `network<i>.json`; give it as
+`--connectome.weight_exponent` to run the network again. `start_sigma` is a share of the range, so the
+default 0.03 moves γ by 0.03 a step. It needs `fc_weight` or another FC term: the
+pooled burst statistics alone say little about who is connected to whom. It cannot be combined
+with `regional_parameters`, and `fc_fit.jl` uses `weight_exponent` but does not fit it.
 
 ## Homeostatic plasticity
 
@@ -334,6 +381,8 @@ in `[fit]` in `config/network/fit.toml`:
   conduction velocity v (`conduction_velocity_range`, 2-20 m/s), or, with
   `fixed_coupling = true`, neither: G stays at `start_global_coupling` and v at
   `[coupling] conduction_velocity`, e.g. the best point of a sweep;
+- with `fit_weight_exponent = true`, the exponent γ of the connection weights
+  (see "The weight exponent" above);
 - `local_parameters`: model parameters refitted within the GA ranges
   (default η_0E, η_0I, σE, σI, so the drives can make up for the extra
   input the coupling adds); the others stay at the starting phenotype's

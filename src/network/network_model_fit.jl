@@ -15,6 +15,8 @@
 #   conduction_velocity      v (m/s), between [fit] conduction_velocity_range (log10-coded)
 #                            (with [fit] fixed_coupling = true, G and v are held at
 #                            their starting values and are not genes)
+#   weight_exponent          with [fit] fit_weight_exponent: γ of the connection weights,
+#                            streamlines^γ, between [fit] weight_exponent_range
 #   <parameter>              each [fit] local_parameters entry, within the GA's
 #                            PARAM_BOUNDS (coded as in the GA)
 #   spread_<parameter>       for each [fit] spread_parameters entry, the
@@ -98,7 +100,8 @@ counts (`[fit] fc_weight`, and `fc_pattern_weight` for the pattern without
 the regions' overall strengths, `fc_ssim_weight` for the SSIM), and what a rhythm outside beta costs
 (`beta_weight`, `beta_target`). `[fit] regional_parameters` are the parameters fitted
 region by region (regional_fit.jl); if there are any, nothing else is fitted except, with
-`fit_to_inhibitory`, the long-range E-to-I strength, from `[coupling] to_inhibitory`.
+`fit_to_inhibitory`, the long-range E-to-I strength, from `[coupling] to_inhibitory`. `[fit] fit_weight_exponent`
+fits the exponent of the connection weights too, from `[connectome] weight_exponent`.
 """
 function network_fit_settings_from_config(config::AbstractDict; project_root::AbstractString)
     fit = config["fit"]
@@ -113,8 +116,15 @@ function network_fit_settings_from_config(config::AbstractDict; project_root::Ab
                   regional_weights = fit["regional_weights"],
                   difference_weight = fit["difference_weight"],
                   fit_to_inhibitory = fit["fit_to_inhibitory"],
-                  start_to_inhibitory = config["coupling"]["to_inhibitory"]))
+                  start_to_inhibitory = config["coupling"]["to_inhibitory"],
+                  fit_weight_exponent = fit["fit_weight_exponent"],
+                  weight_exponent_range = Tuple(fit["weight_exponent_range"]),
+                  weight_transform = config["connectome"]["weight_transform"],
+                  start_weight_exponent = config["connectome"]["weight_exponent"]))
 end
+
+"""Whether a network fit also fits the exponent of the connection weights (`[fit] fit_weight_exponent`; the FC fit never does)."""
+fits_weight_exponent(settings) = get(settings, :fit_weight_exponent, false)
 
 """True if global coupling and velocity are held at their starting values (`[fit] fixed_coupling`; the FC fit always fits them)."""
 has_fixed_coupling(settings) = get(settings, :fixed_coupling, false)
@@ -123,7 +133,8 @@ has_fixed_coupling(settings) = get(settings, :fixed_coupling, false)
     fit_genes(settings) -> Vector{FitGene}
 
 The fitted quantities, in gene order: global coupling and conduction velocity
-(unless `[fit] fixed_coupling` holds them), the local model parameters, then one spread per spread parameter.
+(unless `[fit] fixed_coupling` holds them), the exponent of the connection weights (with
+`[fit] fit_weight_exponent`), the local model parameters, then one spread per spread parameter.
 With `[fit] regional_parameters`, only those: the genes that every region has.
 """
 function fit_genes(settings)
@@ -134,6 +145,8 @@ function fit_genes(settings)
         push!(genes, FitGene("global_coupling", settings.global_coupling_range..., false),
                      FitGene("conduction_velocity", settings.conduction_velocity_range..., true))
     end
+    fits_weight_exponent(settings) &&
+        push!(genes, FitGene("weight_exponent", settings.weight_exponent_range..., false))
     for name in settings.local_parameters
         push!(genes, FitGene(string(name), PARAM_BOUNDS[name]..., is_log_scaled(name)))
     end
@@ -148,13 +161,14 @@ end
 
 Where the search starts: [fit] start_global_coupling (0 by default, so the
 first mean is the GA's uncoupled region), the conduction velocity of
-[coupling], the local parameters of the starting phenotype, and every
+[coupling], the weight exponent of [connectome], the local parameters of the starting phenotype, and every
 spread at [fit] start_spread.
 """
 function starting_genes(genes::Vector{FitGene}, settings, base_params::MassModelParameters)
     function start_value(gene)
         gene.name == "global_coupling" && return settings.start_global_coupling
         gene.name == "conduction_velocity" && return settings.start_conduction_velocity
+        gene.name == "weight_exponent" && return settings.start_weight_exponent
         startswith(gene.name, "spread_") && return settings.start_spread
         return getfield(base_params, Symbol(gene.name))
     end
@@ -169,7 +183,8 @@ GA range). `values` holds every fitted quantity by name, for reports, with
 the global coupling and velocity first even when they are held fixed.
 `region_params` holds each region's parameters in a fit region by region
 (regional_fit.jl), otherwise `nothing`. `to_inhibitory` is the long-range E-to-I
-strength if it is fitted; `nothing` leaves it at `[coupling] to_inhibitory`.
+strength if it is fitted; `nothing` leaves it at `[coupling] to_inhibitory`. `weight_exponent` is
+the exponent of the connection weights if it is fitted; `nothing` leaves them as configured.
 """
 struct NetworkCandidate
     base_params::MassModelParameters
@@ -179,6 +194,7 @@ struct NetworkCandidate
     values::Vector{Pair{String,Float64}}
     region_params::Union{Nothing,Vector{MassModelParameters}}
     to_inhibitory::Union{Nothing,Float64}
+    weight_exponent::Union{Nothing,Float64}
 end
 
 """
@@ -201,8 +217,17 @@ function decode_candidate(x::AbstractVector{<:Real}, genes::Vector{FitGene},
     base_params = MassModelParameters(start_params; local_values...)
     spread = [lookup["spread_$(name)"] for name in settings.spread_parameters]
     return NetworkCandidate(base_params, lookup["global_coupling"], lookup["conduction_velocity"],
-                            spread, values, nothing, nothing)
+                            spread, values, nothing, nothing, get(lookup, "weight_exponent", nothing))
 end
+
+"""
+    candidate_weights(candidate, setup) -> Matrix
+
+The scaled connection weights of a candidate: `setup.weights`, or, when their exponent is
+fitted, `setup.weights_at(exponent)`.
+"""
+candidate_weights(candidate::NetworkCandidate, setup) =
+    candidate.weight_exponent === nothing ? setup.weights : setup.weights_at(candidate.weight_exponent)
 
 """
     candidate_region_parameters(candidate, n_regions, settings) -> Vector{MassModelParameters}
@@ -544,8 +569,8 @@ function evaluate_network_generation(candidates_x::Vector{Vector{Float64}}, gen_
         learned_parameter = Vector{Any}(nothing, n)
         Threads.@threads :dynamic for i in 1:n
             outputs[i], learned_parameter[i] = try
-                simulate_candidate(candidates[i], setup.connectome, setup.weights, setup.network_settings,
-                                   setup.settings; seed)
+                simulate_candidate(candidates[i], setup.connectome, candidate_weights(candidates[i], setup),
+                                   setup.network_settings, setup.settings; seed)
             catch e
                 log_info("Gen $gen candidate $i: simulation FAILED: $(sprint(showerror, e))")
                 (nothing, nothing)
@@ -833,9 +858,12 @@ function run_network_fit!(setup; io::IO = stdout)
     # the genes don't show at which G and v they were fixed
     has_fixed_coupling(settings) && (settings_id["fixed_coupling"] =
         "G $(settings.start_global_coupling), v $(settings.start_conduction_velocity) m/s")
+    # nor the exponent of the weights if it is not fitted (left out for the other transforms, so older runs still resume)
+    get(settings, :weight_transform, "log") == "power" && !fits_weight_exponent(settings) &&
+        (settings_id["weight_exponent"] = settings.start_weight_exponent)
     add_plasticity_to_settings_id!(settings_id, settings.inhibitory_plasticity)
     state, first_gen = resume_or_start_fit(setup, settings_id; name = "network fit",
-        other_settings_message = "was saved with other fitted genes, fixed G or velocity, regional_stats, regional_weights, fc_weight, fc_pattern_weight, fc_ssim_weight, beta_weight, beta_target or inhibitory plasticity; use a new --fit.out_dir")
+        other_settings_message = "was saved with other fitted genes, fixed G or velocity, weight exponent, regional_stats, regional_weights, fc_weight, fc_pattern_weight, fc_ssim_weight, beta_weight, beta_target or inhibitory plasticity; use a new --fit.out_dir")
     setup = keep_start_params_of_fit(setup, first_gen; name = "network fit")
     fc_settings = get(setup, :fc, nothing)
     fc_settings === nothing || save_fc_reference(settings.out_dir, setup.connectome, fc_settings)

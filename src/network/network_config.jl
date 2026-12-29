@@ -29,8 +29,9 @@ const NETWORK_CONFIG_SCHEMA = Dict{String,Vector{ConfigKey}}(
         ConfigKey("dir", String, "data/connectome"),
         ConfigKey("region_order", String, "nottingham"; check = in(("nottingham", "aal", "as_saved")),
                   rule = "\"nottingham\", \"aal\" or \"as_saved\" (any parcellation, in its saved order)"),
-        ConfigKey("weight_transform", String, "log"; check = in(("log", "none")),
-                  rule = "\"log\" or \"none\""),
+        ConfigKey("weight_transform", String, "log"; check = in(("log", "none", "power")),
+                  rule = "\"log\", \"none\" or \"power\""),
+        ConfigKey("weight_exponent", Float64, 1.0; check = x -> 0 <= x < Inf, rule = "≥ 0"),
         ConfigKey("weight_normalisation", String, "mean_input";
                   check = in(("mean_input", "region_input", "max", "none")),
                   rule = "\"mean_input\", \"region_input\", \"max\" or \"none\""),
@@ -109,6 +110,9 @@ const NETWORK_CONFIG_SCHEMA = Dict{String,Vector{ConfigKey}}(
                   check = r -> length(r) == 2 && 0 <= r[1] < r[2], rule = "[low, high] with 0 ≤ low < high"),
         ConfigKey("start_global_coupling", Float64, 0.0; check = >=(0), rule = "≥ 0"),
         ConfigKey("fixed_coupling", Bool, false),
+        ConfigKey("fit_weight_exponent", Bool, false),
+        ConfigKey("weight_exponent_range", Vector{Float64}, [0.0, 1.0];
+                  check = r -> length(r) == 2 && 0 <= r[1] < r[2] < Inf, rule = "[low, high] with 0 ≤ low < high < inf"),
         ConfigKey("conduction_velocity_range", Vector{Float64}, [2.0, 20.0];
                   check = r -> length(r) == 2 && 0 < r[1] < r[2] < Inf, rule = "[low, high] with 0 < low < high < inf"),
         ConfigKey("max_spread", Float64, 0.2; check = >(0), rule = "> 0"),
@@ -224,6 +228,9 @@ function check_network_config(raw::AbstractDict)
             push!(problems, "heterogeneity: give one map_scaling value per entry of map_parameters")
         isempty(h["map_parameters"]) || !isempty(h["map_file"]) ||
             push!(problems, "heterogeneity: map_parameters are set but map_file is empty")
+        connectome = checked["connectome"]
+        connectome["weight_transform"] == "power" || connectome["weight_exponent"] == 1 ||
+            push!(problems, "connectome: weight_exponent is only used with weight_transform = \"power\", so set that too")
         f = checked["fit"]
         f["start_spread"] <= f["max_spread"] || push!(problems, "fit: start_spread must be ≤ max_spread")
         for weight in ("fc_weight", "fc_pattern_weight", "fc_ssim_weight")
@@ -234,7 +241,19 @@ function check_network_config(raw::AbstractDict)
             f["start_global_coupling"] > 0 || !isempty(f["regional_parameters"]) ||
                 push!(problems, "fit: fixed_coupling = true holds the coupling at start_global_coupling, so set that above 0")
             isempty(f["local_parameters"]) && isempty(f["spread_parameters"]) && isempty(f["regional_parameters"]) &&
+                !f["fit_weight_exponent"] &&
                 push!(problems, "fit: fixed_coupling = true with no local_parameters or spread_parameters leaves nothing to fit")
+        end
+        if f["fit_weight_exponent"]
+            connectome["weight_transform"] == "power" ||
+                push!(problems, "fit: fit_weight_exponent needs [connectome] weight_transform = \"power\"")
+            connectome["weight_normalisation"] in ("mean_input", "region_input") ||
+                push!(problems, "fit: fit_weight_exponent needs [connectome] weight_normalisation = \"mean_input\" or " *
+                                "\"region_input\"; otherwise the exponent also changes the total input, which is what G does")
+            f["weight_exponent_range"][1] <= connectome["weight_exponent"] <= f["weight_exponent_range"][2] ||
+                push!(problems, "fit: the search starts at [connectome] weight_exponent, so set that inside weight_exponent_range")
+            isempty(f["regional_parameters"]) ||
+                push!(problems, "fit: fit_weight_exponent cannot be combined with regional_parameters")
         end
         isempty(f["regional_parameters"]) || f["fixed_coupling"] ||
             push!(problems, "fit: regional_parameters are fitted at one coupling and velocity, so set fixed_coupling = true")
