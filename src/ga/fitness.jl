@@ -111,6 +111,7 @@ Fitness settings from the optional `[fitness]` section in config/ga/fitness.toml
 - `rates_weight`: the weight of the firing-rate term (`rates_penalty`), named `rates`. 0 (the
   default without a `[fitness]` section) turns it off.
 - `max_rate_E`, `max_rate_S`: the rates (Hz) of E and S above which that term grows.
+- `min_rate`: the rate (Hz) below which it grows for any population; 0 (the default) for no floor.
 
 `[fitness] width_from_generation` is not in here: the GA reads it
 (`ga_settings_from_config`) and switches the width terms on with
@@ -134,8 +135,9 @@ function fitness_options_from_config(cfg::AbstractDict)
     rates_weight = Float64(get(section, "rates_weight", 0.0))
     max_rate_E = Float64(get(section, "max_rate_E", 10.0))
     max_rate_S = Float64(get(section, "max_rate_S", 20.0))
+    min_rate = Float64(get(section, "min_rate", 0.0))
     return (; stats, match, scale, weights, recording, width_weight, width_weights, e_beta_weight, e_beta_band,
-            beta_share_target, near_hopf_weight, near_hopf_decay_rate, rates_weight, max_rate_E, max_rate_S)
+            beta_share_target, near_hopf_weight, near_hopf_decay_rate, rates_weight, max_rate_E, max_rate_S, min_rate)
 end
 
 """
@@ -239,7 +241,7 @@ end
 """
     fitness_terms(meg_data_dir, model_data_dir; stats, match, scale, weights, recording, width_weight,
                   width_weights, e_beta_weight, e_beta_band, beta_share_target,
-                  near_hopf_weight, near_hopf_decay_rate, rates_weight, max_rate_E, max_rate_S) -> NamedTuple
+                  near_hopf_weight, near_hopf_decay_rate, rates_weight, max_rate_E, max_rate_S, min_rate) -> NamedTuple
 
 The weighted, scaled distance between the MEG and model values of each
 statistic in `stats` (`stat_distance`: Wasserstein-1 between the distributions,
@@ -263,7 +265,7 @@ function fitness_terms(meg_data_dir::AbstractString, model_data_dir::AbstractStr
                        width_weight::Real = 0.0, width_weights = ntuple(_ -> 1.0, length(stats)),
                        e_beta_weight::Real = 0.0, e_beta_band = (13.0, 30.0), beta_share_target::Real = 0.0,
                        near_hopf_weight::Real = 0.0, near_hopf_decay_rate::Real = 3.0,
-                       rates_weight::Real = 0.0, max_rate_E::Real = 10.0, max_rate_S::Real = 20.0)
+                       rates_weight::Real = 0.0, max_rate_E::Real = 10.0, max_rate_S::Real = 20.0, min_rate::Real = 0.0)
     length(weights) == length(stats) || throw(ArgumentError(
         "fitness weights ($(length(weights))) and stats ($(length(stats))) differ in length"))
     length(width_weights) == length(stats) || throw(ArgumentError(

@@ -703,7 +703,7 @@ end
     raw = read_config_files(GA_CONFIG_DIR)
     c = check_config(deepcopy(raw))
     @test c["hmm"]["lags"] == 11 && c["output"]["plots"] isa Bool
-    @test c["fitness"]["weights"] == ones(length(c["fitness"]["stats"]))
+    @test c["fitness"]["weights"] == [0.5, 1.0, 0.5] && c["fitness"]["min_rate"] == 1.0
     bad(f) = (r = deepcopy(raw); f(r); try check_config(r); "" catch e; sprint(showerror, e) end)
     @test occursin("unknown key ga.populaton_size", bad(r -> r["ga"]["populaton_size"] = 3))
     @test occursin("unknown section [gaa]", bad(r -> r["gaa"] = Dict()))
@@ -1237,14 +1237,14 @@ end
                 recording = 0, width_weight = 0.0, width_weights = (1.0, 1.0, 1.0),
                 e_beta_weight = 0.0, e_beta_band = (13.0, 30.0), beta_share_target = 0.0,
                 near_hopf_weight = 0.0, near_hopf_decay_rate = 3.0,
-                rates_weight = 0.0, max_rate_E = 10.0, max_rate_S = 20.0)
+                rates_weight = 0.0, max_rate_E = 10.0, max_rate_S = 20.0, min_rate = 0.0)
     o = fitness_options_from_config(Dict("fitness" => Dict("stats" => ["duration", "interval"],
                                                             "scale" => "none", "weights" => [2, 1],
                                                             "recording" => 2, "width_weight" => 0.5)))
     @test o == (stats = (:duration, :interval), match = :distribution, scale = :none, weights = (2.0, 1.0), recording = 2,
                 width_weight = 0.5, width_weights = (1.0, 1.0), e_beta_weight = 0.0, e_beta_band = (13.0, 30.0), beta_share_target = 0.0,
                 near_hopf_weight = 0.0, near_hopf_decay_rate = 3.0,
-                rates_weight = 0.0, max_rate_E = 10.0, max_rate_S = 20.0)
+                rates_weight = 0.0, max_rate_E = 10.0, max_rate_S = 20.0, min_rate = 0.0)
     o = fitness_options_from_config(Dict("fitness" => Dict("width_weight" => 1.0, "width_weights" => [1, 0, 1])))
     @test o.width_weights == (1.0, 0.0, 1.0)
     # the typical region has no width terms, whatever width_weight says
@@ -2167,6 +2167,13 @@ end
     @test rates_penalty((20.0, 40.0, 40.0)) ≈ 2               # E and S at twice their limits
     @test rates_penalty((20.0, 40.0, 40.0); max_rate_E = 20, max_rate_S = 40) == 0
     @test rates_penalty((500.0, 0.1, 500.0)) == WORST_RATES_PENALTY
+    # the floor: each population below min_rate, in doublings, capped; off by default
+    @test rates_penalty((5.0, 10.0, 15.0); min_rate = 1.0) == 0
+    @test rates_penalty((0.5, 10.0, 15.0); min_rate = 1.0) ≈ 1 && rates_penalty((5.0, 10.0, 0.5); min_rate = 1.0) ≈ 1
+    @test rates_penalty((0.001, 0.001, 0.001); min_rate = 1.0) ≈ 3 * MAX_RATE_PART
+    @test rates_penalty((0.001, 0.001); min_rate = 1.0) ≈ 2 * MAX_RATE_PART
+    @test worst_rates_penalty(3, 0.0) == WORST_RATES_PENALTY && worst_rates_penalty(3, 1.0) == WORST_RATES_PENALTY + 3 * MAX_RATE_PART
+    @test fitness_options_from_config(Dict("fitness" => Dict("min_rate" => 2.0))).min_rate == 2.0
     params, _ = load_phenotype_parameters(joinpath(@__DIR__, "..", "config", "nodes", "igaps_fc.json"))
     rates = resting_rates(params)
     @test length(only(rates)) == 2 && rates_penalty(params) == rates_penalty(only(rates))

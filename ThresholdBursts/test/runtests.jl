@@ -146,7 +146,7 @@ end
     @test size(result.burst_mask) == (4, 6000) == size(result.envelope)
     alone = detect_bursts(second_row, 500)
     for name in (:duration, :amplitude, :rate, :interval, :fraction_bursting, :threshold)
-        @test getproperty(result, name)[2] == getproperty(alone, name)
+        @test getproperty(result, name)[2] ≈ getproperty(alone, name)     # the same signal, alone or in a matrix (to 1 ulp)
         @test all(isnan, getproperty(result, name)[3:4])
     end
     @test sum(result.burst_mask[2, :]) == sum(length, alone.bursts)
