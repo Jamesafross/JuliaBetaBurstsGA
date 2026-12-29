@@ -243,6 +243,9 @@ python scripts/score_meg_recordings.py GA_data_three_pooled
 # which regions have bursts longer than 230 ms in each recording, and a map of them
 python scripts/burst_regions.py meg_data/threshold --longer-than 230
 
+# is the model's beta peak as wide as the MEG's? (spectra of the node and of the regions)
+./run scripts/power_spectra.jl CMAES_three_slow/generations/Gen40/Phenotype10/phenotype10.json
+
 # do burst duration and rate say the same thing in the MEG?
 python scripts/duration_vs_rate.py
 
