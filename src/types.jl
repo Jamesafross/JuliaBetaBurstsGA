@@ -26,6 +26,12 @@ stands for the fast, parvalbumin (PV) cells). It is absent while
 - `VsynSE`: reversal potential of the synapses from E onto S. Those of S reverse
   where the ones of I do, at `VsynEI` on E and `VsynII` on I: both are GABA-A synapses
 - `ΔS`, `η_0S`, `τS`: as for E and I
+- `κSSI`: synaptic coupling from I to S. These synapses have the time course (`αII`) and reversal
+  potential (`VsynII`) of those from I onto I: both are GABA-A synapses of PV cells on interneurons
+- `κVSS`: gap-junction coupling between S cells
+
+There are no synapses from S onto S and no gap junctions between I and S: neither is
+found in cortex, or hardly (see `THREE_POPULATION_BOUNDS`).
 """
 @with_kw struct MassModelParameters
     σE::Float64
@@ -64,6 +70,8 @@ stands for the fast, parvalbumin (PV) cells). It is absent while
     ΔS::Float64 = 1.0
     η_0S::Float64 = 0.0
     τS::Float64 = 20.0
+    κSSI::Float64 = 0.0
+    κVSS::Float64 = 0.0
 end
 
 """Whether the node has the third population S: whether S is connected to anything."""
@@ -83,8 +91,15 @@ const GA_PARAM_ORDER = (
     :ΔE, :ΔI, :η_0E, :η_0I, :τE, :τI,
 )
 
+"""
+What S gets besides excitation: inhibition from I and gap junctions between S cells. Runs from
+before 29 Dec 2026 do not have them (`set_slow_inputs!`): there they are 0. They are the last parameters, so
+the saved values of those runs are still in the right places.
+"""
+const SLOW_INPUT_PARAMS = (:κSSI, :κVSS)
+
 """The parameters of the third population S, in order (see `GA_PARAM_ORDER`)."""
-const THIRD_POPULATION_PARAMS = (:σS, :τxS, :κSSE, :κSES, :κSIS, :αSE, :αS, :VsynSE, :ΔS, :η_0S, :τS)
+const THIRD_POPULATION_PARAMS = (:σS, :τxS, :κSSE, :κSES, :κSIS, :αSE, :αS, :VsynSE, :ΔS, :η_0S, :τS, SLOW_INPUT_PARAMS...)
 
 """Every parameter of the model, those of the third population last."""
 const ALL_PARAMS = (GA_PARAM_ORDER..., THIRD_POPULATION_PARAMS...)
@@ -161,6 +176,18 @@ Synapses are measured by their decay time constant, but here each follows
 | I to E | 5.0-8.7 ms (PV, hippocampus, Schulz et al. 2018, Nat Commun 9:3576) | 4.8-11.9 ms |
 | I to I | taken as no slower than I to E | 2.2-8.6 ms |
 | S to E and I | 10-21 ms (SOM, same) | 12.6-30.7 ms |
+| I to S | 2.5 ms (FS to SOM, Ma et al. 2012, J Neurosci 32:983) | as I to I |
+
+What reaches S from I and from itself:
+
+- I to S (κSSI) has the range of the other synapses, which includes none at all, because studies disagree:
+  61% of pairs connected with IPSPs as large as from SOM to FS cells (1.8 and 1.4 mV) in layer 4 of mouse barrel
+  cortex (Ma et al. 2012), but only 3% of the PV-to-pyramidal inhibition in visual cortex (Pfeffer et al. 2013, Nat Neurosci 16:1068).
+- S-S gap junctions (κVSS) have the range of the I-I ones: 93% of SOM pairs are coupled, with a median coupling
+  coefficient of 6%, against 42% and 1.5% for FS pairs (Hu & Agmon 2015, J Neurophysiol 114:624). In
+  conductance they are weaker, 0.23 against 0.38 nS (Campagnola et al. 2022, Science 375:eabj5861).
+- Left out: S to S synapses (never seen by Ma et al. or Hu & Agmon, 2% of PV-to-pyramidal in
+  Pfeffer et al.) and I-S gap junctions (17% of pairs, coefficient under 1%; Hu et al. 2011, J Neurosci 31:3351).
 """
 const THREE_POPULATION_BOUNDS = Dict{Symbol,Tuple{Float64,Float64}}(
     # membrane time constants (ms)
@@ -185,6 +212,8 @@ const THREE_POPULATION_BOUNDS = Dict{Symbol,Tuple{Float64,Float64}}(
     :VsynSE => (0.0, 20.0),
     :ΔS     => (1.0, 2.0),      # as ΔI: with less spread S rings at its own firing rate, connected or not
     :η_0S   => (-5.0, 10.0),
+    :κSSI   => (0.0, 20.0),
+    :κVSS   => (0.0, 0.8),      # as κVII
 )
 
 """

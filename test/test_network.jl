@@ -215,10 +215,10 @@ function plain_network_simulation(region_params, connectome, weights, settings; 
             inputs = [settings.global_coupling * sum(weights[i, j] * rate(j, delay_steps[i, j]) for j in 1:n) for i in 1:n]
         end
         normal_draws = [(randn(rng), randn(rng)) for _ in 1:n]
-        draws_S = size(start_states, 2) == 21 ? randn(rng, n) : zeros(n)     # after those of E and I
+        draws_S = size(start_states, 2) == 23 ? randn(rng, n) : zeros(n)     # after those of E and I
         for i in 1:n
             p = region_params[i]
-            noise = [zeros(12); p.σE * normal_draws[i][1]; p.σI * normal_draws[i][2]; zeros(6); p.σS * draws_S[i]]
+            noise = [zeros(12); p.σE * normal_draws[i][1]; p.σI * normal_draws[i][2]; zeros(6); p.σS * draws_S[i]; 0; 0]
             noise = SVector{size(start_states, 2)}(noise[1:size(start_states, 2)]) * sqrt(settings.dt)
             states[i] += settings.dt * region_drift(states[i], p, inputs[i], 0.0, 0.0, settings) + noise
         end
@@ -245,6 +245,7 @@ end
     finally
         set_populations!(2)
     end
+    three_populations = [MassModelParameters(p; κSSI = 3.0 + i / 10, κVSS = 0.3) for (i, p) in enumerate(three_populations)]
     @test allunique(p.κSES for p in three_populations) && all(has_third_population, three_populations)
     for region_params in (two_populations, three_populations), (velocity, to_inhibitory) in ((7.5, 0.0), (Inf, 0.4))
         start_states = random_start_states(region_params, 0.01, Xoshiro(9))

@@ -47,7 +47,7 @@ end
 """True if parameter `name` is coded on a log10 scale (one of S's: if its counterpart in E or I is)."""
 is_log_scaled(name::Symbol) = get(THIRD_POPULATION_LOG_SCALED, name, name) in LOG_SCALED
 
-"""The parameters held at a fixed value, which have no gene (set with `set_gap_junctions!`)."""
+"""The parameters held at a fixed value, which have no gene (set with `set_gap_junctions!` and `set_slow_inputs!`)."""
 const FIXED_PARAMS = Dict{Symbol,Float64}()
 
 """How many populations a node has: 2 (E and I) or 3 (also S). Set with `set_populations!`."""
@@ -78,13 +78,33 @@ const GAP_JUNCTION_CHOICES = Dict("all" => Symbol[], "inhibitory" => [:κVEE, :�
     set_gap_junctions!(choice) -> FIXED_PARAMS
 
 Choose which gap junctions are fitted: `"all"` (E-E, E-I and I-I), or
-`"inhibitory"` (I-I only: κVEE and κVEI are 0 and have no gene).
+`"inhibitory"` (only between inhibitory cells: κVEE and κVEI are 0 and have no gene).
 """
 function set_gap_junctions!(choice::AbstractString)
     haskey(GAP_JUNCTION_CHOICES, choice) || throw(ArgumentError("unknown gap_junctions \"$choice\""))
-    empty!(FIXED_PARAMS)
-    foreach(name -> FIXED_PARAMS[name] = 0.0, GAP_JUNCTION_CHOICES[choice])
+    return hold_at_zero!(GAP_JUNCTION_CHOICES, choice)
+end
+
+"""Of the parameters that `choices` is about, hold those of `choice` at 0 and let the others vary."""
+function hold_at_zero!(choices::AbstractDict, choice::AbstractString)
+    foreach(name -> delete!(FIXED_PARAMS, name), reduce(vcat, values(choices)))
+    foreach(name -> FIXED_PARAMS[name] = 0.0, choices[choice])
     return FIXED_PARAMS
+end
+
+"""What the third population S can receive, and the parameters each choice holds at 0."""
+const SLOW_INPUT_CHOICES = Dict("all" => Symbol[], "excitatory" => collect(SLOW_INPUT_PARAMS))
+
+"""
+    set_slow_inputs!(choice) -> FIXED_PARAMS
+
+What S receives: `"all"` (excitation from E, inhibition from I, and gap junctions between S cells),
+the model, or `"excitatory"` (only from E: κSSI and κVSS are 0 and have no gene), which is
+there to carry on runs started before 29 Dec 2026.
+"""
+function set_slow_inputs!(choice::AbstractString)
+    haskey(SLOW_INPUT_CHOICES, choice) || throw(ArgumentError("unknown slow_inputs \"$choice\""))
+    return hold_at_zero!(SLOW_INPUT_CHOICES, choice)
 end
 
 """The parameters that have a gene, in chromosome order: `param_order()` without the fixed ones."""

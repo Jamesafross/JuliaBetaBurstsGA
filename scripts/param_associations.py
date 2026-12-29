@@ -62,7 +62,7 @@ PARAMS = ["σE", "σI", "τxE", "τxI", "κSEE", "κSIE", "κSEI", "κSII",
           "αEE", "αIE", "αEI", "αII", "κVEE", "κVEI", "κVII",
           "VsynEE", "VsynIE", "VsynEI", "VsynII", "ΔE", "ΔI", "η_0E", "η_0I", "τE", "τI",
           # the third population's (THIRD_POPULATION_PARAMS), left out below for files that lack them
-          "σS", "τxS", "κSSE", "κSES", "κSIS", "αSE", "αS", "VsynSE", "ΔS", "η_0S", "τS"]
+          "σS", "τxS", "κSSE", "κSES", "κSIS", "αSE", "αS", "VsynSE", "ΔS", "η_0S", "τS", "κSSI", "κVSS"]
 
 # statistic -> file suffix (BURST_STAT_SUFFIXES in src/bursts/hmm_bursts.jl)
 STATS = {"duration": "burst_duration", "power": "burst_power",

@@ -142,11 +142,11 @@ fmt_log_scaled() = isempty(LOG_SCALED) ? "none" :
     join(filter(is_log_scaled, collect(param_order())), ", ")
 
 """The populations of a node, for the run header."""
-fmt_populations() = POPULATIONS[] == 3 ? "E, I and S (slow inhibition)" : "E and I"
+fmt_populations() = POPULATIONS[] == 3 ? "E, I and S (slow inhibition)" * (haskey(FIXED_PARAMS, :κSSI) ? ", S only gets input from E" : "") : "E and I"
 
 """The gap junctions that are fitted, for the run header."""
-fmt_gap_junctions() = join([label for (name, label) in (:κVEE => "E-E", :κVEI => "E-I", :κVII => "I-I")
-                            if !haskey(FIXED_PARAMS, name)], ", ")
+fmt_gap_junctions() = join([label for (name, label) in (:κVEE => "E-E", :κVEI => "E-I", :κVII => "I-I", :κVSS => "S-S")
+                            if name in fitted_params()], ", ")
 
 """The fitness statistics and how they are scaled, for the run header."""
 function fmt_fitness_options()

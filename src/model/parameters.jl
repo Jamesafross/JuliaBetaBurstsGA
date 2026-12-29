@@ -4,9 +4,12 @@
 """
     vector_to_params(values) -> MassModelParameters
 
-Parameters from a vector of values in `param_order()`.
+Parameters from a vector of values in `param_order()`. Values of a node with S saved before it had
+`SLOW_INPUT_PARAMS`, which come last, are read with those at 0.
 """
 function vector_to_params(values::AbstractVector{<:Real})
+    POPULATIONS[] == 3 && length(values) == length(param_order()) - length(SLOW_INPUT_PARAMS) &&
+        (values = [values; zeros(length(SLOW_INPUT_PARAMS))])
     length(values) == length(param_order()) || throw(ArgumentError(
         "$(length(values)) parameter values for a node of $(POPULATIONS[]) populations, which has $(length(param_order())). " *
         "Is it from a run with another [genotype] populations?"))

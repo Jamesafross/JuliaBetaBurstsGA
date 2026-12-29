@@ -81,5 +81,7 @@ gap_junctions = "all"      # "all": E-E, E-I and I-I gap junctions are fitted; "
                            # between interneurons. A run that is carried on keeps the value it started with.
 populations = 2            # 2: E and I; 3: also S, slow inhibition as from somatostatin cells (I is then the fast
                            # PV cells). Each population then has bounds of its own, around measured time constants
-                           # (THREE_POPULATION_BOUNDS in src/types.jl). Only for the single node: the network
-                           # has no S. A run that is carried on keeps the value it started with.
+                           # (THREE_POPULATION_BOUNDS in src/types.jl). A run that is carried on keeps the value it started with.
+slow_inputs = "all"        # what S receives. "all": excitation from E, inhibition from I (κSSI) and gap junctions between
+                           # S cells (κVSS). "excitatory": only from E, the model before 29 Dec 2026. A run started before
+                           # then is carried on with "excitatory" by itself, so there is no need to change this.
