@@ -1,7 +1,7 @@
 # Tests for JuliaBetaBurstsGA.
 #
-#   ga test                    everything (about five minutes)
-#   ga test search network     only test_search.jl and test_network.jl
+#   bfit test                    everything (about five minutes)
+#   bfit test search network     only test_search.jl and test_network.jl
 
 include(joinpath(@__DIR__, "..", "src", "setup", "activate_project.jl"))
 using Test

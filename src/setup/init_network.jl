@@ -4,7 +4,7 @@
 #
 # Command-line overrides (--section.key=value) apply to config/network, except
 # those of the burst settings (--bursts.*, --hmm.*, --threshold.*) and
-# --solver.output_band=[low,high], the filter of the output signal.
+# --solver.output_band=[low,high], the filter of the output signal, and --preset=NAME.
 
 include(joinpath(@__DIR__, "activate_project.jl"))
 
@@ -24,8 +24,18 @@ include(joinpath(project_root, "src", "load_code.jl"))
 # the GA's config/ga supplies the burst settings, so bursts are detected
 # exactly as in the GA
 const output_band_args = filter(startswith("--solver.output_band="), ARGS)
-const burst_args = [filter(arg -> any(section -> startswith(arg, "--$section."), BURST_SECTIONS), ARGS); output_band_args]
+const burst_args = [filter(arg -> startswith(arg, "--preset=") || any(section -> startswith(arg, "--$section."), BURST_SECTIONS), ARGS);
+                    output_band_args]
 const burst_config = load_config(; args = burst_args)
+
+const network_config = load_network_config(; args = filter(arg -> !(arg in burst_args), ARGS))
+
+"""A path from config/network, relative to the project folder unless absolute."""
+project_path(path::AbstractString) = path_in_project(project_root, path)
+
+# a network fit that is carried on finds bursts as it did
+basename(PROGRAM_FILE) == "network_fit.jl" &&
+    keep_settings_of_run!(burst_config, project_path(network_config["fit"]["out_dir"]); args = ARGS, only = [("bursts", "method")])
 const burst_options = burst_options_from_config(burst_config)
 
 # A network's regions should differ like the MEG's, so their pooled burst statistics are compared with
@@ -35,11 +45,6 @@ burst_config["fitness"]["match"] = "distribution"
 # the MEG reference made with the same burst method
 const meg_data_dir = meg_reference_dir(project_root, burst_config)
 check_reference_settings(meg_data_dir, burst_config)
-
-const network_config = load_network_config(; args = filter(arg -> !(arg in burst_args), ARGS))
-
-"""A path from config/network, relative to the project folder unless absolute."""
-project_path(path::AbstractString) = path_in_project(project_root, path)
 
 # The output signal is made of the synaptic currents, and filtered to the band,
 # that the starting phenotype was fitted with. They can differ from config/ga's:
@@ -74,6 +79,10 @@ let solver = burst_config["solver"],
     end
     if start_params !== nothing
         set_populations!(has_third_population(start_params) ? 3 : 2)
+        # noted in the config that is saved with a fit or sweep
+        node = burst_config["genotype"]
+        node["populations"] = POPULATIONS[]
+        node["gap_junctions"] = start_params.κVEE == 0 && start_params.κVEI == 0 ? "inhibitory" : "all"
         check_parameter_names(network_config, param_order())
     end
 end

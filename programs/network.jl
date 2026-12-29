@@ -1,10 +1,10 @@
 # Run the GA-fitted model as a 78-region network and analyse its functional
 # connectivity.
 #
-#   ga network_single [--section.key=value ...]
+#   bfit network_single [--section.key=value ...]
 #
 # Settings are in config/network, e.g.
-#   ga network_single --model.phenotype=GA_data/generations/Gen40 --coupling.global_coupling=2
+#   bfit network_single --model.phenotype=GA_data/generations/Gen40 --coupling.global_coupling=2
 #
 # Writes Network_data/run_<timestamp>/:
 #   simulation.jld2            regions × time output, labels, parameters

@@ -1,6 +1,6 @@
 # Which order are the 78 AAL regions of the MEG recordings in?
 #
-#   ga check_meg_region_order [DATA_DIR]
+#   bfit check_meg_region_order [DATA_DIR]
 #
 # Reads every .mat/.jld2 file in DATA_DIR (default meg_data/raw_data; regions ×
 # time, sampling rate and variable name from [meg] in config/ga). For each

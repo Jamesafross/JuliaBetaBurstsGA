@@ -1,7 +1,7 @@
 # Which parameters could differ between regions? Run before a network fit region
 # by region ([fit] regional_parameters).
 #
-#   ga regional_parameter_check [STEP] [--section.key=value ...]
+#   bfit regional_parameter_check [STEP] [--section.key=value ...]
 #
 # A good parameter changes a region's bursts and leaves the FC alone. Some do the
 # opposite: a small random difference in the drive η_0E gives every region another

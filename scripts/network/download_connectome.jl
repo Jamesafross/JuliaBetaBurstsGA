@@ -1,7 +1,7 @@
 # Download the structural connectome used by the network model and save its
 # 78 cortical AAL regions to data/connectome/.
 #
-#   ga download_connectome
+#   bfit download_connectome
 #
 # Source: the group-average AAL90 connectome from 32 Human Connectome Project
 # subjects (streamline counts and mean fibre tract lengths in mm) shared with

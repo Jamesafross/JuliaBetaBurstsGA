@@ -1,6 +1,6 @@
 # How many real bursts does each burst method find, and how many does it make up?
 #
-#   ga burst_hit_test [N_REGIONS] [--section.key=value ...]
+#   bfit burst_hit_test [N_REGIONS] [--section.key=value ...]
 #
 # Real MEG can't answer this, because nobody knows when its bursts really are.
 # So this makes signals with bursts planted at known times and compares what the

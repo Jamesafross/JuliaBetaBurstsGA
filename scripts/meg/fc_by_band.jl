@@ -1,6 +1,6 @@
 # Is the MEG's beta FC specific to beta, or is it the same in every band?
 #
-#   ga fc_by_band [DATA_DIR] [--section.key=value ...]
+#   bfit fc_by_band [DATA_DIR] [--section.key=value ...]
 #
 # Reads every .mat/.jld2 recording in DATA_DIR (default meg_data/raw_data) and
 # computes the amplitude envelope correlation (AEC) in theta, alpha, low beta,
@@ -24,7 +24,7 @@
 # With --model it also runs the network and scores it in the same bands, to see which
 # of the MEG's bands the model's FC looks like:
 #
-#   ga fc_by_band --model [--coupling.global_coupling=1.6 ...]
+#   bfit fc_by_band --model [--coupling.global_coupling=1.6 ...]
 #
 # The defaults are MODEL_DEFAULTS below; anything given on the command line replaces
 # them. The model is scored twice: as simulated, and after the symmetric leakage

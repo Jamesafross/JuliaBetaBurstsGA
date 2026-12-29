@@ -27,9 +27,9 @@ the multivariate methods matter more. A sweep (sweep.jl) samples the bounds
 with no selection; use it for the raw, global associations.
 
 Usage:
-  ga param_associations Sweep_data
-  ga param_associations GA_data --gens 20-80
-  ga param_associations Sweep_data --out associations/sweep --top 8
+  bfit param_associations Sweep_data
+  bfit param_associations GA_data --gens 20-80
+  bfit param_associations Sweep_data --out associations/sweep --top 8
 
 Writes to --out (default associations/<data folder name>): data.csv (one row
 per phenotype), spearman.csv, regression.csv, forest.csv, sobol.csv,

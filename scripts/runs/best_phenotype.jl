@@ -1,6 +1,6 @@
 # Print the phenotype file that a sweep or network fit would start from.
 #
-#   ga best_phenotype --model.phenotype=GA_data_pooled
+#   bfit best_phenotype --model.phenotype=GA_data_pooled
 #
 # A run folder means the best phenotype (lowest mean fitness) of its latest
 # finished generation, a Gen<g> folder the best of that generation. The file

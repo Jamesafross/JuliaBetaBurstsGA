@@ -2,7 +2,7 @@
 
 A genetic algorithm that fits a stochastic neural mass model to the
 beta-burst statistics of MEG data. The model and the MEG data both get their
-burst statistics from the same time-delay embedded HMM pipeline in
+burst statistics found in the same way: beta amplitude above a threshold, or the time-delay embedded HMM of
 [HMMMAR.jl](https://github.com/jamesafross/julia_hmmmar). No MATLAB is needed.
 
 ## Setup
@@ -13,18 +13,18 @@ Julia 1.11 or later. HMMMAR.jl is installed from GitHub automatically.
 
 ## Running things
 
-One command, `ga`, runs everything, from any folder:
+One command, `bfit`, runs everything, from any folder:
 
-    ./install.sh                # once: puts `ga` in ~/.local/bin
+    ./install.sh                # once: puts `bfit` in ~/.local/bin
 
-    ga main                     # a new GA run
-    ga main latest              # carry it on
-    ga search                   # find a node without a GA: screen, sweep, then CMA-ES
-    ga make_meg_reference       # recompute meg_data/real_data_*.txt
-    ga plot_fitness GA_data
-    ga list                     # every name, with a line on each
-    ga help plot_fitness        # how to use one of them
-    ga test                     # the tests (ga test model: only those of the model)
+    bfit main                     # a new GA run
+    bfit main latest              # carry it on
+    bfit search                   # find a node without a GA: screen, sweep, then CMA-ES
+    bfit make_meg_reference       # recompute meg_data/real_data_*.txt
+    bfit plot_fitness GA_data
+    bfit list                     # every name, with a line on each
+    bfit help plot_fitness        # how to use one of them
+    bfit test                     # the tests (bfit test model: only those of the model)
 
 Without installing it, `./run` in the project folder is the same command (`./run main`).
 It uses this folder's packages and every core, and paths such as `GA_data/Gen40` are always
@@ -33,13 +33,13 @@ those in this folder.
 Long runs go in the background, on three quarters of the cores and at low priority, and
 carry on when the terminal closes (Linux only):
 
-    ga bg search --search.start=CMAES_three_slow
-    ga jobs            # every background run: still going or not, and how far
-    ga log             # follow the output of the last one; Ctrl-C stops the following, not the run
-    ga progress        # a search's stage, percentage and time left, kept up to date on one line
-    ga stop search
+    bfit bg search --search.start=CMAES_three_slow
+    bfit jobs            # every background run: still going or not, and how far
+    bfit log             # follow the output of the last one; Ctrl-C stops the following, not the run
+    bfit progress        # a search's stage, percentage and time left, kept up to date on one line
+    bfit stop search
 
-The output is kept in `logs/`. Add `--name=X` to `ga bg` to call the run X, for two runs of
+The output is kept in `logs/`. Add `--name=X` to `bfit bg` to call the run X, for two runs of
 the same program at once.
 
 Copyable examples of every command are in [Command examples](@ref); the tools are described in [Scripts](@ref).
@@ -65,7 +65,7 @@ Copyable examples of every command are in [Command examples](@ref); the tools ar
 ## Layout
 
     README.md, Project.toml
-    install.sh, bin/ga     the `ga` command
+    install.sh, bin/bfit   the `bfit` command
     run                    the same command without installing it
     config/                every setting, one small file per topic (see config/README.md)
       ga/                  GA, CMA-ES, sweep and search settings

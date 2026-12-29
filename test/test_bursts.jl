@@ -98,7 +98,7 @@ end
     cfg = load_config(GA_CONFIG_DIR; use_local = false, args = excess_args)
     options = burst_options_from_config(cfg)
     @test options.n_surrogates == 3
-    @test_throws ConfigError load_config(GA_CONFIG_DIR; use_local = false, args = excess_args[2:3])
+    @test_throws ConfigError load_config(GA_CONFIG_DIR; use_local = false, args = ["--bursts.method=hmm"; excess_args[2:3]])
     @test_throws ConfigError load_config(GA_CONFIG_DIR; use_local = false, args = ["--bursts.n_surrogates=0"])
 
     # planted bursts (rows 1-4) and noise with their spectrum (rows 5-8)
@@ -161,7 +161,7 @@ end
     @test options.threshold.envelope === :wavelet
     @test options.threshold.percentile == 80 && options.threshold.band == (13.0, 30.0)
     @test burst_sampling_rate(options) == 100
-    @test burst_options_from_config(load_config(GA_CONFIG_DIR; use_local = false)).method === :hmm
+    @test burst_options_from_config(load_config(GA_CONFIG_DIR; use_local = false)).method === :threshold
     for bad in ("--bursts.method=wavelet", "--threshold.percentile=100", "--threshold.rule=mean",
                 "--threshold.band=[13, 60]",
                 "--threshold.envelope=square", "--threshold.peak_halfwidth=20")
@@ -203,7 +203,7 @@ end
     fresh() = load_config(GA_CONFIG_DIR; use_local = false)
     @test keep_settings_of_run!(fresh(), run_dir)["threshold"] == cfg["threshold"]
     @test keep_settings_of_run!(fresh(), run_dir)["bursts"]["method"] == "threshold"
-    @test keep_settings_of_run!(fresh(), run_dir; args = ["--bursts.method=hmm"])["bursts"]["method"] == "hmm"
+    @test keep_settings_of_run!(load_config(GA_CONFIG_DIR; use_local = false, args = ["--bursts.method=hmm"]), run_dir; args = ["--bursts.method=hmm"])["bursts"]["method"] == "hmm"
     # a threshold run saved before there were wavelets used the Hilbert envelope
     write(joinpath(run_dir, "config_latest.toml"), "[bursts]\nmethod = \"threshold\"\n[threshold]\npercentile = 80.0\n")
     @test keep_settings_of_run!(fresh(), run_dir)["threshold"]["envelope"] == "hilbert"

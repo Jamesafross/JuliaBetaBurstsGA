@@ -1,9 +1,9 @@
 # Fit the 78-region network to the MEG burst statistics with CMA-ES.
 #
-#   ga network_fit [--section.key=value ...]
+#   bfit network_fit [--section.key=value ...]
 #
 # e.g. starting from the GA's generation 70:
-#   ga network_fit --model.phenotype=GA_data/generations/Gen70
+#   bfit network_fit --model.phenotype=GA_data/generations/Gen70
 #
 # Settings are in [fit] in config/network/fit.toml (what is fitted, ranges, generations,
 # population); the connectome, simulation length and starting coupling come
@@ -62,7 +62,7 @@
 #   config_latest.toml         the burst and fitness settings used (config/ga)
 #
 # Violins of a generation, as for the GA:
-#   ga plot_violins 5 --ga-data Network_fit
+#   bfit plot_violins 5 --ga-data Network_fit
 
 const LOG_NAME = "network_fit_log.txt"
 include(joinpath(@__DIR__, "..", "src", "setup", "init_network.jl"))

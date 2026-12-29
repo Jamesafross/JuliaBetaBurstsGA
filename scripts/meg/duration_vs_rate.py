@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Do burst duration and burst rate say the same thing in the MEG?
 
-Usage: ga duration_vs_rate [MEG_DIR]
+Usage: bfit duration_vs_rate [MEG_DIR]
 
 MEG_DIR holds the real_data_*.txt files of make_meg_reference.jl (default
 meg_data/threshold). Needs numpy.

@@ -7,7 +7,7 @@ selection and breeding. The GA is unchanged: `main.jl` still runs the GA,
 (`GA_data/` and `CMAES_from_ga/`), so both can be run and compared.
 
 ```
-ga cmaes
+bfit cmaes
 ```
 
 ## How it works
@@ -62,7 +62,7 @@ save its state as a readable JSON file.
 
 Overrides work as for the GA:
 
-    ga cmaes --cmaes.population_size=40 --cmaes.start=GA_data/generations/Gen50/Phenotype3/phenotype3.json
+    bfit cmaes --cmaes.population_size=40 --cmaes.start=GA_data/generations/Gen50/Phenotype3/phenotype3.json
 
 ## From nothing to a node: `search.jl`
 
@@ -77,13 +77,13 @@ CMA-ES only searches near its start. `programs/search.jl` finds the starts too, 
 It ends with a table of the CMA-ES runs. Runs with about the same fitness whose nodes stay far apart mean that
 the MEG's bursts do not tell those nodes apart.
 
-    ga search --search.settings_from=GA_data_three_pooled --search.out_dir=Search_three
+    bfit search --search.settings_from=GA_data_three_pooled --search.out_dir=Search_three
 
 `settings_from` takes the trials, fitness, burst method and populations of an earlier run, so they don't have to be
 typed again. If that run is older than the firing-rate term, its floor or the half weights of duration and rate, the new fit
 has those as they are today. To skip the screen and the sweep, give it the node to start from:
 
-    ga search --search.start=CMAES_three_slow --search.out_dir=Search_from_slow
+    bfit search --search.start=CMAES_three_slow --search.out_dir=Search_from_slow
 
 `start` can be a run folder (its best node, and its settings), a `Gen<g>` folder, a `phenotype<i>.json`, or
 several of these with commas between them. Rerunning the same command carries on a stopped search.
@@ -126,7 +126,7 @@ After every generation the run checks whether it still improves. It warns when t
 distribution mean over the last `stagnation_generations` (10) is less than 3% below that of the 10 before, while the
 search still spreads as much as it did (a flat fitness with a shrinking spread is a run that converges).
 The warning is at the end of the generation's report, in the log and in `summary.txt`, and a search shows
-`NOT IMPROVING` in `ga progress` and `ga jobs`. The run is not stopped.
+`NOT IMPROVING` in `bfit progress` and `bfit jobs`. The run is not stopped.
 
 ## Early stopping
 
@@ -192,15 +192,15 @@ spread over the whole box, is better at finding the right region.
 So by default CMA-ES starts from the GA's best phenotype with small first
 steps (`start = "ga_best"`, `sigma0 = 0.04`, output in `CMAES_from_ga/`):
 
-    ga cmaes
+    bfit cmaes
 
 For a search of the whole box from its centre instead:
 
-    ga cmaes --cmaes.start= --cmaes.sigma0=0.3 --cmaes.out_dir=CMAES_centre
+    bfit cmaes --cmaes.start= --cmaes.sigma0=0.3 --cmaes.out_dir=CMAES_centre
 
 To see whether it is working, while it runs or afterwards:
 
-    ga plot_fitness CMAES_from_ga      # or a search folder, e.g. Search_three
+    bfit plot_fitness CMAES_from_ga      # or a search folder, e.g. Search_three
 
 It draws the fitness of the distribution mean (bold), the best and median of each generation, every fitness
 term, and how far the search still spreads, in `fitness_by_gen.png` in the run folder. The same numbers are
@@ -216,8 +216,8 @@ The state (mean, σ, C and the two evolution paths) is saved as JSON after
 every generation. Rerun the same command and it carries on after the last
 finished generation:
 
-    ga cmaes                # carries on from CMAES_from_ga/cmaes_state.json
-    ga programs/cmaes.jl 12             # reruns from the state after generation 11
+    bfit cmaes                # carries on from CMAES_from_ga/cmaes_state.json
+    bfit programs/cmaes.jl 12             # reruns from the state after generation 11
 
 Generation `g` always draws the same candidates from the same state, so a
 restart repeats a generation exactly. A state saved with a different gene
@@ -230,7 +230,7 @@ Run both with the same `[ga] num_trials`, `[solver]` and `[fitness]`
 settings on the same machine, then plot both runs against the computing
 time spent:
 
-    ga compare_optimisers            # reads GA_data/ and CMAES_from_ga/
+    bfit compare_optimisers            # reads GA_data/ and CMAES_from_ga/
 
 It plots the GA's best elite mean fitness and the CMA-ES mean's fitness
 (solid) and each generation's best single score (dotted), against
@@ -241,7 +241,7 @@ generation they are not comparable.
 Last, score the final pick of each run again on the same fresh trials,
 which removes the luck in their run scores:
 
-    ga rescore_phenotypes \
+    bfit rescore_phenotypes \
         GA_data/generations/Gen40/Phenotype3/phenotype3.json \
         CMAES_from_ga/generations/Gen400/Phenotype1/phenotype1.json --ga.num_trials=80
 

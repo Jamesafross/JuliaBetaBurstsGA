@@ -1,7 +1,7 @@
 # Measure the bursts of the same recordings with the HMM and with the
 # threshold method, and print how the statistics differ.
 #
-#   ga compare_burst_methods [PATH] [--section.key=value ...]
+#   bfit compare_burst_methods [PATH] [--section.key=value ...]
 #
 # PATH is a MEG file or a folder of them (default meg_data/raw_data), or a
 # phenotype JSON file, which is simulated ([ga] num_trials trials). E.g.

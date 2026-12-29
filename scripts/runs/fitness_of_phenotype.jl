@@ -1,6 +1,6 @@
 # Print the fitness of one evaluated phenotype.
 #
-#   ga fitness_of_phenotype GEN PHENOTYPE
+#   bfit fitness_of_phenotype GEN PHENOTYPE
 
 include(joinpath(@__DIR__, "..", "..", "src", "setup", "init.jl"))
 

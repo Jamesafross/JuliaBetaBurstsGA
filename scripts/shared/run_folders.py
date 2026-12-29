@@ -87,4 +87,4 @@ def warn_missing_meg(meg_dir, missing):
     print(f"WARNING: no values read from {', '.join(missing)} in {os.path.abspath(meg_dir)}, "
           "so the plot has no MEG values for them.")
     print("  meg_data/ is not in git. Get the files back with `cloud/gcp.sh pull` (from the cloud VM, "
-          "while it is on)\n  or make them again with `ga make_meg_reference`.")
+          "while it is on)\n  or make them again with `bfit make_meg_reference`.")

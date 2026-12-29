@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Which regions have long beta bursts in each MEG recording, and are they next to each other?
 
-Usage: ga burst_regions [MEG_DIR] [--longer-than 230]
+Usage: bfit burst_regions [MEG_DIR] [--longer-than 230]
 
 MEG_DIR holds the real_data_*.txt files of make_meg_reference.jl (default
 meg_data/threshold). The rows of the MEG are taken to be in the "nottingham"

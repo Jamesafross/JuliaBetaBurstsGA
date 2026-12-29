@@ -1,11 +1,11 @@
 # How many trials, and how long, does a phenotype need for a reliable score?
 #
-#   ga trial_noise [RUN_DIR] [N_PHENOTYPES] [REPEATS] [LENGTHS] [COUNTS] [--section.key=value ...]
+#   bfit trial_noise [RUN_DIR] [N_PHENOTYPES] [REPEATS] [LENGTHS] [COUNTS] [--section.key=value ...]
 #
 # e.g. the 6 best phenotypes of recording 1's run, each scored 6 times:
-#   ga trial_noise GA_data_rec1 6 6 --fitness.recording=1
+#   bfit trial_noise GA_data_rec1 6 6 --fitness.recording=1
 # or only 240 s trials, counts 20 to 100:
-#   ga trial_noise GA_data_rec1 6 6 240 20,40,60,80,100 --fitness.recording=1
+#   bfit trial_noise GA_data_rec1 6 6 240 20,40,60,80,100 --fitness.recording=1
 #
 # Takes the N_PHENOTYPES (default 6) best phenotypes of the run's latest
 # finished generation (lowest mean fitness over their scores) and scores each

@@ -4,7 +4,7 @@
 #   export GA_EMAIL_USER="you@example.com"
 #   export GA_EMAIL_PASSWORD="app password"
 #   export GA_EMAIL_TO="you@example.com"
-#   ga send_test_email [--email.smtp_url=smtp://smtp.example.com:587]
+#   bfit send_test_email [--email.smtp_url=smtp://smtp.example.com:587]
 #
 # If GA_data/progress.csv exists, the fitness plot of that run is attached.
 

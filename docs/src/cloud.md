@@ -104,7 +104,7 @@ copies, from this repository folder on your computer:
 
 ## 5. Start the runs
 
-    cloud/gcp.sh run                               # as ga per_recording
+    cloud/gcp.sh run                               # as bfit per_recording
     cloud/gcp.sh run 18 --ga.num_generations=200   # threads per run and overrides, as usual
     cloud/gcp.sh run pooled --ga.num_trials=96 --early_stop.first_trials=32
                                                    # one run on all recordings pooled, all threads
@@ -117,8 +117,7 @@ finished generation the next time they are asked for.
 
 For a fresh run that leaves the old ones alone, give it its own folder name:
 
-    cloud/gcp.sh run pooled --output.out_dir=GA_data_threshold_igaps \
-        --bursts.method=threshold --genotype.gap_junctions=inhibitory
+    cloud/gcp.sh run pooled --output.out_dir=GA_data_threshold_igaps
 
 writes to `GA_data_threshold_igaps_pooled/` (`cloud/gcp.sh log
 GA_data_threshold_igaps_pooled` follows it, `status` and `pull` include it).
@@ -149,7 +148,7 @@ To keep it on, `cloud/gcp.sh ssh` and `touch ~/ga_keep_on`.
 
 copies `GA_data_rec*/` and `GA_data_pooled/` from the VM into this folder, only the files that
 changed, so it is quick to run often. The plotting scripts then work as
-usual (`ga plot_fitness GA_data_rec1`, ...). Your local
+usual (`bfit plot_fitness GA_data_rec1`, ...). Your local
 `GA_data_rec*/` are overwritten with the VM's newer files, so don't run the
 same recordings on both machines at once. It also brings back any MEG
 reference file (`meg_data/real_data_*.txt`) that is missing here, which the
@@ -258,7 +257,7 @@ safe combination: the guard has the last word.
 `programs/fc_fit.jl` (fitting the network's beta AEC to an FC, e.g. the
 MICA-MICs fMRI FC; see the network docs) can run on the same VM as the GA:
 
-    ga download_mica_mics     # once, on your computer
+    bfit download_mica_mics     # once, on your computer
     cloud/gcp.sh fc-fit                     # copies data/connectome_mica_mics_*/ up and starts it
     cloud/gcp.sh fc-log                     # follow it
     cloud/gcp.sh pull                       # FC_fit_mica_mics_local/ comes back with the GA runs
@@ -383,7 +382,7 @@ fit scores a candidate). In the sweep folder:
 - `sweep_results.csv`: one row per point (`point` = its number);
 - `bursts/generations/Gen1/Phenotype<point>/`: each point's pooled burst statistics,
   so any points can be plotted like GA phenotypes:
-  `ga plot_violins 1 --ga-data Network_data/sweep_<time>/bursts --top 8`
+  `bfit plot_violins 1 --ga-data Network_data/sweep_<time>/bursts --top 8`
   or `--phenotypes 3 17 41`.
 
 The network page describes the rest of the folder. `pull` also copies the FC

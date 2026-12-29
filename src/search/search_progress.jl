@@ -3,8 +3,8 @@
 # The work is counted in seconds of simulation, so that stages of different kinds add up. The
 # parts that do it (the screen, the sweep, a CMA-ES generation) call `progress_step!`, which does
 # nothing unless a search has set `SEARCH_PROGRESS`. The state is one line of text: printed now and
-# then, and kept in the file that `ga bg` names in RUN_PROGRESS_FILE, for `ga progress`
-# and `ga jobs`.
+# then, and kept in the file that `bfit bg` names in RUN_PROGRESS_FILE, for `bfit progress`
+# and `bfit jobs`.
 
 """What screening one node costs, in seconds of simulation (a guess: about 25 ms on one core)."""
 const SCREEN_COST = 2.5
@@ -154,7 +154,7 @@ function progress_line_of(progress::SearchProgress; width::Integer = 12)
             "$(stage.name), generation $(min(stage.done ÷ stage.group + 1, stage.steps ÷ stage.group)) of $(stage.steps ÷ stage.group)"
     left = seconds_left(progress)
     return "$(bar(floor(Int, width * fraction))) $(lpad(percent, 3))%  " *
-           (isempty(progress.warning) ? "" : "$(progress.warning)  ") *       # early in the line: ga progress cuts it at the terminal's width
+           (isempty(progress.warning) ? "" : "$(progress.warning)  ") *       # early in the line: bfit progress cuts it at the terminal's width
            (isfinite(left) ? "about $(fmt_duration(left)) left" : "time left not known yet") * ", $elapsed so far  ·  $where"
 end
 

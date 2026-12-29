@@ -1,12 +1,12 @@
 # Restart the GA from a saved generation: re-evaluates the phenotypes saved in
 # GA_data/generations/Gen<RESTART_GEN - 1> as generation RESTART_GEN and carries on.
 #
-#   ga restart RESTART_GEN
+#   bfit restart RESTART_GEN
 
 include(joinpath(@__DIR__, "..", "src", "setup", "init.jl"))
 
 args = script_args()
-isempty(args) && error("usage: ga restart RESTART_GEN [--section.key=value ...]")
+isempty(args) && error("usage: bfit restart RESTART_GEN [--section.key=value ...]")
 restart_gen = parse(Int, args[1])
 log_info("Config saved to " * save_config_used(cfg, ga_data_dir))
 

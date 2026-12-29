@@ -2,11 +2,11 @@
 # best ones briefly, then run CMA-ES from the best few. Or give it a node, and it goes straight
 # to CMA-ES. Settings: [search] of config/ga (with [sweep] and [cmaes]); output in Search_data/.
 #
-#   ga search --search.settings_from=RUN          everything, with the settings of an earlier run
-#   ga search --search.start=RUN_OR_PHENOTYPE     only CMA-ES, from that node
+#   bfit search --search.settings_from=RUN          everything, with the settings of an earlier run
+#   bfit search --search.start=RUN_OR_PHENOTYPE     only CMA-ES, from that node
 #
-# Long: put it in the background with ga bg search ... (then ga progress search
-# for how far it is, ga log search for its output).
+# Long: put it in the background with bfit bg search ... (then bfit progress search
+# for how far it is, bfit log search for its output).
 #
 # Rerun the same command to carry on a stopped search. The best run is a CMA-ES run folder, so
 # it can be used for a sweep around it (--sweep.center=...) or as the start of another search.

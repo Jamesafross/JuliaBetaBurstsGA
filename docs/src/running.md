@@ -1,7 +1,7 @@
 # Running the GA
 
 ```
-ga main
+bfit main
 ```
 
 starts the GA from a random population, with the trials of each phenotype on all cores.
@@ -19,7 +19,7 @@ list of every problem. Optional keys get their defaults (see
 
 Any setting can be overridden on the command line without editing the file:
 
-    ga main --ga.population_size=200 --solver.trial_duration_ms=80000
+    bfit main --ga.population_size=200 --solver.trial_duration_ms=80000
 
 Each run saves the config it actually used (overrides and defaults included)
 to `GA_data/config_<timestamp>.toml` and `GA_data/config_latest.toml`.
@@ -43,7 +43,7 @@ win). For example:
 
 ## Fitting the typical region
 
-    ga main --fitness.match=typical --output.out_dir=GA_data_typical
+    bfit main --fitness.match=typical --output.out_dir=GA_data_typical
 
 By default each burst statistic is compared with the whole MEG distribution over 78
 regions × 3 recordings. The trials of one parameter set differ only by noise, so they
@@ -58,7 +58,7 @@ the default fitness.
 ## Restarting a run
 
 ```
-ga restart GEN
+bfit restart GEN
 ```
 
 re-evaluates the phenotypes saved in `GA_data/generations/Gen<GEN-1>` as generation
@@ -148,7 +148,7 @@ Each generation's summary and `progress.csv` (`gene_spread_population`,
 
 Settings to escape a plateau, e.g. when restarting at generation 41:
 
-    ga restart 41 --mutation.rate=0.1 --mutation.strength=0.1 --mutation.rate_max=0.3 --mutation.strength_max=0.25 --mutation.stagnation_soft=3 --mutation.stagnation_hard=20 --mutation.improvement_tol=0.03 --mutation.min_genes_mutated=1 --mutation.tournament_size=2 --diversity.elite_min_distance=0.03 --diversity.n_local_random=10
+    bfit restart 41 --mutation.rate=0.1 --mutation.strength=0.1 --mutation.rate_max=0.3 --mutation.strength_max=0.25 --mutation.stagnation_soft=3 --mutation.stagnation_hard=20 --mutation.improvement_tol=0.03 --mutation.min_genes_mutated=1 --mutation.tournament_size=2 --diversity.elite_min_distance=0.03 --diversity.n_local_random=10
 
 ## Genotype coding
 
@@ -165,19 +165,19 @@ generation saved with another coding restarts with the same parameters.
 
 `[genotype] gap_junctions = "inhibitory"` keeps only the gap junctions
 between inhibitory cells: κVEE and κVEI are held at 0 and have no gene, so
-nothing is spent on searching them, and κVII is fitted as usual. The default,
-`"all"`, fits all three. `restart.jl` keeps the run's choice.
+nothing is spent on searching them, and κVII is fitted as usual. This is the default
+since 29 Dec 2026; `"all"` fits all three. `restart.jl` keeps the run's choice.
 
 ## Three populations
 
-`[genotype] populations = 3` adds a third population S to the node, slow inhibition as
+`[genotype] populations = 3` (the default since 29 Dec 2026; 2 gives E and I only) adds a third population S to the node, slow inhibition as
 from somatostatin (SOM) cells: E excites S, S inhibits E and I, I inhibits S, and S cells
 are coupled to each other by gap junctions. I is then the
-fast, parvalbumin (PV) inhibition. S has 14 parameters, so there are 39 genes, or
-37 with `gap_junctions = "inhibitory"`.
+fast, parvalbumin (PV) inhibition. S has 14 parameters, so there are 37 genes, or
+39 with `gap_junctions = "all"`.
 
-    ga main --genotype.populations=3 --genotype.gap_junctions=inhibitory \
-        --bursts.method=threshold --output.out_dir=GA_data_three
+    bfit main --output.out_dir=GA_data_three
+    bfit main --preset=old --output.out_dir=GA_data_two     # E and I, all gap junctions, HMM bursts
 
 The bounds are then not the two-population ones (`THREE_POPULATION_BOUNDS` in
 `src/types.jl`, with the sources). With two populations I stands for all inhibition, so its time constants

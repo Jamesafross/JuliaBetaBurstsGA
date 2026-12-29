@@ -19,7 +19,7 @@ function vector_to_params(values::AbstractVector{<:Real})
                POPULATIONS[] == 3 && 0 < length(names) - length(values) <= length(SLOW_INPUT_PARAMS)
     complete || throw(ArgumentError(
         "$(length(values)) parameter values for a node of $(POPULATIONS[]) populations, which has $(length(names)). " *
-        "Is it from a run with another [genotype] populations?"))
+        "Is it from a run with another [genotype] populations? (--preset=old: 2)"))
     return MassModelParameters(; (name => Float64(value) for (name, value) in zip(names, values))...)
 end
 

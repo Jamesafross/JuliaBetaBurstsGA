@@ -65,12 +65,12 @@ noise_cv = 0.03                 # one score's CV, used until it can be measured
 # Parameters coded as genes on a log10 scale (the rest linearly), so mutation
 # steps are relative for parameters spanning decades. Lower bounds must be > 0.
 log_scale = ["σE", "σI", "αEE", "αIE", "αEI", "αII", "ΔE", "ΔI"]
-gap_junctions = "all"      # "all": E-E, E-I and I-I gap junctions are fitted; "inhibitory": I-I only (κVEE and
-                           # κVEI are 0 and not fitted), as in adult cortex, where gap junctions are mainly
-                           # between interneurons. A run that is carried on keeps the value it started with.
-populations = 2            # 2: E and I; 3: also S, slow inhibition as from somatostatin cells (I is then the fast
+gap_junctions = "inhibitory" # "inhibitory": gap junctions between inhibitory cells only (κVEE and κVEI are 0 and not
+                           # fitted), as in adult cortex, where they are mainly between interneurons; "all": also E-E and
+                           # E-I (the default before 29 Dec 2026). A run that is carried on keeps the value it started with.
+populations = 3            # 2: E and I; 3: also S, slow inhibition as from somatostatin cells (I is then the fast
                            # PV cells). Each population then has bounds of its own, around measured time constants
-                           # (THREE_POPULATION_BOUNDS in src/types.jl). A run that is carried on keeps the value it started with.
+                           # (THREE_POPULATION_BOUNDS in src/types.jl). The default was 2 before 29 Dec 2026. A run that is carried on keeps the value it started with.
 slow_inputs = "all"        # "all": S gets inhibition from I (κSSI) and gap junctions between its cells (κVSS), and acts fast on
                            # I (αIS). "excitatory": none of these, the model before 29 Dec 2026. A run started before
                            # then is carried on with "excitatory" by itself, so there is no need to change this.

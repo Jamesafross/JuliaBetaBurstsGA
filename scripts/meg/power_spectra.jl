@@ -1,8 +1,8 @@
 # The model's power spectrum over the MEG's: is the model's beta peak as wide as a real one?
 #
-#   ga power_spectra PHENOTYPE [DATA_DIR] [--section.key=value ...]
+#   bfit power_spectra PHENOTYPE [DATA_DIR] [--section.key=value ...]
 #
-# e.g. ga power_spectra CMAES_three_slow/generations/Gen40/Phenotype10/phenotype10.json
+# e.g. bfit power_spectra CMAES_three_slow/generations/Gen40/Phenotype10/phenotype10.json
 #
 # PHENOTYPE is a phenotype file, a Gen<g> folder or a run folder (its best phenotype); DATA_DIR
 # holds the .mat/.jld2 recordings (default meg_data/raw_data). Simulates 8 trials of 240 s
@@ -10,7 +10,7 @@
 #
 # Regions with bursts longer than LONG_BURSTS_MS are shown on their own if
 # meg_data/threshold/ has the burst durations of the same recordings
-# (scripts/meg/make_meg_reference.jl --bursts.method=threshold).
+# (scripts/meg/make_meg_reference.jl).
 #
 # For the model, the regions and the long-burst regions it prints (median, and the middle half):
 #   peak       frequency of the highest peak in 13-30 Hz
@@ -52,7 +52,7 @@ function spread_text(values)
 end
 
 args = script_args()
-isempty(args) && error("which phenotype? e.g. ga power_spectra CMAES_three_slow/generations/Gen40/Phenotype10/phenotype10.json")
+isempty(args) && error("which phenotype? e.g. bfit power_spectra CMAES_three_slow/generations/Gen40/Phenotype10/phenotype10.json")
 params, phenotype_file = load_phenotype_parameters(path_in_project(project_root, args[1]))
 raw_dir = abspath(get(args, 2, joinpath(project_root, "meg_data", "raw_data")))
 files = meg_files(raw_dir)

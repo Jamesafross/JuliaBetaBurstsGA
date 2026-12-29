@@ -7,27 +7,27 @@ Needs numpy and matplotlib.
 Examples (from the repository root):
 
     # top 5 phenotypes of generation 12, ranked by this generation's fitness
-    ga plot_violins 12
+    bfit plot_violins 12
 
     # top 8, ranked by mean fitness over each phenotype's life, saved as PDF
-    ga plot_violins 12 --top 8 --rank mean --out gen12.pdf
+    bfit plot_violins 12 --top 8 --rank mean --out gen12.pdf
 
     # only the MEG data, all regions together or split by recording
-    ga plot_violins --meg-only
-    ga plot_violins --meg-only --by-recording
+    bfit plot_violins --meg-only
+    bfit plot_violins --meg-only --by-recording
 
     # a run fitted to one recording ([fitness] recording) is compared with that
     # recording only, read from the run's config_latest.toml (or set --recording)
-    ga plot_violins 40 --ga-data GA_data_rec1
+    bfit plot_violins 40 --ga-data GA_data_rec1
 
     # chosen phenotypes only
-    ga plot_violins 12 --phenotypes 3 17 41
+    bfit plot_violins 12 --phenotypes 3 17 41
 
     # the best phenotype of several generations, to see the GA converge
-    ga plot_violins --gens 1 5 10 20
+    bfit plot_violins --gens 1 5 10 20
 
     # the top 5 of each of these generations
-    ga plot_violins --gens 10 20 --top 5
+    bfit plot_violins --gens 10 20 --top 5
 
 Violins are Gaussian KDEs extended 2 bandwidths past the data, like seaborn
 (--no-tails clips them at the data range). By default the plots use the seaborn look of the older GA-BetaBursts plots;
@@ -239,8 +239,8 @@ def main():
     p.add_argument("--stats", nargs="+", choices=list(STATS),
                    help="panels to draw (default: the raw statistics, and the _excess ones the run's fitness uses)")
     p.add_argument("--ga-data", default="GA_data", help="GA output folder (default GA_data)")
-    p.add_argument("--meg", help="folder with real_data_*.txt (default: meg_data, or meg_data/threshold for a run "
-                        "with the threshold burst method)")
+    p.add_argument("--meg", help="folder with real_data_*.txt (default: meg_data/threshold, or meg_data for a run "
+                        "with the HMM burst method)")
     p.add_argument("--recording", type=int,
                    help="compare with MEG recording k only (row k of real_data_*.txt; 0: all). "
                         "Default: the run's [fitness] recording from <ga-data>/config_latest.toml")
@@ -268,7 +268,7 @@ def main():
         p.error("--top must be at least 1")
 
     if a.meg is None:
-        a.meg = "meg_data" if a.meg_only else run_folders.meg_reference_dir(a.ga_data)
+        a.meg = os.path.join("meg_data", "threshold") if a.meg_only else run_folders.meg_reference_dir(a.ga_data)
 
     if a.stats is None:
         in_fitness = "" if a.meg_only else run_folders.run_setting(a.ga_data, "fitness", "stats", "")

@@ -10,10 +10,10 @@ simulation and HMM pipeline as the GA, with no selection. Settings are in
 design, seed, a box around one phenotype). Shorter and fewer trials than the
 GA are fine here: the noise averages out over many phenotypes.
 
-    ga sweep
-    ga sweep --sweep.n_samples=500 --sweep.num_trials=5
+    bfit sweep
+    bfit sweep --sweep.n_samples=500 --sweep.num_trials=5
     # local sweep: ±10% of each range around a GA phenotype
-    ga sweep --sweep.out_dir=Sweep_local \
+    bfit sweep --sweep.out_dir=Sweep_local \
         --sweep.center=GA_data/generations/Gen50/Phenotype3/phenotype3.json --sweep.width=0.2
     # the same on the cloud VM, around the best node of a GA run there
     cloud/gcp.sh param-sweep --sweep.center=GA_data_three_pooled --sweep.width=0.1 --sweep.out_dir=Sweep_data_three
@@ -35,8 +35,8 @@ same command again to carry on; changing the design settings needs a new
 matplotlib, scikit-learn) reads a sweep or a GA run (all generations,
 re-evaluated elites merged) and uses each phenotype's mean over trials:
 
-    ga param_associations Sweep_data
-    ga param_associations GA_data --gens 20-80
+    bfit param_associations Sweep_data
+    bfit param_associations GA_data --gens 20-80
 
 It writes to `associations/<folder>/`: Spearman rank correlations with FDR
 (`spearman.png`), standardised regression on all parameters together
@@ -52,7 +52,7 @@ sweep for global ones.
 **Combinations**: changing one parameter at a time misses that one parameter can change what another does. In a sweep all
 of them change at once, so its nodes show the combinations as well:
 
-    ga param_interactions Sweep_data_three
+    bfit param_interactions Sweep_data_three
 
 It fits each statistic with a line and a curve for every parameter and a product for every pair, and
 turns them into Sobol indices: how much of the variance each parameter explains alone and with its pairs
@@ -62,5 +62,5 @@ in how much of the box the rhythm stays beta (`reach.csv`). Rate follows duratio
 75th percentile, so bursts always take up about 23% of the time and duration × rate hardly changes. Use that to choose the parameters of a fit region by region
 ([Region by region](@ref)), and check the choice with a small sweep of only those:
 
-    ga sweep --sweep.center=GA_data_three_pooled --sweep.width=0.1 --sweep.vary='["αII","ΔE"]' \
+    bfit sweep --sweep.center=GA_data_three_pooled --sweep.width=0.1 --sweep.vary='["αII","ΔE"]' \
         --sweep.n_samples=100 --sweep.out_dir=Sweep_data_three_check

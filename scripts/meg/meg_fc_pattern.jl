@@ -1,6 +1,6 @@
 # How much of the MEG recordings' beta AEC is a repeatable pattern?
 #
-#   ga meg_fc_pattern [--section.key=value ...]
+#   bfit meg_fc_pattern [--section.key=value ...]
 #
 # Some regions have strong FC with everything and others weak FC with
 # everything. That alone can make two FC matrices correlate well. For every

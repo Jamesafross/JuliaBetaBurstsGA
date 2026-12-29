@@ -1,8 +1,8 @@
 # Does the network lock into one rhythm, more than the MEG does?
 #
-#   ga synchrony_check [MEG_DIR] [--section.key=value ...]
+#   bfit synchrony_check [MEG_DIR] [--section.key=value ...]
 #
-#   ga synchrony_check data --model.phenotype=config/nodes/igaps_fc.json \
+#   bfit synchrony_check data --model.phenotype=config/nodes/igaps_fc.json \
 #       --sweep.global_coupling=[0.0,1.0,1.6] --sweep.duration_ms=240000 --sweep.num_trials=3
 #
 # Runs the network at every [sweep] global_coupling (velocity from [coupling]) and

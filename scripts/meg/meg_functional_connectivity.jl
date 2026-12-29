@@ -1,6 +1,6 @@
 # Functional connectivity of the MEG data, for comparison with the network.
 #
-#   ga meg_functional_connectivity DATA_DIR [--section.key=value ...]
+#   bfit meg_functional_connectivity DATA_DIR [--section.key=value ...]
 #
 # Reads every .mat/.jld2 file in DATA_DIR (regions × time, as for
 # make_meg_reference.jl; sampling rate and variable name from [meg] in

@@ -1,8 +1,8 @@
 # Why is the network's burst amplitude lower than the MEG's?
 #
-#   ga amplitude_check FIT_DIR [GEN [PHENOTYPE]] [quick]
+#   bfit amplitude_check FIT_DIR [GEN [PHENOTYPE]] [quick]
 #
-# e.g. ga amplitude_check Network_fit_pattern 12 1
+# e.g. bfit amplitude_check Network_fit_pattern 12 1
 # (default: the last generation and its Phenotype1, the CMA-ES mean).
 #
 # A burst's amplitude is the peak of the beta envelope after the signal is
@@ -40,7 +40,7 @@ const FREQUENCY_BANDS = ["<1" => (0, 1), "1-4" => (1, 4), "4-8" => (4, 8), "8-13
 
 quick = "quick" in script_args()
 args = filter(!=("quick"), script_args())
-isempty(args) && error("give the folder of a network fit, e.g. ga amplitude_check Network_fit_pattern")
+isempty(args) && error("give the folder of a network fit, e.g. bfit amplitude_check Network_fit_pattern")
 fit_dir = project_path(args[1])
 gen = length(args) > 1 ? parse(Int, args[2]) : maximum(generation_numbers(fit_dir))
 number = length(args) > 2 ? parse(Int, args[3]) : 1

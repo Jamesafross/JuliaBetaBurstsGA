@@ -1,0 +1,9 @@
+# The defaults before 29 Dec 2026: HMM bursts, a node of E and I only, every gap junction fitted.
+# Use them for one run with --preset=old. Only what differs from config/ga is in here.
+
+[bursts]
+method = "hmm"
+
+[genotype]
+gap_junctions = "all"
+populations = 2

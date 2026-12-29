@@ -1,6 +1,6 @@
 # Sweep the global coupling, the conduction velocity and the homotopic boost of the network.
 #
-#   ga network_sweep [--section.key=value ...]
+#   bfit network_sweep [--section.key=value ...]
 #
 # The couplings and velocities can be ranges, first...last:how many, or lists (in quotes):
 #   --sweep.conduction_velocity=7.5...9:3 "--sweep.global_coupling=[1.0,1.5,3.0]"   # 7.5, 8.25, 9 m/s
@@ -54,7 +54,7 @@
 #   violins_best.png           burst statistics of the best points vs the MEG
 #   generations/Gen1/Phenotype<k>/   each point's pooled burst statistics (k = the
 #                              point column of sweep_results.csv), so e.g.
-#                              ga plot_violins 1 --ga-data <sweep folder>/bursts --top 8
+#                              bfit plot_violins 1 --ga-data <sweep folder>/bursts --top 8
 #   config_latest.toml         the burst and fitness settings used (config/ga; without bursts
 #                              it is in the sweep folder itself)
 # scripts/network/redraw_sweep.jl draws it all again, and puts older sweeps in this layout.

@@ -3,7 +3,7 @@
 # violins), but the next generation comes from the CMA-ES update
 # (src/search/cmaes.jl) instead of selection and breeding.
 #
-#   ga cmaes [--cmaes.key=value ...]
+#   bfit cmaes [--cmaes.key=value ...]
 #
 # Output goes to CMAES_from_ga/ (settings in [cmaes] in config/ga/cmaes.toml):
 #   Gen<g>/Phenotype<i>/       one folder per phenotype, as in the GA

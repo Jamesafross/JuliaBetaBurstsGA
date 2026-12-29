@@ -2,7 +2,7 @@
 # parameter's bounds (PARAM_BOUNDS in src/types.jl), to see whether the
 # search range is too narrow for any parameter.
 #
-#   ga gene_edges GEN [N_TOP]
+#   bfit gene_edges GEN [N_TOP]
 #
 # For each parameter it prints the bounds, the lowest, median and highest
 # value among the N_TOP best phenotypes (default 20), the same as genes
@@ -15,7 +15,7 @@
 include(joinpath(@__DIR__, "..", "..", "src", "setup", "init.jl"))
 
 args = script_args()
-isempty(args) && error("usage: ga gene_edges GEN [N_TOP]")
+isempty(args) && error("usage: bfit gene_edges GEN [N_TOP]")
 gen = parse(Int, args[1])
 n_top = parse(Int, get(args, 2, "20"))
 edge = 0.05

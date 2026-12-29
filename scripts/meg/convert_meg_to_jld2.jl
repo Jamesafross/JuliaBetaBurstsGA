@@ -1,6 +1,6 @@
 # Convert the MEG .mat files in meg_data/raw_data to .jld2 (faster to load).
 #
-#   ga convert_meg_to_jld2
+#   bfit convert_meg_to_jld2
 
 include(joinpath(@__DIR__, "..", "..", "src", "setup", "init.jl"))
 

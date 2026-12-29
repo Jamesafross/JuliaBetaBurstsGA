@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """List the output folders of runs, and delete the ones you name.
 
-    ga clean_runs                          # only lists them, oldest first
-    ga clean_runs Network_fit_drives       # deletes this one, after asking
-    ga clean_runs 'sweep_20261222*' 3 5    # patterns, or numbers from the list
+    bfit clean_runs                          # only lists them, oldest first
+    bfit clean_runs Network_fit_drives       # deletes this one, after asking
+    bfit clean_runs 'sweep_20261222*' 3 5    # patterns, or numbers from the list
     cloud/gcp.sh clean [the same]                          # the same on the cloud VM
 
 Nothing is deleted without showing what will go and a typed "yes". Only run

@@ -4,7 +4,7 @@
 # signal the burst statistics are measured on ([solver] output_currents: the
 # currents onto E, or onto E and I), next to all four synaptic currents. Rates are shown in Hz (the model's are per ms).
 #
-#   ga plot_local_node [WHERE] [SECONDS] [SEED]
+#   bfit plot_local_node [WHERE] [SECONDS] [SEED]
 #
 # WHERE is any of
 #   - a run folder (GA_data_pooled, GA_data, GA_data_rec1, CMAES_from_ga, ...):

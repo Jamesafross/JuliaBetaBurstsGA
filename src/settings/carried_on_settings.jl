@@ -108,6 +108,20 @@ function keep_settings_of_run!(cfg::AbstractDict, run_dir::AbstractString; args 
 end
 
 """
+    keep_node_of_run!(cfg, run_dir; args = String[]) -> cfg
+
+Only the settings that say which parameters a node has (`[genotype] populations`, `gap_junctions`
+and `slow_inputs`), from the run in `run_dir`: for a new fit that starts from one of its nodes.
+A `--genotype.<key>=...` in `args` wins.
+"""
+function keep_node_of_run!(cfg::AbstractDict, run_dir::AbstractString; args = String[])
+    saved = saved_settings(run_dir)
+    saved === nothing && return cfg
+    node_settings = filter(kept -> first(first(kept)) == "genotype", KEPT_SETTINGS)
+    return keep_settings!(cfg, saved, [node_settings; ("genotype", "populations") => 2]; args)
+end
+
+"""
     keep_trials_of_run!(cfg, run_dir; args = String[], carried_on = false) -> cfg
 
 Simulate as the run in `run_dir` did: its `TRIAL_SETTINGS` and, if it was a CMA-ES run or is
@@ -206,45 +220,84 @@ function update_old_fitness!(cfg::AbstractDict, run_dir::AbstractString, today::
 end
 
 """
+    run_of_start_node(start, project_root) -> run folder or nothing
+
+The run that the node(s) of `[cmaes] start` or `[search] start` are from (the first one, if there are several).
+"""
+function run_of_start_node(start::AbstractString, project_root::AbstractString)
+    isempty(start) && return nothing
+    node = start == "ga_best" ? "GA_data" : String(strip(first(split(start, ","))))
+    return run_folder_of(path_in_project(project_root, node))
+end
+
+"""The scripts that look at the GA run in `[output] out_dir`."""
+const SCRIPTS_ABOUT_A_RUN = ("generation_report.jl", "fitness_of_phenotype.jl", "population_diversity.jl", "gene_edges.jl")
+
+"""
+    run_looked_at(cfg, program, project_root, args) -> run folder or nothing
+
+The run that a script reads nodes from: the one it is given (`trial_noise.jl`, `rescore_phenotypes.jl`:
+that of the first file), or the one in `[output] out_dir`.
+"""
+function run_looked_at(cfg::AbstractDict, program::AbstractString, project_root::AbstractString, args)
+    given = script_args(args)
+    if program in ("trial_noise.jl", "rescore_phenotypes.jl") && !isempty(given)
+        return run_folder_of(path_in_project(project_root, first(given)))
+    end
+    program in (SCRIPTS_ABOUT_A_RUN..., "trial_noise.jl") || return nothing
+    return joinpath(project_root, cfg["output"]["out_dir"])
+end
+
+"""
     carry_on_settings!(cfg, program, project_root; args = String[]) -> cfg
 
 Give `cfg` the settings of the run that `program` (such as `"search.jl"`) carries on or starts from:
 
 - `restart.jl`: the run in `[output] out_dir`;
+- `sweep.jl`, `cmaes.jl` and `search.jl` with an `out_dir` that already holds a run: that run (the
+  last two also simulate as it did);
 - `sweep.jl` around a node (`[sweep] center`): the run the node is from;
 - `cmaes.jl` and `search.jl` with a run folder as `start` (or `[search] settings_from`): that run,
   with its trials too, and with today's fitness settings where it is from before they existed
-  (`update_old_fitness!`). If their `out_dir` already holds a run, they carry that one on with
-  exactly the settings it has saved.
+  (`update_old_fitness!`);
+- `cmaes.jl` and `search.jl` with another start: only which parameters the node has
+  (`keep_node_of_run!`), from the run the node is from;
+- scripts that look at a run (`run_looked_at`): that run. `rescore_phenotypes.jl` compares nodes of
+  several runs under today's fitness, so it takes only which parameters they have.
 
-Every program that carries on by itself also keeps the output filter and the inputs of S of the run in
-its `out_dir`, and stops if that run used a feature that has been removed.
+It stops if the run in `out_dir` used a feature that has been removed.
 """
 function carry_on_settings!(cfg::AbstractDict, program::AbstractString, project_root::AbstractString; args = String[])
     # the program's section with its out_dir
     section = get(Dict("restart.jl" => "output", "cmaes.jl" => "cmaes", "sweep.jl" => "sweep", "search.jl" => "search"),
                   program, nothing)
-    section === nothing && return cfg
+    if section === nothing
+        run_dir = run_looked_at(cfg, program, project_root, args)
+        run_dir === nothing && return cfg
+        return program == "rescore_phenotypes.jl" ? keep_node_of_run!(cfg, run_dir; args) :
+                                                    keep_settings_of_run!(cfg, run_dir; args)
+    end
     out_dir = joinpath(project_root, cfg[section]["out_dir"])
     saved = saved_settings(out_dir)
     saved === nothing || drop_removed_settings!(saved)      # an error if it used one of them
 
-    source_run = program == "restart.jl" ? out_dir :
+    source_run = program == "restart.jl" || saved !== nothing ? out_dir :
                  program == "cmaes.jl" ? started_from_run(cfg["cmaes"]["start"], project_root) :
                  program == "search.jl" ? search_settings_run(cfg, project_root) :
                  isempty(cfg["sweep"]["center"]) ? nothing :
                  run_folder_of(path_in_project(project_root, cfg["sweep"]["center"]))
     is_new_fit = program in ("cmaes.jl", "search.jl")
-    carries_on = saved !== nothing && (program == "search.jl" || (program == "cmaes.jl" && source_run !== nothing))
-    carries_on && (source_run = out_dir)
+    carries_on = saved !== nothing
 
     if source_run !== nothing
         todays_fitness = deepcopy(cfg["fitness"])
         keep_settings_of_run!(cfg, source_run; args)
         is_new_fit && keep_trials_of_run!(cfg, source_run; args, carried_on = carries_on)
         is_new_fit && !carries_on && update_old_fitness!(cfg, source_run, todays_fitness; args)
+    elseif is_new_fit
+        start_run = run_of_start_node(cfg[section]["start"], project_root)
+        start_run === nothing || keep_node_of_run!(cfg, start_run; args)
     end
-    keep_settings_of_run!(cfg, out_dir; args, only = [("solver", "output_band"), ("genotype", "slow_inputs")])
 
     program == "restart.jl" && saved !== nothing && cfg["genotype"]["populations"] == 3 && cfg["genotype"]["slow_inputs"] == "all" &&
         setting(saved, "genotype", "slow_inputs", "excitatory") == "excitatory" &&
