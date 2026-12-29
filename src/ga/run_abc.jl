@@ -298,7 +298,7 @@ function abc_summary(population::ABCPopulation, gen::Integer, n_proposed::Intege
     push!(lines, "Parameters, weighted median (5% - 95%) over the particles:")
     values = reduce(hcat, [particle_values(particle, prior) for particle in eachcol(population.particles)])
     for (k, name) in enumerate(param_order())
-        haskey(FIXED_PARAMS, name) && continue
+        has_gene(name) || continue
         low, middle, high = quantile(values[k, :], weights, [0.05, 0.5, 0.95])
         low_bound, high_bound = PARAM_BOUNDS[name]
         width = (high - low) / (high_bound - low_bound)

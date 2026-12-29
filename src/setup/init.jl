@@ -36,7 +36,7 @@ const cfg = load_config(; args = ARGS)
 # with (width_weight 0, e_beta_weight 0, "all", "hmm" and "all" for runs started before these existed; see
 # keep_width_weight_of_run!, keep_e_beta_of_run!, keep_output_currents_of_run!,
 # keep_bursts_of_run! and keep_gap_junctions_of_run!), and always its number of
-# populations (keep_populations_of_run!) and, unless told otherwise, what S receives (keep_slow_inputs_of_run!).
+# populations (keep_populations_of_run!) and, unless told otherwise, how S is connected (keep_slow_inputs_of_run!).
 # A sweep around a phenotype of a run (sweep.jl with sweep.center) takes all of these from that run.
 const run_with_settings =
     basename(PROGRAM_FILE) in ("restart.jl", "pipeline.jl") ? joinpath(project_root, cfg["output"]["out_dir"]) :
@@ -51,7 +51,7 @@ if run_with_settings !== nothing
 end
 
 # These carry on by themselves when their output folder already holds a run,
-# so they keep its output filter and what S receives too.
+# so they keep its output filter and how S is connected too.
 const RESUMABLE_PROGRAMS = Dict("restart.jl" => "output", "pipeline.jl" => "output", "cmaes.jl" => "cmaes",
                                 "abc.jl" => "abc", "sweep.jl" => "sweep")    # program => section with its out_dir
 if haskey(RESUMABLE_PROGRAMS, basename(PROGRAM_FILE))
@@ -78,6 +78,11 @@ set_populations!(cfg["genotype"]["populations"])
 set_log_scaled!(cfg["genotype"]["log_scale"])
 set_gap_junctions!(cfg["genotype"]["gap_junctions"])
 set_slow_inputs!(cfg["genotype"]["slow_inputs"])
+basename(PROGRAM_FILE) == "restart.jl" && cfg["genotype"]["populations"] == 3 && cfg["genotype"]["slow_inputs"] == "all" &&
+    isfile(joinpath(run_with_settings, "config_latest.toml")) &&
+    get(get(TOML.parsefile(joinpath(run_with_settings, "config_latest.toml")), "genotype", Dict()), "slow_inputs", "excitatory") == "excitatory" &&
+    error("this run started before S had inhibition, gap junctions and fast synapses onto I: its nodes are outside the bounds of the model " *
+          "with them. Start a new run (main.jl with another output.out_dir), or leave out genotype.slow_inputs=all to carry this one on as it was")
 
 const ga_settings = ga_settings_from_config(cfg; project_root)
 const sampling_rate = ga_settings.sampling_rate

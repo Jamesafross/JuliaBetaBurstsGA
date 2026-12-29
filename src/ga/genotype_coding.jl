@@ -50,6 +50,12 @@ is_log_scaled(name::Symbol) = get(THIRD_POPULATION_LOG_SCALED, name, name) in LO
 """The parameters held at a fixed value, which have no gene (set with `set_gap_junctions!` and `set_slow_inputs!`)."""
 const FIXED_PARAMS = Dict{Symbol,Float64}()
 
+"""Parameters that have no gene because they always equal another one, their default (set with `set_slow_inputs!`)."""
+const TIED_PARAMS = Dict{Symbol,Symbol}()
+
+"""Whether the parameter `name` of the model in use has a gene of its own."""
+has_gene(name::Symbol) = !haskey(FIXED_PARAMS, name) && !haskey(TIED_PARAMS, name)
+
 """How many populations a node has: 2 (E and I) or 3 (also S). Set with `set_populations!`."""
 const POPULATIONS = Ref(2)
 
@@ -82,33 +88,37 @@ Choose which gap junctions are fitted: `"all"` (E-E, E-I and I-I), or
 """
 function set_gap_junctions!(choice::AbstractString)
     haskey(GAP_JUNCTION_CHOICES, choice) || throw(ArgumentError("unknown gap_junctions \"$choice\""))
-    return hold_at_zero!(GAP_JUNCTION_CHOICES, choice)
-end
-
-"""Of the parameters that `choices` is about, hold those of `choice` at 0 and let the others vary."""
-function hold_at_zero!(choices::AbstractDict, choice::AbstractString)
-    foreach(name -> delete!(FIXED_PARAMS, name), reduce(vcat, values(choices)))
-    foreach(name -> FIXED_PARAMS[name] = 0.0, choices[choice])
+    foreach(name -> delete!(FIXED_PARAMS, name), reduce(vcat, values(GAP_JUNCTION_CHOICES)))
+    foreach(name -> FIXED_PARAMS[name] = 0.0, GAP_JUNCTION_CHOICES[choice])
     return FIXED_PARAMS
 end
 
-"""What the third population S can receive, and the parameters each choice holds at 0."""
+"""What the connections of the third population S are like, and the parameters each choice leaves without a gene."""
 const SLOW_INPUT_CHOICES = Dict("all" => Symbol[], "excitatory" => collect(SLOW_INPUT_PARAMS))
 
 """
     set_slow_inputs!(choice) -> FIXED_PARAMS
 
-What S receives: `"all"` (excitation from E, inhibition from I, and gap junctions between S cells),
-the model, or `"excitatory"` (only from E: κSSI and κVSS are 0 and have no gene), which is
-there to carry on runs started before 29 Dec 2026.
+How S is connected: `"all"`, the model, or `"excitatory"`, which is there to carry on runs started
+before 29 Dec 2026. S then only receives excitation (κSSI and κVSS are 0), and its synapses onto I are
+as slow as those onto E (αIS is αS), and every synaptic strength may be 0. Call `set_populations!` first.
 """
 function set_slow_inputs!(choice::AbstractString)
     haskey(SLOW_INPUT_CHOICES, choice) || throw(ArgumentError("unknown slow_inputs \"$choice\""))
-    return hold_at_zero!(SLOW_INPUT_CHOICES, choice)
+    empty!(TIED_PARAMS)
+    if POPULATIONS[] == 3
+        for name in (:κSIE, :κSEI, :κSII, :κSSE, :κSES, :κSIS)
+            PARAM_BOUNDS[name] = choice == "all" ? THREE_POPULATION_BOUNDS[name] : (0.0, 20.0)
+        end
+    end
+    choice == "excitatory" && (TIED_PARAMS[:αIS] = :αS)
+    foreach(name -> delete!(FIXED_PARAMS, name), SLOW_INPUT_PARAMS)
+    foreach(name -> haskey(TIED_PARAMS, name) || (FIXED_PARAMS[name] = 0.0), SLOW_INPUT_CHOICES[choice])
+    return FIXED_PARAMS
 end
 
 """The parameters that have a gene, in chromosome order: `param_order()` without the fixed ones."""
-fitted_params() = [name for name in param_order() if !haskey(FIXED_PARAMS, name)]
+fitted_params() = [name for name in param_order() if has_gene(name)]
 
 """Gene in [0, 1] for value `value` of parameter `name`."""
 function encode_param(name::Symbol, value::Real)
