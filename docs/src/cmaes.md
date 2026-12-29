@@ -70,7 +70,7 @@ CMA-ES only searches near its start. `programs/search.jl` finds the starts too, 
 
 1. **Screen.** Draw `[sweep] n_screen` (100,000) random nodes and rank them by the fitness terms that
    come from the equations: how close the node is to a beta rhythm, and its firing rates. With `beta_spread` in the fitness
-   also how broad its beta is (see [Slow gate on the noise](@ref)).
+   also how broad its beta is (see [Slow gate on the noise](@ref)). The same goes for one with [Thalamic input](@ref).
 2. **Sweep.** Simulate the best `[search] n_sweep` (300) briefly (`[sweep]` trials) and score them against the MEG.
 3. **CMA-ES.** Start one from each of the best `n_starts` (4) nodes that are at least `min_distance` apart. Each
    gets `first_generations` (20); then only the best goes on to `[cmaes] num_generations`.

@@ -187,6 +187,7 @@ function run_mass_model(u::State, dt::Real, time_range::AbstractVector, p, time_
     current = Vector{Float64}(undef, length(time_range))
     sqrt_dt = sqrt(dt)
     gate = noise_gate(p, dt, rng)
+    thalamus = thalamic_input(p, dt, rng)
     next_output = 1
     if output_steps[1] == 0
         current[1] = mass_model_current(u, p)
@@ -195,6 +196,7 @@ function run_mass_model(u::State, dt::Real, time_range::AbstractVector, p, time_
     end
     for step in 1:output_steps[end]
         u = u + dt * mass_model_drift(u, p) + next_factor!(gate) * noise_step(State, p, sqrt_dt, rng)
+        p.cT == 0 || (u = add_thalamic_input(u, next_input!(thalamus), p, dt))
         if step == output_steps[next_output]
             value = mass_model_current(u, p)
             if !isfinite(value)
@@ -248,9 +250,11 @@ function fill_states!(states, u::State, dt::Real, steps_per_sample::Integer, p, 
     states[1, :] .= u
     sqrt_dt = sqrt(dt)
     gate = noise_gate(p, dt, rng)
+    thalamus = thalamic_input(p, dt, rng)
     for sample in 2:size(states, 1)
         for _ in 1:steps_per_sample
             u = u + dt * mass_model_drift(u, p) + next_factor!(gate) * noise_step(State, p, sqrt_dt, rng)
+            p.cT == 0 || (u = add_thalamic_input(u, next_input!(thalamus), p, dt))
         end
         all(isfinite, u) || break       # blew up: the rest stays NaN
         states[sample, :] .= u

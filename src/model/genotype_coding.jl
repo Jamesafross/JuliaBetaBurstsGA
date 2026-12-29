@@ -59,10 +59,16 @@ has_gene(name::Symbol) = !haskey(FIXED_PARAMS, name) && !haskey(TIED_PARAMS, nam
 """How many populations a node has: 2 (E and I) or 3 (also S). Set with `set_populations!`."""
 const POPULATIONS = Ref(2)
 
-"""The parameters of the model in use, in order: `GA_PARAM_ORDER`, S's if there are three populations, then the gate's (`gate_params`)."""
-param_order() = (node_param_order()..., gate_params()...)
+"""The parameters of the model in use, in order: `GA_PARAM_ORDER`, S's if there are three populations, then those of its slow input (`input_params`)."""
+param_order() = (node_param_order()..., input_params()...)
 
-"""`param_order()` without the gate's parameters."""
+"""The parameters of the gate (`gate_params`) and of the thalamic input (`thalamus_params`) that are fitted."""
+input_params() = (gate_params()..., thalamus_params()...)
+
+"""`params` with the gates and the thalamic input that nodes have in this fit (`with_gates_of_fit`, `with_thalamus_of_fit`)."""
+with_inputs_of_fit(params) = with_thalamus_of_fit(with_gates_of_fit(params))
+
+"""`param_order()` without the `input_params`."""
 node_param_order() = POPULATIONS[] == 3 ? ALL_PARAMS : GA_PARAM_ORDER
 
 """

@@ -6,7 +6,7 @@ function with_gate_mode(f, mode; settings...)
         set_populations!(3); set_gap_junctions!("inhibitory"); set_noise_gate!(mode; settings...)
         f()
     finally
-        set_noise_gate!("off"); set_gap_junctions!("all"); set_populations!(2)
+        set_thalamus!("off"); set_noise_gate!("off"); set_gap_junctions!("all"); set_populations!(2)
     end
 end
 
@@ -195,4 +195,49 @@ end
     changed = decode_params(start_genes(path, "ΔE=0.9", root))
     @test changed.ΔE ≈ 0.9 && changed.κSII ≈ phenotype.params.κSII
     @test_throws ArgumentError start_genes(path, "ΔE=1.5", root)
+end
+
+@testset "thalamic input" begin
+    p = with_gate_mode(() -> random_mass_model_parameters(MersenneTwister(4)), "off")
+    driven = MassModelParameters(p; cT = 0.6)
+    times = 1.0:1.0:400.0
+    run(q) = run_mass_model(noisy_rest_state(q, Xoshiro(1)), 0.01, times, q, (0.0, 400.0); rng = Xoshiro(2))
+    @test run(driven) != run(p)
+    @test run(MassModelParameters(p; cT = 1e-9)) ≈ run(p) rtol = 1e-4    # the same noise in the node
+    _, states = run_mass_model_states(noisy_rest_state(driven, Xoshiro(1)), 0.01, 400.0, driven; rng = Xoshiro(2))
+    @test [mass_model_current(SVector{25,Float64}(states[k, :]), driven) for k in 2:401] == run(driven)
+
+    # the input has mean 0 and SD cT, up to the spread between runs, and comes in brief bursts
+    inputs = map(1:12) do seed
+        thalamus = thalamic_input((cT = 0.5,), 0.04, Xoshiro(seed))
+        [next_input!(thalamus) for _ in 1:(63_000 * 25)][75_001:25:end]
+    end
+    @test abs(mean(mean.(inputs))) < 0.05
+    @test mean(std.(inputs)) ≈ 0.5 rtol = 0.1
+    @test mean(kurtosis.(inputs)) > 1
+
+    # a gene of its own, alone and next to a gate; read back; an older node gets the start value
+    n = with_gate_mode(() -> length(fitted_params()), "off")
+    for (mode, n_gate) in (("off", 0), ("per_recording", 6))
+        with_gate_mode(mode) do
+            set_thalamus!("pair"; start_strength = 0.3)
+            @test length(fitted_params()) == n + n_gate + 1 && last(fitted_params()) == :cT && PARAM_BOUNDS[:ΔE][2] == GATED_ΔE_MAX
+            phenotype = from_chromosome_phenotype(rand(Xoshiro(1), n + n_gate + 1), 0)
+            path = joinpath(mktempdir(), "phenotype1.json")
+            save_phenotype_json(phenotype, path)
+            @test chromosome_from_json(path, "") ≈ phenotype.chromosome && first(load_phenotype_parameters(path)) == phenotype.params
+            @test vector_to_params(phenotype.param_vec) == phenotype.params
+            @test vector_to_params([getfield(p, name) for name in ALL_PARAMS]).cT == 0.3
+            set_thalamus!("off")
+            @test decode_params(chromosome_from_json(path, "")).cT == 0
+        end
+    end
+    @test_throws ArgumentError set_thalamus!("loop")
+    three = Connectome(["a", "b", "c"], [0 1 1; 1 0 1; 1 1 0.0], fill(50.0, 3, 3) - 50I)
+    @test_throws ArgumentError start_network(driven, three, NetworkSettings())
+    load(args...) = load_config(; use_local = false, args = collect(String, args))
+    fitness = carry_on_settings!(load("--thalamus.mode=pair"), "search.jl", mktempdir())["fitness"]
+    @test "beta_spread" in fitness["stats"] && fitness["near_hopf_decay_rate"] == GATE_DECAY_RATE
+    @test fitness["regions"] == "long" && fitness["match"] == "typical"
+    @test_throws ConfigError load("--thalamus.start_strength=0")
 end

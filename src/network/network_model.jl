@@ -187,8 +187,8 @@ function start_network(params, connectome::Connectome, settings::NetworkSettings
     region_params = params isa AbstractVector ? params : fill(params, n_regions)
     length(region_params) == n_regions ||
         throw(ArgumentError("$(length(region_params)) parameter sets for $n_regions regions"))
-    all(p -> p.dG == 0, region_params) || throw(ArgumentError(
-        "this node has a gate on its noise (dG), which the network does not have yet: only single regions can be simulated with it"))
+    all(p -> p.dG == 0 && p.cT == 0, region_params) || throw(ArgumentError(
+        "this node has a gate on its noise (dG) or thalamic input (cT), which the network does not have yet: only single regions can be simulated with them"))
 
     steps_per_coupling_update = whole_steps(settings.coupling_step_ms, settings.dt, "coupling_step_ms")
     delays_ms = conduction_delays_ms(connectome, settings.conduction_velocity)

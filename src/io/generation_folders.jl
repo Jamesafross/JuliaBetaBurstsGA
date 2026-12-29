@@ -72,6 +72,28 @@ function latest_generation(run_dir::AbstractString)
     return last(finished)
 end
 
+"""The folders in `parent`, and in the searches there (`Search_x/CMAES_1`), that have a finished generation."""
+function finished_runs(parent::AbstractString)
+    folders = filter(name -> isdir(joinpath(parent, name)), readdir(parent))
+    inner = [joinpath(name, run) for name in folders for run in readdir(joinpath(parent, name)) if occursin(r"^CMAES_\d+$", run)]
+    found = filter(name -> isdir(joinpath(parent, name)) && !isempty(finished_generations(joinpath(parent, name))), [folders; inner])
+    return isempty(found) ? ["none"] : sort(found)
+end
+
+"""
+    best_run_in(folder) -> run folder
+
+`folder` itself, or if it is a search's (search.jl), which has its CMA-ES runs in `CMAES_1`, `CMAES_2`, ..., the best
+of those (`cmaes_score`) with a finished generation. The search only carries on the best, so runs that got further come first.
+"""
+function best_run_in(folder::AbstractString)
+    isdir(folder) && isempty(finished_generations(folder)) || return folder
+    runs = [joinpath(folder, name) for name in readdir(folder) if occursin(r"^CMAES_\d+$", name)]
+    filter!(run -> isdir(run) && latest_generation(run) !== nothing && isfile(joinpath(run, "progress.csv")), runs)
+    isempty(runs) && return folder
+    return argmin(run -> (-latest_generation(run), cmaes_score(run, latest_generation(run))), runs)
+end
+
 """
     find_generation_path(path) -> String
 

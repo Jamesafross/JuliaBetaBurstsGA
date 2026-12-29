@@ -16,6 +16,9 @@ Bounds of the gate's timescale (ms), a gene on a log scale. By hand, 400-2000 ms
 """
 const GATE_TIMESCALE_BOUNDS = (200.0, 3000.0)
 
+"""Bounds of the strength of the thalamic input. By hand, 0.4 gave a damped node bursts like the MEG's and 0.8 longer ones."""
+const THALAMIC_STRENGTH_BOUNDS = (0.0, 1.5)
+
 """
 Parameters of the neural mass model (E = excitatory, I = inhibitory; XY =
 from population Y onto X, e.g. κSEI is the synaptic coupling from I to E).
@@ -51,6 +54,10 @@ The slow gate on the noise of every population (src/model/noise_gate.jl), absent
 - `dG`, `τG`: its depth and its timescale (ms)
 - `gates`: a (depth, timescale) for each MEG recording, if the node was fitted to several at once
   with a gate for each. `dG` and `τG` are then those of a typical recording
+
+The input from a thalamic pair (src/model/thalamic_pair.jl), absent while `cT` is 0, the default:
+
+- `cT`: its strength, what one SD of the relay cells' rate adds to the drive of E (I gets half)
 
 There are no synapses from S onto S and no gap junctions between I and S: neither is
 found in cortex, or hardly (see `THREE_POPULATION_BOUNDS`).
@@ -98,6 +105,7 @@ found in cortex, or hardly (see `THREE_POPULATION_BOUNDS`).
     dG::Float64 = 0.0
     τG::Float64 = DEFAULT_GATE_TIMESCALE
     gates::Tuple = ()
+    cT::Float64 = 0.0
 end
 
 """Whether the node has the third population S: whether S is connected to anything."""
