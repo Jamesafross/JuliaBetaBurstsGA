@@ -273,6 +273,7 @@ julia -t auto scripts/make_meg_reference.jl data --bursts.method=threshold   # r
 julia -t auto programs/main.jl --bursts.method=threshold --output.out_dir=GA_data_threshold
 julia -t auto scripts/compare_burst_methods.jl data                          # HMM and threshold side by side
 julia -t auto scripts/threshold_levels.jl data                               # the threshold at the 75th to 95th percentile, against noise
+./run scripts/model_vs_noise.jl GA_data_threshold_igaps_pooled                # is the fitted model burstier than noise with its spectrum, as the MEG is?
 
 # convert the .mat files in meg_data/raw_data to faster .jld2
 julia scripts/convert_meg_to_jld2.jl
