@@ -40,22 +40,26 @@ const cfg = load_config(; args = ARGS)
 # A sweep around a phenotype of a run (sweep.jl with sweep.center) takes all of these from that run, and so does
 # CMA-ES started from a run folder (cmaes.jl with cmaes.start) and search.jl (search_settings_run), with its trials
 # too (keep_trials_of_run!).
-const run_with_settings =
+const source_run =
     basename(PROGRAM_FILE) in ("restart.jl", "pipeline.jl") ? joinpath(project_root, cfg["output"]["out_dir"]) :
     basename(PROGRAM_FILE) == "sweep.jl" && !isempty(cfg["sweep"]["center"]) ?
         run_folder_of(path_in_project(project_root, cfg["sweep"]["center"])) :
     basename(PROGRAM_FILE) == "cmaes.jl" ? started_from_run(cfg["cmaes"]["start"], project_root) :
     basename(PROGRAM_FILE) == "search.jl" ? search_settings_run(cfg, project_root) : nothing
+# A stopped one of these two is carried on with the settings it has saved, also if the defaults have changed since.
+const carried_on_run = basename(PROGRAM_FILE) == "search.jl" || (basename(PROGRAM_FILE) == "cmaes.jl" && source_run !== nothing) ?
+    started_from_run(cfg[basename(PROGRAM_FILE) == "search.jl" ? "search" : "cmaes"]["out_dir"], project_root) : nothing
+const run_with_settings = carried_on_run === nothing ? source_run : carried_on_run
 if run_with_settings !== nothing
-    rates_settings = Dict(key => cfg["fitness"][key] for key in ("rates_weight", "max_rate_E", "max_rate_S"))
+    todays_fitness = deepcopy(cfg["fitness"])
     for keep! in (keep_fitness_target_of_run!, keep_width_weight_of_run!, keep_e_beta_of_run!, keep_output_currents_of_run!,
                   keep_output_band_of_run!, keep_bursts_of_run!, keep_gap_junctions_of_run!, keep_populations_of_run!,
                   keep_slow_inputs_of_run!)
         keep!(cfg, run_with_settings; args = ARGS)
     end
     if basename(PROGRAM_FILE) in ("cmaes.jl", "search.jl")      # a new fit, simulated like that run
-        keep_trials_of_run!(cfg, run_with_settings; args = ARGS)
-        use_rates_term_if_new!(cfg, run_with_settings, rates_settings)
+        keep_trials_of_run!(cfg, run_with_settings; args = ARGS, carried_on = carried_on_run !== nothing)
+        carried_on_run === nothing && update_old_fitness!(cfg, run_with_settings, todays_fitness; args = ARGS)
     end
 end
 
