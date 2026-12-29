@@ -1465,11 +1465,11 @@ end
 @testset "power spectra and the beta peak" begin
     frequencies = collect(0:0.25:60)
     peak(centre, width) = 1 ./ (1 .+ ((frequencies .- centre) ./ (width / 2)) .^ 2)     # Lorentzian: `width` at half height
-    @test beta_peak(frequencies, peak(20, 3)).frequency == 20
-    @test beta_peak(frequencies, peak(20, 3)).width ≈ 3 atol = 0.05
-    @test isnan(beta_peak(frequencies, 1 ./ (1 .+ frequencies)).frequency)           # falls all the way: no peak
-    @test beta_peak(frequencies, 2 .+ peak(20, 3)).frequency == 20                   # a peak, but never down to half
-    @test isnan(beta_peak(frequencies, 2 .+ peak(20, 3)).width)
+    @test spectral_peak(frequencies, peak(20, 3)).frequency == 20
+    @test spectral_peak(frequencies, peak(20, 3)).width ≈ 3 atol = 0.05
+    @test isnan(spectral_peak(frequencies, 1 ./ (1 .+ frequencies)).frequency)           # falls all the way: no peak
+    @test spectral_peak(frequencies, 2 .+ peak(20, 3)).frequency == 20                   # a peak, but never down to half
+    @test isnan(spectral_peak(frequencies, 2 .+ peak(20, 3)).width)
     @test effective_bandwidth(frequencies, ones(length(frequencies))) ≈ 17.25        # 69 bins of 0.25 Hz
     @test effective_bandwidth(frequencies, peak(20, 1)) < effective_bandwidth(frequencies, peak(20, 3)) < 10
 

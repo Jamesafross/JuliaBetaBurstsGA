@@ -16,14 +16,14 @@ function power_spectra(signals::AbstractMatrix, fs::Real; window_s::Real = 4)
 end
 
 """
-    beta_peak(frequencies, powers; band = (13, 30)) -> (frequency, width)
+    spectral_peak(frequencies, powers; band = (13, 30)) -> (frequency, width)
 
 The highest peak of a spectrum inside `band` (Hz) and its full width at half its height, both
 in Hz. The height is counted from 0, not from the background. Both are NaN if the power has no
 peak inside the band (it is highest at an edge); only `width` is NaN if the power stays above half the
 peak down to 4 Hz or up to 45 Hz, i.e. the peak does not stand out from the background.
 """
-function beta_peak(frequencies::AbstractVector, powers::AbstractVector; band = (13, 30))
+function spectral_peak(frequencies::AbstractVector, powers::AbstractVector; band = (13, 30))
     inside = findall(f -> band[1] <= f <= band[2], frequencies)
     peak = inside[argmax(powers[inside])]
     peak in (first(inside), last(inside)) && return (frequency = NaN, width = NaN)

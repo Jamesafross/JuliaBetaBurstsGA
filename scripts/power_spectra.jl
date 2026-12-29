@@ -87,7 +87,7 @@ groups = Pair{String,Any}["model" => (model_frequencies, model), "MEG, all regio
 any(is_long) && push!(groups, "MEG, bursts > $LONG_BURSTS_MS ms" => (frequencies, meg[is_long, :]))
 println("\n", rpad("", 22), rpad("peak (Hz)", 30), rpad("width at half height (Hz)", 30), "bandwidth in 13-30 Hz (Hz)")
 for (name, (f, spectra)) in groups
-    peaks = [beta_peak(f, row) for row in eachrow(spectra)]
+    peaks = [spectral_peak(f, row) for row in eachrow(spectra)]
     spreads = [effective_bandwidth(f, row) for row in eachrow(spectra)]
     println(rpad(name, 22), rpad(spread_text([peak.frequency for peak in peaks]), 30),
             rpad(spread_text([peak.width for peak in peaks]), 30), spread_text(spreads))
