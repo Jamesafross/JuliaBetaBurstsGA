@@ -26,6 +26,8 @@ weights = [0.5, 1.0, 0.5]  # duration and rate at half weight: with the threshol
 # to have been run since 29 Dec 2026.
 regions = "all"            # the MEG regions compared with: "all", or "long", only those with bursts over long_burst_ms
 long_burst_ms = 230.0      # ms, mean burst duration of a region
+reference = ""             # the MEG to fit to, if not the usual one: a folder in meg_data with real_data_*.txt, such as
+                           # "groups" (bfit subject_groups). "": meg_data/threshold, or meg_data for the HMM
 recording = 0              # 0: all MEG recordings pooled; k: recording k only (row k of
                            # meg_data/real_data_*.txt, named in real_data_files.txt), to fit one person
 width_weight = 1.0         # > 0 adds a width term per stat, |IQR(model) - IQR(MEG)| / IQR(MEG), times

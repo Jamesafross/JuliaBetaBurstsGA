@@ -10,6 +10,7 @@ before that setting existed (`nothing`: the value in today's config). `[fitness]
 """
 const KEPT_SETTINGS = [
     # what the model's bursts are compared with
+    ("fitness", "reference") => "",
     ("fitness", "recording") => 0,
     ("fitness", "match") => "distribution",
     ("fitness", "scale") => nothing,
@@ -249,7 +250,7 @@ The fitness of a new fit with a gate ([gate] mode) or thalamic input ([thalamus]
   all: they only filter the gated noise;
 - with a gate per recording or the thalamic pair, medians are compared (one node with one gate or one strength of input can't
   spread like 78 regions), and those of the
-  regions with long bursts, where there is waxing and waning to fit.
+  regions with long bursts, where there is waxing and waning to fit (all regions with a `reference` of its own).
 """
 function use_gate_fitness!(cfg::AbstractDict; args = String[])
     cfg["gate"]["mode"] == "off" && cfg["thalamus"]["mode"] == "off" && return cfg
@@ -266,7 +267,8 @@ function use_gate_fitness!(cfg::AbstractDict; args = String[])
     given("near_hopf_decay_rate") || (fitness["near_hopf_decay_rate"] = max(fitness["near_hopf_decay_rate"], GATE_DECAY_RATE))
     if cfg["gate"]["mode"] == "per_recording" || cfg["thalamus"]["mode"] == "pair"
         given("match") || (fitness["match"] = "typical")
-        given("regions") || (fitness["regions"] = "long")
+        # with groups of people ([fitness] reference) all regions: many people have none with long bursts
+        given("regions") || (fitness["regions"] = isempty(fitness["reference"]) ? "long" : "all")
         given("recording") || (fitness["recording"] = 0)
     end
     println("Fitness for a node with slow input: ", join(fitness["stats"], ", "), "; a beta rhythm that dies away at up to ",
@@ -291,12 +293,12 @@ const SCRIPTS_ABOUT_A_RUN = ("generation_report.jl", "fitness_of_phenotype.jl", 
 """
     run_looked_at(cfg, program, project_root, args) -> run folder or nothing
 
-The run that a script reads nodes from: the one it is given (`fitness_floor.jl`, `trial_noise.jl`, `rescore_phenotypes.jl`:
+The run that a script reads nodes from: the one it is given (`fitness_floor.jl`, `person_gates.jl`, `trial_noise.jl`, `rescore_phenotypes.jl`:
 that of the first file), or the one in `[output] out_dir`.
 """
 function run_looked_at(cfg::AbstractDict, program::AbstractString, project_root::AbstractString, args)
     given = script_args(args)
-    program == "fitness_floor.jl" && !isempty(given) && return best_run_in(path_in_project(project_root, first(given)))
+    program in ("fitness_floor.jl", "person_gates.jl") && !isempty(given) && return best_run_in(path_in_project(project_root, first(given)))
     if program in ("trial_noise.jl", "rescore_phenotypes.jl") && !isempty(given)
         return run_folder_of(path_in_project(project_root, first(given)))
     end

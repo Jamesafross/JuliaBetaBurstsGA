@@ -76,8 +76,12 @@ def run_recording(run_dir):
 
 def meg_reference_dir(run_dir):
     """Folder of the MEG reference a run was fitted to: each burst method
-    ([bursts] method) has its own, meg_data for the HMM and meg_data/threshold.
+    ([bursts] method) has its own, meg_data for the HMM and meg_data/threshold,
+    unless the run names another one ([fitness] reference).
     Same rule as src/bursts/meg_reference.jl."""
+    reference = run_setting(run_dir, "fitness", "reference", "")
+    if reference:
+        return os.path.join("meg_data", reference)
     method = run_setting(run_dir, "bursts", "method", "hmm")
     return "meg_data" if method == "hmm" else os.path.join("meg_data", method)
 

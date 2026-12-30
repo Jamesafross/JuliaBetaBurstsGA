@@ -45,6 +45,22 @@ The first line is needed once, for the new statistics below. In the second, `RUN
 settings to start from, and `--search.change` makes that node more damped first. If that node has no gate, `start_depth` and
 `start_timescale` give it one. For a search from scratch, with the screen and the sweep, use `--search.settings_from=RUN` instead of the two `--search` flags.
 
+### Fitting many people
+
+With a gate per recording the parameters grow by two and the trials per recording shrink with every person. For a dataset
+such as the 55 subjects of Vidaurre et al. (2018) the node is fitted to groups of people instead, and each person gets a gate afterwards:
+
+    bfit subject_bursts DATA_DIR         # burst statistics of everyone, in meg_data/subjects/
+    bfit subject_groups                  # three groups, from short to long bursts, in meg_data/groups/
+    bfit bg search --search.start=RUN --fitness.reference=groups --gate.mode=per_recording --search.out_dir=Search_groups
+    bfit person_gates Search_groups      # the best gate of each person, with the node as it is
+
+`[fitness] reference` names the folder in `meg_data` that a fit is compared with. A group takes the place of a recording: its
+row holds all regions of its people. Medians over all regions are compared, not only over those with long bursts, as many people have none.
+`person_gates` simulates the node on a grid of depths and timescales. It also matches the recordings
+in `meg_data/threshold`, which the fit has not seen. Checked on people made from one known node with depths of 0 to 0.4 and timescales
+of 400 and 1500 ms: it gave back every depth within 0.1 and, where the depth was at least 0.15, every timescale.
+
 ### What the fitness needs
 
 Depth shows in burst duration and in the excess over noise. The timescale hardly does: gates of 0.6 to 5 s gave the same burst

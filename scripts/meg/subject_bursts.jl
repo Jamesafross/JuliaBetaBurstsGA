@@ -125,6 +125,7 @@ if same_regions
         writedlm(joinpath(out_dir, "real_data_$(stat_suffix(name)).txt"), reduce(hcat, [getproperty(stats, name) for stats in regions])', ' ')
     end
     writedlm(joinpath(out_dir, "real_data_files.txt"), basename.(files))
+    save_reference_settings(out_dir, cfg)
 end
 
 # --- table ---

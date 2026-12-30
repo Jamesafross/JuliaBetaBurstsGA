@@ -101,3 +101,5 @@ Start_phenotype/
 # the copy of scripts/runs/clean_runs.py that cloud/gcp.sh clean puts on the VM
 scripts/.clean_runs_from_here.py
 /logs/
+person_gates_log.txt
+person_gates_log.txt.old
