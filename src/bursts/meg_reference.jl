@@ -9,12 +9,14 @@
 Folder of the MEG reference made with a burst method (`"hmm"` or
 `"threshold"`): `meg_data/` for the HMM, `meg_data/threshold/` for the
 threshold. Given a config instead of a method, the folder of its `[bursts]
-method`.
+method`, or `meg_data/<[fitness] reference>/` if that is set.
 """
 meg_reference_dir(project_root::AbstractString, method::AbstractString) =
     method == "hmm" ? joinpath(project_root, "meg_data") : joinpath(project_root, "meg_data", method)
-meg_reference_dir(project_root::AbstractString, cfg::AbstractDict) =
-    meg_reference_dir(project_root, cfg["bursts"]["method"])
+function meg_reference_dir(project_root::AbstractString, cfg::AbstractDict)
+    reference = get(get(cfg, "fitness", Dict{String,Any}()), "reference", "")
+    return isempty(reference) ? meg_reference_dir(project_root, cfg["bursts"]["method"]) : joinpath(project_root, "meg_data", reference)
+end
 
 """File in the threshold method's MEG reference folder with the `[threshold]` settings it was made with."""
 const REFERENCE_SETTINGS_FILE = "threshold_settings.toml"

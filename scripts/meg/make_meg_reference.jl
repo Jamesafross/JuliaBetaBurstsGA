@@ -22,6 +22,8 @@ meg_fs  = cfg["meg"]["sampling_rate"]
 varname = isempty(cfg["meg"]["variable"]) ? nothing : cfg["meg"]["variable"]
 raw_dir = abspath(get(script_args(), 1, joinpath(project_root, "meg_data", "raw_data")))
 
+reference_dir = meg_reference_dir(project_root, cfg["bursts"]["method"])       # never [fitness] reference
+
 files = meg_files(raw_dir)
 isempty(files) && error("no .jld2 or .mat files in $raw_dir")
 println("MEG reference from $(length(files)) files in $raw_dir at $meg_fs Hz, burst method $(burst_options.method):")
@@ -30,9 +32,9 @@ foreach(f -> println("  ", basename(f)), files)
 # the excess is cheap with the threshold method, so it is always there to switch to
 options = merge(burst_options, (; shape_stats = true))
 options.method === :threshold && (options = merge(options, (; n_surrogates = cfg["bursts"]["n_surrogates"])))
-reference = meg_reference_stats(files, meg_fs, options; varname, outdir = meg_data_dir)
-save_reference_settings(meg_data_dir, cfg)
-println("Wrote real_data_*.txt to $meg_data_dir")
+reference = meg_reference_stats(files, meg_fs, options; varname, outdir = reference_dir)
+save_reference_settings(reference_dir, cfg)
+println("Wrote real_data_*.txt to $reference_dir")
 
 if haskey(reference, :duration_excess)
     println("\nExcess over noise with the same spectrum, over all regions and recordings:")

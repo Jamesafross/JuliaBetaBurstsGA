@@ -192,6 +192,7 @@ const CONFIG_SCHEMA = Dict{String,Vector{ConfigKey}}(
         ConfigKey("scale", String, "meg_std"; check = in(("meg_std", "meg_mean", "none")),
                   rule = "\"meg_std\", \"meg_mean\" or \"none\""),
         ConfigKey("weights", Vector{Float64}, Float64[]; check = v -> all(>=(0), v), rule = "all ≥ 0"),
+        ConfigKey("reference", String, ""),      # another folder in meg_data to fit to, e.g. "groups"
         ConfigKey("recording", Int, 0; check = >=(0), rule = "≥ 0 (0 = all recordings pooled)"),
         # which MEG regions the model is compared with: every one, or those with long bursts
         ConfigKey("regions", String, "all"; check = in(("all", "long")), rule = "\"all\" or \"long\""),

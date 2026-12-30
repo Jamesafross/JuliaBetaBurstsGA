@@ -228,3 +228,31 @@ end
     names = ["subj10.mat", "subj2.mat", "subj1.mat", "3001_a.mat"]
     @test names[in_number_order(names)] == ["3001_a.mat", "subj1.mat", "subj2.mat", "subj10.mat"]
 end
+
+@testset "Groups of subjects as a target" begin
+    @test subject_groups([5.0, 1.0, NaN, 3.0, 2.0, 4.0, 6.0], 3) == [[2, 5], [4, 6], [1, 7]]
+    @test sort(length.(subject_groups(collect(1.0:55), 3))) == [18, 18, 19]
+    @test_throws ArgumentError subject_groups([1.0, NaN], 2)
+
+    root = mktempdir()
+    @test_throws ArgumentError subjects_dir(root)
+    for name in ("a", "b")
+        writedlm(joinpath(mkpath(joinpath(root, "meg_data", "subjects", name)), "real_data_files.txt"), ["subj1.mat"])
+        name == "a" && @test basename(subjects_dir(root)) == "a"
+    end
+    @test_throws ArgumentError subjects_dir(root)
+    @test basename(subjects_dir(root, "meg_data/subjects/b/")) == "b"
+
+    # a fit to a reference of its own, with a gate per group: all regions, and a carried-on run keeps the reference
+    args = ["--fitness.reference=groups", "--gate.mode=per_recording"]
+    cfg = load_config(GA_CONFIG_DIR; use_local = false, args)
+    @test meg_reference_dir("/x", cfg) == "/x/meg_data/groups"
+    cfg["fitness"]["regions"] = "long"            # as taken from a run that was fitted to recordings
+    @test use_gate_fitness!(cfg; args)["fitness"]["regions"] == "all" && cfg["fitness"]["match"] == "typical"
+    run_dir = mktempdir()
+    save_config_used(cfg, run_dir)
+    @test keep_settings_of_run!(load_config(GA_CONFIG_DIR; use_local = false), run_dir)["fitness"]["reference"] == "groups"
+    # groups of different sizes: the rows are filled up with NaN
+    writedlm(joinpath(root, "real_data_burst_duration.txt"), [200.0 210 220 230; 240 250 NaN NaN], ' ')
+    @test read_meg_stat(joinpath(root, "real_data_burst_duration.txt"), 2) == [240.0, 250.0]
+end
