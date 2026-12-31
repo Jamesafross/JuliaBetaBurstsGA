@@ -45,7 +45,7 @@ simulation with fixed random numbers. Takes a fraction of a second, once per set
 """
 function relay_rate_of(p)
     constants = (p.τhT, p.τAT, p.τsT)
-    constants == (DEFAULT_LOOP.τhT, DEFAULT_LOOP.τAT, DEFAULT_LOOP.τsT) && return THALAMIC_RATE
+    constants == (DEFAULT_THALAMIC_LOOP.τhT, DEFAULT_THALAMIC_LOOP.τAT, DEFAULT_THALAMIC_LOOP.τsT) && return THALAMIC_RATE
     return lock(RELAY_RATES_LOCK) do
         length(RELAY_RATES) >= MAX_RELAY_RATES && empty!(RELAY_RATES)
         get!(() -> measure_relay_rate(p), RELAY_RATES, constants)
@@ -100,7 +100,7 @@ fast, R to T slow (two stages), and R to R (each fast one from R has a shared fi
 end
 
 """The decay of the synapses from E onto the pair (ms), as of those from T onto R."""
-const LOOP_SYNAPSE_MS = 3.0
+const CORTICOTHALAMIC_SYNAPSE_MS = 3.0
 
 """The way from E back to the pair: E's rate in the last `dL` ms, relative to its usual one, and the synapse it ends in."""
 mutable struct ReturnPath
@@ -117,24 +117,7 @@ no_return_path() = ReturnPath(0.0, 0.0, 1.0, Float64[], 1, 0.0)
 """The return path of a node with parameters `p`, with a pair that is updated every `step_ms`."""
 function return_path(p, step_ms::Real)
     p.cL == 0 && return no_return_path()
-    return ReturnPath(p.cL, p.rL, usual_rate_E(p), zeros(max(1, round(Int, p.dL / step_ms))), 1, 0.0)
-end
-
-"""
-    usual_rate_E(p) -> rate (per ms)
-
-E's mean rate without noise or thalamic input, over the second half of a second from rest. With noise the mean
-is the same to within 0.1% in the damped nodes tried. It takes about a millisecond.
-"""
-usual_rate_E(p) = usual_rate_E(zero(SVector{number_of_states(p),Float64}), p)
-function usual_rate_E(u::SVector, p)
-    dt, n = 0.05, 20_000
-    total = 0.0
-    for step in 1:n
-        u += dt * mass_model_drift(u, p)
-        step > n ÷ 2 && (total += u[1])
-    end
-    return total / (n ÷ 2)
+    return ReturnPath(p.cL, p.rL, resting_rate_E(p), zeros(max(1, round(Int, p.dL / step_ms))), 1, 0.0)
 end
 
 """The current onto the relay cells for the pair's next step of `step_ms`, now that E fires at `rate_E`: 0 at its usual rate."""
@@ -143,7 +126,7 @@ end
     arriving = path.on_the_way[path.position]
     path.on_the_way[path.position] = rate_E / path.usual_rate - 1
     path.position = path.position == length(path.on_the_way) ? 1 : path.position + 1
-    path.synapse += step_ms / LOOP_SYNAPSE_MS * (arriving - path.synapse)
+    path.synapse += step_ms / CORTICOTHALAMIC_SYNAPSE_MS * (arriving - path.synapse)
     return path.strength * path.synapse
 end
 
@@ -258,7 +241,7 @@ function set_thalamus!(mode::AbstractString; start_strength::Real = 0.4, recordi
     mode == "off" && return thalamus_params()
     for name in thalamus_params()
         kind = first(thalamus_kind(name))
-        PARAM_BOUNDS[name] = kind != :cT ? LOOP_BOUNDS[kind] : mode == "pair" ? THALAMIC_STRENGTH_BOUNDS : RECORDING_STRENGTH_BOUNDS
+        PARAM_BOUNDS[name] = kind != :cT ? THALAMIC_LOOP_BOUNDS[kind] : mode == "pair" ? THALAMIC_STRENGTH_BOUNDS : RECORDING_STRENGTH_BOUNDS
     end
     PARAM_BOUNDS[:ΔE] = (TWO_POPULATION_BOUNDS[:ΔE][1], GATED_ΔE_MAX)     # damped nodes, as with a gate
     return thalamus_params()
@@ -270,7 +253,7 @@ function thalamus_params()
     mode == "off" && return ()
     mode == "pair" && return (:cT,)
     mode == "per_recording" && return Tuple(Symbol("cT_", k) for k in eachindex(START_THALAMUS[]))
-    return (:cT, keys(LOOP_START)..., (Symbol("cL_", k) for k in eachindex(START_LOOPS[]))...)
+    return (:cT, keys(THALAMIC_LOOP_START)..., (Symbol("cL_", k) for k in eachindex(START_LOOPS[]))...)
 end
 
 """Whether `name` is a parameter of the thalamic input (`cT`, `cT_2`, `cL`, `cL_2`, `rL`, `dL`, `τsT`, ...)."""
@@ -290,7 +273,7 @@ function start_strength(name::Symbol)
     kind, k = thalamus_kind(name)
     kind == :cT && return START_THALAMUS[][max(k, 1)]
     kind == :cL && return START_LOOPS[][max(k, 1)]
-    return LOOP_START[kind]
+    return THALAMIC_LOOP_START[kind]
 end
 
 """`params` with a strength of the thalamic input per recording. `cT` becomes their mean, for anything that simulates the node without a recording in mind."""
@@ -307,9 +290,9 @@ all. With a value per recording, a node with only one gets that for all.
 """
 function with_thalamus_of_fit(params)
     mode, starts = THALAMUS_MODE[], START_THALAMUS[]
-    mode == "off" && return MassModelParameters(params; cT = 0.0, cTs = (), cL = 0.0, cLs = (), DEFAULT_LOOP...)
+    mode == "off" && return MassModelParameters(params; cT = 0.0, cTs = (), cL = 0.0, cLs = (), DEFAULT_THALAMIC_LOOP...)
     if mode != "loop"
-        params = MassModelParameters(params; cL = 0.0, cLs = (), DEFAULT_LOOP...)
+        params = MassModelParameters(params; cL = 0.0, cLs = (), DEFAULT_THALAMIC_LOOP...)
         mode == "pair" && return MassModelParameters(params; cT = params.cT == 0 ? only(starts) : params.cT, cTs = ())
         length(params.cTs) == length(starts) && return params
         return with_strengths(params, params.cT == 0 ? starts : fill(params.cT, length(starts)))
@@ -317,6 +300,6 @@ function with_thalamus_of_fit(params)
     params = MassModelParameters(params; cT = params.cT == 0 ? only(starts) : params.cT, cTs = ())
     loops = START_LOOPS[]
     length(params.cLs) == length(loops) && return params
-    params.cL == 0 && return with_loops(MassModelParameters(params; LOOP_START...), loops)
+    params.cL == 0 && return with_loops(MassModelParameters(params; THALAMIC_LOOP_START...), loops)
     return with_loops(params, fill(params.cL, length(loops)))
 end

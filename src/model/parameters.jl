@@ -20,11 +20,11 @@ end
 """
     params_from_json(saved) -> MassModelParameters
 
-The parameters in a saved `phenotype<i>.json` by their names. S's, the gate's and the thalamic input's are not in files from before they existed.
+The parameters in a saved `phenotype<i>.json` by their names. S's, the gate's, the thalamic input's and the basal ganglia's are not in files from before they existed.
 """
 function params_from_json(saved)
     check_no_adaptation(get(saved.params, :κAE, 0))
-    params = MassModelParameters(; (name => Float64(saved.params[name]) for name in (ALL_PARAMS..., :dG, :τG, :cT, :cL, keys(DEFAULT_LOOP)...)
+    params = MassModelParameters(; (name => Float64(saved.params[name]) for name in (ALL_PARAMS..., :dG, :τG, :cT, :cB, :kD, :cL, keys(DEFAULT_THALAMIC_LOOP)...)
                                     if name in GA_PARAM_ORDER || haskey(saved.params, name))...)
     loops = get(saved.params, :cLs, [])
     isempty(loops) || (params = with_loops(params, loops))

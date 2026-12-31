@@ -16,7 +16,7 @@
 # --seconds=60 (noisy trials for the burst figures), --no-scan (skip the
 # burst statistics scan across the Hopf, the slowest part).
 #
-# Output (default dynamics_output/<phenotype file name>/): see
+# Output (default runs/dynamics_output/<phenotype file name>/): see
 # docs/src/dynamics.md for what each figure shows, and summary.txt for the
 # numbers in words.
 
@@ -35,9 +35,10 @@ end
 
 positional, options = read_arguments(ARGS)
 isempty(positional) && error("usage: dynamics/analyse_drive_plane.jl PHENOTYPE.json [OUT_DIR] [--grid=41]")
-phenotype_path = positional[1]
+const project_root = normpath(joinpath(@__DIR__, ".."))
+phenotype_path = isfile(positional[1]) ? positional[1] : path_in_project(project_root, positional[1])
 out_dir = length(positional) >= 2 ? positional[2] :
-          joinpath(@__DIR__, "..", "dynamics_output", splitext(basename(phenotype_path))[1])
+          joinpath(path_in_project(project_root, "dynamics_output"), splitext(basename(phenotype_path))[1])
 mkpath(out_dir)
 n_grid = parse(Int, get(options, "grid", "41"))
 n_std = parse(Float64, get(options, "window", "4"))

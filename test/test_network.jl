@@ -3,6 +3,36 @@
 
 @testset "network" begin
 
+@testset "slow loop" begin
+    node = params_from_json(JSON3.read(read(joinpath(@__DIR__, "..", "config", "nodes", "three_populations.json"), String)))
+    set_populations!(3)
+    @test only(slow_loop(node, 0.0)).loop_gain == 0
+    point = only(slow_loop(node, 4.0))
+    # the same from the rates: r(G) follows dr = gain/G × d(G r), so gain = G r' / (r + G r')
+    rate(coupling) = only(slow_loop(node, coupling)).rate_E
+    slope = (rate(4.01) - rate(3.99)) / 0.02
+    @test point.loop_gain ≈ 4 * slope / (rate(4.0) + 4 * slope) rtol = 1e-3
+    @test 0 < point.fade_ms < 1000
+    @test strongest_slow_loop(node, [1.0, 4.0]) == 4.0
+
+    # with part of the input onto I the gain is still how much of a held rise comes back
+    rate_too(coupling) = only(slow_loop(node, coupling; to_inhibitory = 0.5)).rate_E
+    slope_too = (rate_too(4.01) - rate_too(3.99)) / 0.02
+    @test only(slow_loop(node, 4.0; to_inhibitory = 0.5)).loop_gain ≈ 4 * slope_too / (rate_too(4.0) + 4 * slope_too) rtol = 1e-3
+    # following the resting point gives the same as looking for it at every coupling
+    couplings = BEST_LOOP_GAIN_STEP:BEST_LOOP_GAIN_STEP:BEST_LOOP_GAIN_UP_TO
+    for to_inhibitory in (0.0, 0.5)
+        @test best_loop_gain(node; to_inhibitory) ≈ maximum(only(slow_loop(node, coupling; to_inhibitory)).loop_gain for coupling in couplings) rtol = 1e-4
+    end
+    # the fitness term: 0 when met, up to 1 when there is no gain
+    @test loop_gain_penalty(0.6, 0.6) == 0 && loop_gain_penalty(0.0, 0.6) == 1 && loop_gain_penalty(0.3, 0.6) ≈ 0.5 && loop_gain_penalty(0.0, 0.0) == 0
+    gain = best_loop_gain(node)
+    @test rates_penalty(node; min_loop_gain = 0.9) ≈ rates_penalty(node) + (0.9 - gain) / 0.9
+    gated = with_gates(node, [(0.2, 500.0), (0.1, 300.0)])
+    @test without_gate(gated).dG == 0 && isempty(without_gate(gated).gates) && without_gate(gated).κSEE == node.κSEE
+    set_populations!(2)
+end
+
 @testset "connectome" begin
     for order in ("nottingham", "aal")
         labels = aal78_labels(order)

@@ -72,7 +72,7 @@ not the thalamus.
 ## Closing the loop
 
 With `--thalamus.mode=loop` cortex also acts back on the thalamus, as cells in layer 6 do. What arrives is E's rate `dL` ms earlier, relative to
-its usual one (`usual_rate_E`, without noise), after a synapse of 3 ms. It is a current ``c_L\, y`` onto T and ``r_L c_L\, y`` onto R:
+its usual one (`resting_rate_E`, without noise), after a synapse of 3 ms. It is a current ``c_L\, y`` onto T and ``r_L c_L\, y`` onto R:
 
 ```math
 \tau_y \dot y = \frac{r_E(t - d_L)}{\bar r_E} - 1 - y
@@ -97,7 +97,7 @@ Each recording or group has a loop strength of its own (`cL_1`, `cL_2`, ...). Th
 | `τhT` | recovery of the T-type current | 80-350 ms | 150 |
 | `τAT` | decay of GABA-A from reticular onto relay cells | 4-16 ms | 5 |
 
-Where the ranges come from is in `LOOP_BOUNDS` ([src/types.jl](https://github.com/jamesafross/JuliaBetaBurstsGA/blob/main/src/types.jl)). With other time constants the relay rate has another
+Where the ranges come from is in `THALAMIC_LOOP_BOUNDS` ([src/types.jl](https://github.com/jamesafross/JuliaBetaBurstsGA/blob/main/src/types.jl)). With other time constants the relay rate has another
 mean and SD, so these are measured first, from two minutes of the pair alone (`relay_rate_of`). `cT` stays in SDs.
 
 `thalamus_sweep` on such a fit gives each person a loop strength, instead of a strength of the input. The best of 10 loop strengths, 5 dampings and no thalamic input is taken.

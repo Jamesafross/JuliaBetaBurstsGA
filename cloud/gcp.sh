@@ -3,7 +3,7 @@
 #
 #   cloud/gcp.sh create        make the VM (spot unless GCP_SPOT=false; it starts at once); tries other zones and machine types if there is no room
 #   cloud/gcp.sh setup         install Julia, clone the repo, install the packages (~20 min, once)
-#   cloud/gcp.sh push          copy meg_data/, GA_data*_rec*/, GA_data*_pooled/ and config.local.toml up to the VM
+#   cloud/gcp.sh push          copy meg_data/, GA_data*_rec*/, GA_data*_pooled/ (in runs/) and config.local.toml up to the VM
 #   cloud/gcp.sh run [ARGS]    (re)start programs/per_recording.jl on the VM with these ARGS, e.g.
 #                              `run pooled --ga.num_trials=96` (runs already going stop and carry on later);
 #                              --output.out_dir=GA_data_NAME makes a fresh run in GA_data_NAME_pooled/ (or _rec<K>/)
@@ -12,7 +12,7 @@
 #   cloud/gcp.sh log [K]       follow per_recording.txt, or GA_data_rec<K>/console.txt (K = pooled: GA_data_pooled;
 #                              or a folder name, e.g. GA_data_threshold_pooled)
 #   cloud/gcp.sh pull          copy GA_data*_rec*/, GA_data*_pooled/, FC_fit*/, Network_fit*/, Sweep_data*/ and the network
-#                              sweeps (Network_data/sweep_*/) back here (only what changed),
+#                              sweeps (Network_data/sweep_*/) back into runs/ here (only what changed),
 #                              and any MEG reference file (meg_data/real_data_*.txt) that is missing here
 #   cloud/gcp.sh fc-fit [ARGS] (re)start programs/fc_fit.jl on the VM next to the GA, at low priority, with
 #                              these ARGS (default: the MICA-MICs Schaefer 100 fit to the fMRI FC, from the
@@ -352,8 +352,20 @@ push_data() {
     refresh_ssh_config
     rsync -avz "$repo_dir/meg_data" "$SSH_HOST:$VM_REPO/"
     # Earlier runs, so the VM carries on from their latest generation.
-    for run in "$repo_dir"/GA_data*_rec*/ "$repo_dir"/GA_data*_pooled/; do
-        [ -d "$run" ] && rsync -avz "${run%/}" "$SSH_HOST:$VM_REPO/"
+    # A run that the VM still has at the top level, from before runs/, is carried on there.
+    local run name at_top
+    at_top=" $(on_vm "cd $VM_REPO && ls -d GA_data*/ 2> /dev/null" | tr -d '/' | tr '\n' ' ')"
+    on_vm "mkdir -p $VM_REPO/runs"
+    for run in "$repo_dir"/{runs/,}GA_data*_rec*/ "$repo_dir"/{runs/,}GA_data*_pooled/; do
+        [ -d "$run" ] || continue
+        name="$(basename "$run")"
+        # (runs/ comes first here too)
+        [ "$run" = "$repo_dir/$name/" ] && [ -d "$repo_dir/runs/$name" ] && continue
+        if [[ "$at_top" == *" $name "* ]]; then
+            rsync -avz "${run%/}" "$SSH_HOST:$VM_REPO/"
+        else
+            rsync -avz "${run%/}" "$SSH_HOST:$VM_REPO/runs/"
+        fi
     done
     [ -f "$repo_dir/config.local.toml" ] && rsync -avz "$repo_dir/config.local.toml" "$SSH_HOST:$VM_REPO/"
     echo "Copied. Next: cloud/gcp.sh run"
@@ -452,8 +464,8 @@ follow_log() {
     if [ $# -gt 0 ]; then
         local folder="GA_data_rec$1"
         [ "$1" = "pooled" ] && folder="GA_data_pooled"
-        [[ "$1" == GA_data* ]] && folder="$1"
-        on_vm "tail -n 40 -f $VM_REPO/$folder/console.txt"
+        [[ "$1" == GA_data* || "$1" == runs/GA_data* ]] && folder="${1#runs/}"
+        on_vm "cd $VM_REPO; [ -d runs/$folder ] && cd runs; tail -n 40 -f $folder/console.txt"
     else
         on_vm "tail -n 40 -f $VM_REPO/per_recording.txt"
     fi
@@ -465,13 +477,20 @@ pull_results() {
     # sweeps put in the new folder layout here (scripts/network/redraw_sweep.jl) are not
     # copied again: that would bring their old files back
     local tidied=() marker
-    for marker in "$repo_dir"/Network_data/sweep_*/.tidied; do
+    for marker in "$repo_dir"/{runs/,}Network_data/sweep_*/.tidied; do
         [ -f "$marker" ] && tidied+=("--exclude=/Network_data/$(basename "$(dirname "$marker")")/")
     done
-    rsync -avz ${tidied[@]+"${tidied[@]}"} --include="GA_data*_rec*/***" --include="GA_data*_pooled/***" --include="FC_fit*/***" \
-        --include="Network_fit*/***" --include="Sweep_data*/***" \
-        --include="Network_data/" --include="Network_data/sweep_*/" --include="Network_data/sweep_*/***" \
-        --exclude="*" "$SSH_HOST:$VM_REPO/" "$repo_dir/"
+    # The VM's top level first (runs from before runs/), then its runs/, which wins; all of it goes in runs/ here
+    # (the VM may not have a runs/ yet)
+    mkdir -p "$repo_dir/runs"
+    on_vm "mkdir -p $VM_REPO/runs"
+    local source
+    for source in "$VM_REPO/" "$VM_REPO/runs/"; do
+        rsync -avz ${tidied[@]+"${tidied[@]}"} --include="GA_data*_rec*/***" --include="GA_data*_pooled/***" --include="FC_fit*/***" \
+            --include="Network_fit*/***" --include="Sweep_data*/***" \
+            --include="Network_data/" --include="Network_data/sweep_*/" --include="Network_data/sweep_*/***" \
+            --exclude="*" "$SSH_HOST:$source" "$repo_dir/runs/"
+    done
     # The MEG reference the runs were scored against, which the plots need. Only
     # files missing here are copied: the ones already here are never replaced.
     mkdir -p "$repo_dir/meg_data"
@@ -479,7 +498,7 @@ pull_results() {
         --include="threshold_settings.toml" --exclude="*" \
         "$SSH_HOST:$VM_REPO/meg_data/" "$repo_dir/meg_data/"
     rsync -avz "$SSH_HOST:$VM_REPO/per_recording.txt" "$repo_dir/per_recording_cloud.txt" || true
-    echo "Copied into $repo_dir/GA_data*_rec*/, GA_data*_pooled/, FC_fit*/, Network_fit*/, Sweep_data*/ and Network_data/sweep_*/"
+    echo "Copied into $repo_dir/runs/: GA_data*_rec*/, GA_data*_pooled/, FC_fit*/, Network_fit*/, Sweep_data*/ and Network_data/sweep_*/"
 }
 
 # List or delete run folders on the VM, with this computer's scripts/runs/clean_runs.py
@@ -570,7 +589,7 @@ use_local_phenotype() {
     local arg path file folder staging
     for arg in "$@"; do
         path="${arg#--model.phenotype=}"
-        if [ "$path" = "$arg" ] || [ ! -e "$repo_dir/$path" ]; then
+        if [ "$path" = "$arg" ] || { [ ! -e "$repo_dir/$path" ] && [ ! -e "$repo_dir/runs/$path" ]; }; then
             [ "$path" = "$arg" ] || echo "$path is not on this computer: using the VM's"
             job_args+=("$arg")
             continue

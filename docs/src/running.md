@@ -22,7 +22,7 @@ Any setting can be overridden on the command line without editing the file:
     bfit main --ga.population_size=200 --solver.trial_duration_ms=80000
 
 Each run saves the config it actually used (overrides and defaults included)
-to `GA_data/config_<timestamp>.toml` and `GA_data/config_latest.toml`.
+to `runs/GA_data/config_<timestamp>.toml` and `runs/GA_data/config_latest.toml`.
 
 Settings for one machine (email addresses, run sizes on a server) go in
 `config.local.toml` in the repository folder, not in `config/` itself. It

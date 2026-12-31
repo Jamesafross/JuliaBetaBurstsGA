@@ -276,6 +276,10 @@ function generation_report(gen::Integer, gen_dir::AbstractString, population::Ve
         println(io, "Its firing rates without noise (Hz): ",
                 join(("$name $(fmt(rate))" for (name, rate) in zip(("E", "I", "S"), rates)), ", "))
     end
+    to_inhibitory = get(fitness_options, :loop_gain_to_inhibitory, 0.0)
+    asked = get(fitness_options, :min_loop_gain, 0.0)
+    println(io, "How strongly E answers input from other regions (best slow loop gain, 0 = not at all, near 1 = the coupling matters): ",
+            fmt(best_loop_gain(best_params; to_inhibitory)), asked > 0 ? " (asked for $(fmt(asked)))" : "")
     println(io, "="^78)
     return String(take!(io))
 end

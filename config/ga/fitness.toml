@@ -73,3 +73,11 @@ max_rate_S = 20.0          # Hz, the same (S only exists with [genotype] populat
 min_rate = 1.0             # Hz, no population may fire below this (a loose floor). Without it the term is met by
                            # quietening S or I, which also makes the minimum synaptic strengths pointless. 0: no floor
                            # (every run before 29 Dec 2026; restart.jl keeps the run's value).
+min_rate_E = 3.0           # Hz, a higher floor for E alone. Far below threshold E hardly answers input from other regions, so
+                           # a network of such nodes has no connectivity. This is for the network's sake: recorded pyramidal
+                           # cells often fire more slowly. 0: no floor of its own (every run before 31 Dec 2026)
+min_loop_gain = 0.9        # that answer itself, as part of the same term: the slow loop gain (0 to 1) the node should reach at
+                           # some coupling up to 10 (best_loop_gain, src/network/slow_loop.jl). Up to 1 is added below it.
+                           # On test nodes connectivity like the MEG's only appeared near 0.95.
+                           # 0: not asked for (every run before 31 Dec 2026)
+loop_gain_to_inhibitory = 0.5  # in that measure, how much of the input from other regions goes onto I, as a share of that onto E

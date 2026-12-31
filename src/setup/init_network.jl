@@ -12,7 +12,9 @@ using LinearAlgebra, Random, Parameters, Dates, MAT, DelimitedFiles, JSON3,
       ProgressMeter, Statistics, DSP, StatsBase, JLD2, TOML
 
 const project_root = normpath(joinpath(@__DIR__, "..", ".."))
-const network_data_dir = joinpath(project_root, "Network_data")
+
+# fitness of a failed evaluation; the best node of a run (below, `load_phenotype_parameters`) is picked with it
+const PENALTY_FITNESS = 1e9
 
 # Network simulations are run one at a time on one thread, while the burst
 # detection and the envelope correlations use Julia threads; BLAS threads on top
@@ -20,6 +22,8 @@ const network_data_dir = joinpath(project_root, "Network_data")
 Threads.nthreads() > 1 && BLAS.set_num_threads(1)
 
 include(joinpath(project_root, "src", "load_code.jl"))
+
+const network_data_dir = path_in_project(project_root, "Network_data")
 
 # the GA's config/ga supplies the burst settings, so bursts are detected
 # exactly as in the GA
@@ -30,7 +34,7 @@ const burst_config = load_config(; args = burst_args)
 
 const network_config = load_network_config(; args = filter(arg -> !(arg in burst_args), ARGS))
 
-"""A path from config/network, relative to the project folder unless absolute."""
+"""A path from config/network or the command line (see `path_in_project`)."""
 project_path(path::AbstractString) = path_in_project(project_root, path)
 
 # a network fit that is carried on finds bursts as it did
@@ -132,4 +136,4 @@ function analysis_options(config::AbstractDict; bursts = config["analysis"]["bur
 end
 
 # Scripts can set LOG_NAME before including this file (network_fit.jl uses its own log)
-logger_init(project_root; filename = @isdefined(LOG_NAME) ? LOG_NAME : "network_log.txt")
+logger_init(joinpath(project_root, LOGS_FOLDER); filename = @isdefined(LOG_NAME) ? LOG_NAME : "network_log.txt")

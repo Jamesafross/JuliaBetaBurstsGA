@@ -6,10 +6,10 @@
     sp = s.solver_parameters
     @test s.pop_size == cfg["ga"]["population_size"]
     @test s.meg_data_dir == joinpath("/x", "meg_data", "threshold")
-    @test s.ga_data_dir == joinpath("/x", "GA_data")
+    @test s.ga_data_dir == joinpath("/x", "runs", "GA_data")
     other_run = load_config(GA_CONFIG_DIR; use_local = false,
                             args = ["--output.out_dir=GA_data_recording1"])
-    @test ga_settings_from_config(other_run; project_root = "/x").ga_data_dir == "/x/GA_data_recording1"
+    @test ga_settings_from_config(other_run; project_root = "/x").ga_data_dir == "/x/runs/GA_data_recording1"
     fs = cfg["solver"]["sampling_rate"]
     @test length(sp.time_range) == cfg["solver"]["trial_duration_ms"] * fs / 1000
     @test first(sp.time_range) > cfg["solver"]["buffer_period"]
@@ -212,14 +212,16 @@ end
                 recording = 0, regions = :all, long_burst_ms = 230.0, recordings = 1, width_weight = 0.0, width_weights = (1.0, 1.0, 1.0),
                 e_beta_weight = 0.0, e_beta_band = (13.0, 30.0), beta_share_target = 0.0,
                 near_hopf_weight = 0.0, near_hopf_decay_rate = 3.0,
-                rates_weight = 0.0, max_rate_E = 10.0, max_rate_S = 20.0, min_rate = 0.0)
+                rates_weight = 0.0, max_rate_E = 10.0, max_rate_S = 20.0, min_rate = 0.0,
+                min_rate_E = 0.0, min_loop_gain = 0.0, loop_gain_to_inhibitory = 0.0)
     o = fitness_options_from_config(Dict("fitness" => Dict("stats" => ["duration", "interval"],
                                                             "scale" => "none", "weights" => [2, 1],
                                                             "recording" => 2, "width_weight" => 0.5)))
     @test o == (stats = (:duration, :interval), match = :distribution, scale = :none, weights = (2.0, 1.0), recording = 2, regions = :all, long_burst_ms = 230.0, recordings = 1,
                 width_weight = 0.5, width_weights = (1.0, 1.0), e_beta_weight = 0.0, e_beta_band = (13.0, 30.0), beta_share_target = 0.0,
                 near_hopf_weight = 0.0, near_hopf_decay_rate = 3.0,
-                rates_weight = 0.0, max_rate_E = 10.0, max_rate_S = 20.0, min_rate = 0.0)
+                rates_weight = 0.0, max_rate_E = 10.0, max_rate_S = 20.0, min_rate = 0.0,
+                min_rate_E = 0.0, min_loop_gain = 0.0, loop_gain_to_inhibitory = 0.0)
     o = fitness_options_from_config(Dict("fitness" => Dict("width_weight" => 1.0, "width_weights" => [1, 0, 1])))
     @test o.width_weights == (1.0, 0.0, 1.0)
     # the typical region has no width terms, whatever width_weight says
@@ -344,4 +346,26 @@ end
     append_progress_csv(path, (a = 1, b = 2))
     append_progress_csv(path, (a = 3, b = 4, c = 5))
     @test readlines(path) == ["a,b,c", "1,2", "3,4,5"]
+end
+
+@testset "where runs are" begin
+    root = mktempdir()
+    at(path) = path_in_project(root, path)
+    in_runs, at_top = joinpath(root, "runs"), root
+    # a new run goes in runs/, data and settings never do
+    @test at("Search_a") == joinpath(in_runs, "Search_a")
+    @test at("runs/Search_a") == joinpath(in_runs, "Search_a")
+    @test at("meg_data/meg_fc.jld2") == joinpath(at_top, "meg_data/meg_fc.jld2")
+    @test at("/elsewhere/Search_a") == "/elsewhere/Search_a"
+    # a run from before runs/ is found, and carried on, where it is
+    mkpath(joinpath(at_top, "Search_old", "CMAES_1"))
+    @test at("Search_old") == joinpath(at_top, "Search_old")
+    @test at("Search_old/CMAES_1/generations/Gen9") == joinpath(at_top, "Search_old/CMAES_1/generations/Gen9")
+    # and after it moved, by the same name
+    mkpath(in_runs)
+    mv(joinpath(at_top, "Search_old"), joinpath(in_runs, "Search_old"))
+    @test at("Search_old/CMAES_1") == joinpath(in_runs, "Search_old/CMAES_1")
+    # other things in the project folder
+    write(joinpath(at_top, "node.json"), "{}")
+    @test at("node.json") == joinpath(at_top, "node.json")
 end

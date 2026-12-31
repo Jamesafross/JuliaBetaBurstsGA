@@ -35,7 +35,7 @@
 # ([fc_fit] duration_ms). Rerunning the same command carries on from the last
 # finished generation; use a new --fc_fit.out_dir for a fresh run.
 #
-# Writes FC_fit/:
+# Writes runs/FC_fit/:
 #   Gen<g>/Phenotype<i>/   beta_aec.csv, phenotype<i>.json (shared model
 #                          parameters), network<i>.json (fitness, fitted
 #                          values, every similarity); Phenotype1 = CMA-ES mean
@@ -53,7 +53,6 @@
 const LOG_NAME = "fc_fit_log.txt"
 include(joinpath(@__DIR__, "..", "src", "setup", "init_network.jl"))
 
-const PENALTY_FITNESS = 1e9
 const ga_config = load_config()
 set_log_scaled!(ga_config["genotype"]["log_scale"])   # local parameters coded as in the GA
 

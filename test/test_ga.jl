@@ -386,7 +386,7 @@ end
     @test length(nxt) == 4 && nxt[1].elite
     @test all(i -> isfile(joinpath(root, "GA_data", "generations", "Gen1", "Phenotype$i", "phenotype$i.json")), 1:4)
     @test isfile(joinpath(root, "GA_data", "generations", "Gen1", "gen_info.json"))
-    @test isfile(joinpath(root, "gen_info.json"))
+    @test isfile(joinpath(root, "GA_data", "gen_info.json"))
     @test filesize(joinpath(root, "GA_data", "generations", "Gen1", "violins.png")) > 10_000
     @test all(ph -> length(only(ph.objective_history)) == 3, pop)
     @test [sum(only(ph.objective_history)) for ph in pop if ph.fitness_history[1] < PENALTY_FITNESS] ≈
@@ -449,6 +449,20 @@ end
     state2b = run_cmaes!(cm; restart_gen = 2, io = out)
     @test state2b.mean ≈ state2.mean && state2b.sigma ≈ state2.sigma
 
+    # a flat run stops, and does not go on when it is rerun, unless the rule is switched off
+    flat = merge(cm, (num_generations = 5, stop_after_flat = 1, score_generations = 2, out_dir = joinpath(root, "Flat")))
+    mkpath(flat.out_dir)
+    cp(joinpath(root, "CMAES", "cmaes_state.json"), joinpath(flat.out_dir, "cmaes_state.json"))
+    table = readdlm(joinpath(root, "CMAES", "progress.csv"), ',', Any)[1:3, :]
+    table[2:3, findfirst(==("mean_fitness"), table[1, :])] .= 1e-6           # so good that no later generation improves on it
+    writedlm(joinpath(flat.out_dir, "progress.csv"), table, ',')
+    run_cmaes!(flat; io = out)           # after generation 2: not flat yet, so generation 3 runs
+    @test generations_done(flat.out_dir) == 3 && occursin("stopped after generation 3", String(take!(out)))
+    run_cmaes!(flat; io = out)
+    @test generations_done(flat.out_dir) == 3 && occursin("stopped after generation 3", String(take!(out)))
+    run_cmaes!(merge(flat, (num_generations = 4, stop_after_flat = 0)); io = out)
+    @test generations_done(flat.out_dir) == 4
+
     # a search from two nodes: each gets 1 + 1 generations, then the best on average goes on to the third
     files = [joinpath(gen1, "Phenotype$i", "phenotype$i.json") for i in 1:2]
     search = (start = join(files, ","), n_starts = 4, min_distance = 0.0, first_generations = 1, extra_generations = 1,
@@ -457,6 +471,7 @@ end
     printed = String(take!(out))
     runs = [joinpath(root, "Search", "CMAES_$k") for k in 1:2]
     @test best == runs[argmin(cmaes_score.(runs, 2, 2))]
+    @test best_run_in(joinpath(root, "Search")) == best
     @test sort(generations_done.(runs)) == [2, 3] && generations_done(best) == 3
     @test occursin("$(basename(best)) has the best average over the last 2 of 2 generations", printed)
 end

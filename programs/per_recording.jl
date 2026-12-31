@@ -22,7 +22,7 @@
 # THREADS_PER_RUN defaults to the machine's threads ÷ the number of runs.
 #
 # This one Julia process owns the runs: Ctrl-C, or `kill` of its PID (printed
-# at the start and saved in per_recording_pid.txt), stops all of them. Each
+# at the start and saved in logs/per_recording_pid.txt), stops all of them. Each
 # run is its own Julia process under it, because the GA settings (fitness,
 # log file) are global to a Julia session.
 #
@@ -84,7 +84,7 @@ cloud/gcp.sh, clean_runs.py and .gitignore recognise the folders.
 function base_folder_name(args)
     given = filter(startswith("--output.out_dir="), args)
     isempty(given) && return "GA_data"
-    name = String(split(last(given), "="; limit = 2)[2])
+    name = replace(String(split(last(given), "="; limit = 2)[2]), r"^runs/" => "")
     occursin(r"^GA_data[\w-]*$", name) ||
         error("--output.out_dir=$name: give a folder name that starts with GA_data, e.g. GA_data_threshold")
     return name
@@ -135,13 +135,14 @@ base_folder = base_folder_name(ARGS)
 overrides = filter(arg -> startswith(arg, "--") && !startswith(arg, "--output.out_dir="), ARGS)
 
 cd(project_root)
-write("per_recording_pid.txt", string(getpid()))
+write(joinpath(mkpath(LOGS_FOLDER), "per_recording_pid.txt"), string(getpid()))
 say("Starting $n_runs run$(n_runs == 1 ? "" : "s") ($(join(run_name.(runs), ", "))), $threads threads each. ",
         "Stop all with Ctrl-C or: kill $(getpid())")
 
 run_names = run_name.(runs)
 folder_names = ["$(base_folder)_$name" for name in run_names]
-out_dirs = joinpath.(project_root, folder_names)
+out_dirs = path_in_project.(project_root, folder_names)
+shown_dirs = relpath.(out_dirs, project_root)      # runs/GA_data_pooled, ... (cloud/status_on_vm.sh reads these lines)
 processes = map(1:n_runs) do i
     k = runs[i]
     mkpath(out_dirs[i])
@@ -152,7 +153,7 @@ processes = map(1:n_runs) do i
     process = run(pipeline(addenv(command, "GA_STOP_WITH_PARENT" => "1"); stdout = console, stderr = console);
                   wait = false)
     what = k == POOLED ? "all $(length(recordings)) recordings pooled" : "recording $k ($(recordings[k]))"
-    say("  $what: $how -> $(folder_names[i])/  (watch: tail -f $(folder_names[i])/console.txt)")
+    say("  $what: $how -> $(shown_dirs[i])/  (watch: tail -f $(shown_dirs[i])/console.txt)")
     process
 end
 
@@ -176,6 +177,6 @@ end
 for i in 1:n_runs
     process = processes[i]
     wait(process)
-    outcome = success(process) ? "finished" : "stopped (see $(folder_names[i])/console.txt)"
+    outcome = success(process) ? "finished" : "stopped (see $(shown_dirs[i])/console.txt)"
     say("  $(run_names[i]): $outcome at $(latest_text(out_dirs[i]))")
 end

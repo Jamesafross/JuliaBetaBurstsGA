@@ -19,4 +19,6 @@ mean_trials_factor = 4       # the distribution mean gets this many times as man
 seed = 1
 stop_spread = 0.001          # stop once the search spreads less than this in every gene
 stagnation_generations = 10  # warn when the fitness has not improved over this many generations while the search is not closing in (0: never)
+stop_after_flat = 10         # stop the run once the fitness of the distribution mean, averaged over [search] score_generations, has gone this
+                             # many generations without dropping by 3% (0: never). To carry on a stopped run, rerun it with 0 or a larger number
 out_dir = "CMAES_from_ga"

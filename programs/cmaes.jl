@@ -1,5 +1,5 @@
 # Fit the model with CMA-ES instead of the GA (settings in [cmaes] of
-# config/ga; output in CMAES_data/). Uses the same trials, fitness, early
+# config/ga; output in runs/CMAES_from_ga/). Uses the same trials, fitness, early
 # stopping and reports as the GA.
 #
 #   bfit cmaes [--section.key=value ...]

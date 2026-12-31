@@ -46,7 +46,7 @@
 # generation (Network_fit/fit_state.json); use a new --fit.out_dir for a
 # fresh run.
 #
-# Writes Network_fit/:
+# Writes runs/Network_fit/:
 #   Gen<g>/Phenotype<i>/       burst statistics per region (pop_current_burst_*.txt),
 #                              phenotype<i>.json (the shared model parameters) and
 #                              network<i>.json (every fitted value, aec_vs_meg),
@@ -67,7 +67,6 @@
 const LOG_NAME = "network_fit_log.txt"
 include(joinpath(@__DIR__, "..", "src", "setup", "init_network.jl"))
 
-const PENALTY_FITNESS = 1e9
 const ga_config = burst_config      # config/ga, with any --bursts.* or --threshold.* options
 # the network has no per-trial E-beta ratios (src/model/e_beta.jl), so no E-beta term, and no near-Hopf term,
 # which is about a node alone

@@ -8,7 +8,7 @@
 # the model and the MEG are always measured in the same way.
 
 include(joinpath(@__DIR__, "..", "..", "ThresholdBursts", "src", "ThresholdBursts.jl"))
-using .ThresholdBursts: detect_bursts, resample_signal
+using .ThresholdBursts: detect_bursts, resample_signal, wavelet_envelope, find_bursts
 
 """
     burst_options_from_config(cfg) -> NamedTuple

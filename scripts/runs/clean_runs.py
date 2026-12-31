@@ -6,9 +6,9 @@
     bfit clean_runs 'sweep_20261222*' 3 5    # patterns, or numbers from the list
     cloud/gcp.sh clean [the same]                          # the same on the cloud VM
 
-Nothing is deleted without showing what will go and a typed "yes". Only run
-folders (GA_data*, CMAES*, ABC_*, Sweep_data, Rescore_data, Network_fit*,
-Pipeline_network_fit*, FC_fit*, Network_data/*) can be deleted, never code, MEG data or the connectome.
+Nothing is deleted without showing what will go and a typed "yes". Only the folders in
+runs/ (and in runs/Network_data/), and older runs that are still at the top level of the project
+(`bfit move_runs` moves them), can be deleted, never code, MEG data or the connectome.
 GA folders (GA_data*) have to be named in full: a pattern never matches them.
 
 A folder that is in use is refused: one that a running Julia program of this project
@@ -40,8 +40,10 @@ def project_folder():
 
 
 REPO_DIR = project_folder()
-RUN_FOLDERS = ["GA_data", "GA_data_*", "CMAES_*", "ABC_*", "Sweep_data*", "Rescore_data*", "Network_fit*",
-               "Pipeline_network_fit*", "FC_fit*", "Network_data/*"]
+RUNS_FOLDER = "runs"
+# the names of runs at the top level, where they were before runs/
+RUN_FOLDERS = ["GA_data", "GA_data_*", "CMAES_*", "ABC_*", "Search_*", "Sweep_data*", "Rescore_data*", "Network_fit*",
+               "Pipeline_network_fit*", "FC_fit*", "FC_sweep", "Network_data/*"]
 
 # the VM's services (cloud/gcp.sh): the file with each one's arguments, the folders it uses when
 # they name none, and the command that stops it
@@ -58,11 +60,17 @@ SERVICES = {
 def run_folder_names():
     """Every run folder, as a path from the project folder. Links are left out."""
     names = set()
-    for pattern in RUN_FOLDERS:
+    for pattern in [*RUN_FOLDERS, f"{RUNS_FOLDER}/*", f"{RUNS_FOLDER}/Network_data/*"]:
         for path in glob.glob(os.path.join(REPO_DIR, pattern)):
             if os.path.isdir(path) and not os.path.islink(path):
                 names.add(os.path.relpath(path, REPO_DIR))
-    return names
+    # its runs are listed one by one
+    return names - {os.path.join(RUNS_FOLDER, "Network_data")}
+
+
+def short_name(name):
+    """A run folder's name as it is given to a program: without runs/."""
+    return name[len(RUNS_FOLDER) + 1:] if name.startswith(RUNS_FOLDER + os.sep) else name
 
 
 def size_and_last_change(folder):
@@ -157,8 +165,8 @@ def service_reasons(names):
             with open(os.path.expanduser(f"~/{args_file}")) as f:
                 args = f.read()
         for name in names:
-            is_default = ".out_dir=" not in args and any(fnmatch.fnmatch(name, folder) for folder in default_folders)
-            if is_default or names_folder(args, name):
+            is_default = ".out_dir=" not in args and any(fnmatch.fnmatch(short_name(name), folder) for folder in default_folders)
+            if is_default or names_folder(args, short_name(name)):
                 reasons[name] = f"{service} uses it at each start: cloud/gcp.sh {stop_command} first"
     return reasons
 
@@ -170,7 +178,7 @@ def folders_in_use(runs):
         script = re.search(r"[\w-]+\.jl", command).group()
         for run in runs:
             # 5 s: the start time from /proc is a little rough
-            if run["changed"] >= start_time - 5 or names_folder(command, run["name"]):
+            if run["changed"] >= start_time - 5 or names_folder(command, short_name(run["name"])):
                 reasons[run["name"]] = f"in use by {script}, which is running"
     return reasons
 
@@ -185,10 +193,10 @@ def choose(runs, wanted):
         if text.isdigit():
             matches = [runs[int(text) - 1]] if 1 <= int(text) <= len(runs) else []
         else:
-            matches = [run for run in runs if text in (run["name"], os.path.basename(run["name"]))]
+            matches = [run for run in runs if text in (run["name"], short_name(run["name"]), os.path.basename(run["name"]))]
             if not matches:
-                matches = [run for run in runs if not run["name"].startswith("GA_data") and
-                           (fnmatch.fnmatch(run["name"], text) or fnmatch.fnmatch(os.path.basename(run["name"]), text))]
+                matches = [run for run in runs if not short_name(run["name"]).startswith("GA_data") and
+                           (fnmatch.fnmatch(short_name(run["name"]), text) or fnmatch.fnmatch(run["name"], text) or fnmatch.fnmatch(os.path.basename(run["name"]), text))]
         if not matches:
             hint = " (GA folders have to be named in full)" if text.startswith("GA") else ""
             sys.exit(f"No run folder matches {text}{hint}. Nothing was deleted.")

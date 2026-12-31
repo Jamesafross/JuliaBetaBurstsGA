@@ -41,3 +41,8 @@ It was found before S got inhibition from I and gap junctions of its own, so κS
 So its beta needs S: without it the same E and I run at gamma. Mean rates E 20, I 14, S 34 Hz.
 To fit from it, run CMA-ES: `bfit cmaes --cmaes.start=config/nodes/three_populations.json
 --cmaes.out_dir=CMAES_three`.
+
+`damped_beta.json`: a node with three populations whose beta dies away fast, so its beta is nearly as broad as the MEG's (14 Hz, MEG
+15-16). It is node #10 of a search of 28 Dec 2026 with ΔE raised from 0.50 to 1.0 by hand, not a fit. Alone it has no slow waxing and
+waning: its bursts last 195 ms, 3 ms longer than those of noise with its spectrum. `bfit basal_ganglia_fit` starts from it
+unless it is given another node.

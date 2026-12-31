@@ -138,6 +138,9 @@ Fitness settings from the optional `[fitness]` section in config/ga/fitness.toml
   default without a `[fitness]` section) turns it off.
 - `max_rate_E`, `max_rate_S`: the rates (Hz) of E and S above which that term grows.
 - `min_rate`: the rate (Hz) below which it grows for any population; 0 (the default) for no floor.
+- `min_rate_E`: the same for E alone, if higher.
+- `min_loop_gain`: the `best_loop_gain` below which that term grows, by up to 1; 0 (the default) turns it off.
+- `loop_gain_to_inhibitory`: how much of the input from other regions goes onto I in that measure, as a share of that onto E.
 
 `[fitness] width_from_generation` is not in here: the GA reads it
 (`ga_settings_from_config`) and switches the width terms on with
@@ -169,8 +172,12 @@ function fitness_options_from_config(cfg::AbstractDict)
     max_rate_E = Float64(get(section, "max_rate_E", 10.0))
     max_rate_S = Float64(get(section, "max_rate_S", 20.0))
     min_rate = Float64(get(section, "min_rate", 0.0))
+    min_rate_E = Float64(get(section, "min_rate_E", 0.0))
+    min_loop_gain = Float64(get(section, "min_loop_gain", 0.0))
+    loop_gain_to_inhibitory = Float64(get(section, "loop_gain_to_inhibitory", 0.0))
     return (; stats, match, scale, weights, recording, regions, long_burst_ms, recordings, width_weight, width_weights, e_beta_weight, e_beta_band,
-            beta_share_target, near_hopf_weight, near_hopf_decay_rate, rates_weight, max_rate_E, max_rate_S, min_rate)
+            beta_share_target, near_hopf_weight, near_hopf_decay_rate, rates_weight, max_rate_E, max_rate_S, min_rate,
+            min_rate_E, min_loop_gain, loop_gain_to_inhibitory)
 end
 
 """
@@ -300,7 +307,8 @@ function fitness_terms(meg_data_dir::AbstractString, model_data_dir::AbstractStr
                        width_weight::Real = 0.0, width_weights = ntuple(_ -> 1.0, length(stats)),
                        e_beta_weight::Real = 0.0, e_beta_band = (13.0, 30.0), beta_share_target::Real = 0.0,
                        near_hopf_weight::Real = 0.0, near_hopf_decay_rate::Real = 3.0,
-                       rates_weight::Real = 0.0, max_rate_E::Real = 10.0, max_rate_S::Real = 20.0, min_rate::Real = 0.0)
+                       rates_weight::Real = 0.0, max_rate_E::Real = 10.0, max_rate_S::Real = 20.0, min_rate::Real = 0.0,
+                       min_rate_E::Real = 0.0, min_loop_gain::Real = 0.0, loop_gain_to_inhibitory::Real = 0.0)
     length(weights) == length(stats) || throw(ArgumentError(
         "fitness weights ($(length(weights))) and stats ($(length(stats))) differ in length"))
     length(width_weights) == length(stats) || throw(ArgumentError(
@@ -373,7 +381,8 @@ function meg_reference(meg_data_dir::AbstractString; stats = (:duration, :power,
                        width_weight::Real = 0.0, width_weights = ntuple(_ -> 1.0, length(stats)), e_beta_weight::Real = 0.0,
                        e_beta_band = (13.0, 30.0), beta_share_target::Real = 0.0,
                        near_hopf_weight::Real = 0.0, near_hopf_decay_rate::Real = 3.0,
-                       rates_weight::Real = 0.0, max_rate_E::Real = 10.0, max_rate_S::Real = 20.0, min_rate::Real = 0.0)
+                       rates_weight::Real = 0.0, max_rate_E::Real = 10.0, max_rate_S::Real = 20.0, min_rate::Real = 0.0,
+                       min_rate_E::Real = 0.0, min_loop_gain::Real = 0.0, loop_gain_to_inhibitory::Real = 0.0)
     # one set of values and one divisor per statistic and recording
     chosen = recordings > 1 ? (1:recordings) : (recording:recording)
     meg_file(name) = joinpath(meg_data_dir, "real_data_$(stat_suffix(name)).txt")

@@ -308,7 +308,7 @@ end
     @test [mass_model_current(SVector{25,Float64}(states[k, :]), closed) for k in 2:401] == run(closed)
 
     # E's usual rate is that of the fixed point, and at it nothing goes back
-    @test usual_rate_E(closed) ≈ only(find_fixed_points(closed))[1] rtol = 1e-3
+    @test resting_rate_E(closed) ≈ only(find_fixed_points(closed))[1] rtol = 1e-3
     path = return_path(closed, 0.04)
     @test all(_ -> abs(returned_current!(path, path.usual_rate, 0.04)) < 1e-12, 1:2000)
     # twice the usual rate arrives after the delay, and settles at the loop's strength
@@ -319,7 +319,7 @@ end
     # a beta rhythm in E's rate with an unchanged mean makes the relay cells fire more, the more the stronger it is
     relay_rate(amplitude) = begin
         thalamus = thalamic_input(closed, 0.04, Xoshiro(3))
-        usual = usual_rate_E(closed)
+        usual = resting_rate_E(closed)
         mean(1:750_000) do step
             next_input!(thalamus, usual * (1 + amplitude * sin(2π * 18 * step * 0.04e-3)))
             thalamus.state[1]
@@ -351,11 +351,11 @@ end
             @test params_of_trial(phenotype.params, 2).cL == phenotype.params.cLs[2]
             # nodes from other fits: the start values, but their own strength of the input
             old = with_thalamus_of_fit(with_strengths(p, [0.1, 0.3]))
-            @test old.cT ≈ 0.2 && old.cTs == () && old.cLs == (0.0, 1.0, 2.0) && old.τsT == LOOP_START.τsT
+            @test old.cT ≈ 0.2 && old.cTs == () && old.cLs == (0.0, 1.0, 2.0) && old.τsT == THALAMIC_LOOP_START.τsT
             # and back
             set_thalamus!("per_recording")
             back = decode_params(chromosome_from_json(file, ""))
-            @test back.cL == 0 && back.cLs == () && back.τsT == DEFAULT_LOOP.τsT && all(≈(phenotype.params.cT), back.cTs)
+            @test back.cL == 0 && back.cLs == () && back.τsT == DEFAULT_THALAMIC_LOOP.τsT && all(≈(phenotype.params.cT), back.cTs)
         end
     end
     @test occursin("loop 1.0, 2.0 (", fmt_slow_input(with_loops(one_way, [1.0, 2.0])))

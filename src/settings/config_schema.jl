@@ -92,8 +92,8 @@ const CONFIG_SCHEMA = Dict{String,Vector{ConfigKey}}(
                   check = v -> !isempty(v) && all(s -> RECORDING_STRENGTH_BOUNDS[1] <= s <= RECORDING_STRENGTH_BOUNDS[2], v),
                   rule = "one or more values from $(RECORDING_STRENGTH_BOUNDS[1]) to $(RECORDING_STRENGTH_BOUNDS[2])"),
         ConfigKey("start_loops", Vector{Float64}, [1.5];
-                  check = v -> !isempty(v) && all(s -> LOOP_BOUNDS.cL[1] <= s <= LOOP_BOUNDS.cL[2], v),
-                  rule = "one or more values from $(LOOP_BOUNDS.cL[1]) to $(LOOP_BOUNDS.cL[2])"),
+                  check = v -> !isempty(v) && all(s -> THALAMIC_LOOP_BOUNDS.cL[1] <= s <= THALAMIC_LOOP_BOUNDS.cL[2], v),
+                  rule = "one or more values from $(THALAMIC_LOOP_BOUNDS.cL[1]) to $(THALAMIC_LOOP_BOUNDS.cL[2])"),
         ConfigKey("start_strength", Float64, 0.4; check = x -> 0 < x <= THALAMIC_STRENGTH_BOUNDS[2],
                   rule = "above 0, at most $(THALAMIC_STRENGTH_BOUNDS[2])"),
     ],
@@ -222,6 +222,9 @@ const CONFIG_SCHEMA = Dict{String,Vector{ConfigKey}}(
         ConfigKey("max_rate_E", Float64, 10.0; check = >(0), rule = "> 0, Hz"),
         ConfigKey("max_rate_S", Float64, 20.0; check = >(0), rule = "> 0, Hz"),
         ConfigKey("min_rate", Float64, 0.0; check = >=(0), rule = "≥ 0, Hz (0 = no floor)"),
+        ConfigKey("min_rate_E", Float64, 0.0; check = >=(0), rule = "≥ 0, Hz (0 = no floor of its own)"),
+        ConfigKey("min_loop_gain", Float64, 0.0; check = x -> 0 <= x < 1, rule = "in [0, 1) (0 = not asked for)"),
+        ConfigKey("loop_gain_to_inhibitory", Float64, 0.0; check = >=(0), rule = "≥ 0"),
     ],
     "output" => [
         ConfigKey("save_timeseries", Bool, false),
@@ -256,6 +259,7 @@ const CONFIG_SCHEMA = Dict{String,Vector{ConfigKey}}(
         ConfigKey("seed", Int, 1),
         ConfigKey("stop_spread", Float64, 1e-3; check = >=(0), rule = "≥ 0"),
         ConfigKey("stagnation_generations", Int, 10; check = >=(0), rule = "≥ 0 (0: no warning)"),
+        ConfigKey("stop_after_flat", Int, 10; check = >=(0), rule = "≥ 0 (0: never)"),
         ConfigKey("out_dir", String, "CMAES_from_ga"; check = !isempty, rule = "non-empty"),
     ],
     # parameter sweep (sweep.jl): no selection, for parameter/statistic associations
@@ -479,7 +483,7 @@ function cross_checks(cfg)
         "sweep.trial_duration_ms is shorter than two HMM dummy trials " *
         "(hmm.trial_length = $(hmm["trial_length"]) s)")
     for name in sweep["vary"]
-        name in string.(ALL_PARAMS) || is_gate_param(Symbol(name)) || is_thalamus_param(Symbol(name)) || push!(problems, "sweep.vary: unknown parameter \"$name\"")
+        name in string.(ALL_PARAMS) || is_gate_param(Symbol(name)) || is_thalamus_param(Symbol(name)) || name in ("cB", "kD") || push!(problems, "sweep.vary: unknown parameter \"$name\"")
         # around a phenotype of a run, these settings come from that run (init.jl): sweep_settings_from_config checks then
         isempty(sweep["center"]) || continue
         Symbol(name) in THIRD_POPULATION_PARAMS && cfg["genotype"]["populations"] == 2 && push!(problems,

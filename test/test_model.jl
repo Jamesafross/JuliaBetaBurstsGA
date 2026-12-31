@@ -108,7 +108,7 @@ end
     @test load_config(; use_local = false, args = [three; "--sweep.vary=[\"τS\"]"])["sweep"]["vary"] == ["τS"]
     @test TWO_POPULATION_BOUNDS == PARAM_BOUNDS
     @test isempty(intersect(GA_PARAM_ORDER, THIRD_POPULATION_PARAMS))
-    @test Set(fieldnames(MassModelParameters)) == Set((GA_PARAM_ORDER..., THIRD_POPULATION_PARAMS..., :dG, :τG, :gates, :cT, :cTs, :cL, keys(DEFAULT_LOOP)..., :cLs))
+    @test Set(fieldnames(MassModelParameters)) == Set((GA_PARAM_ORDER..., THIRD_POPULATION_PARAMS..., :dG, :τG, :gates, :cT, :cTs, :cB, :kD, :cL, keys(DEFAULT_THALAMIC_LOOP)..., :cLs))
     # each population keeps its own time scale: I's membrane is the fastest, and I's synapses beat all of S's
     bounds = THREE_POPULATION_BOUNDS
     @test bounds[:τI][2] <= min(bounds[:τE][1], bounds[:τS][1])
@@ -473,6 +473,9 @@ end
     @test rates_penalty((0.5, 10.0, 15.0); min_rate = 1.0) ≈ 1 && rates_penalty((5.0, 10.0, 0.5); min_rate = 1.0) ≈ 1
     @test rates_penalty((0.001, 0.001, 0.001); min_rate = 1.0) ≈ 3 * MAX_RATE_PART
     @test rates_penalty((0.001, 0.001); min_rate = 1.0) ≈ 2 * MAX_RATE_PART
+    # a higher floor for E alone replaces its general one
+    @test rates_penalty((2.0, 2.5, 2.5); min_rate = 1.0, min_rate_E = 4.0) ≈ 1 && rates_penalty((2.0, 2.5, 2.5); min_rate_E = 4.0) ≈ 1
+    @test rates_penalty((0.5, 1.0, 1.0); min_rate = 1.0, min_rate_E = 0.5) ≈ 1
     @test worst_rates_penalty(3, 0.0) == WORST_RATES_PENALTY && worst_rates_penalty(3, 1.0) == WORST_RATES_PENALTY + 3 * MAX_RATE_PART
     @test fitness_options_from_config(Dict("fitness" => Dict("min_rate" => 2.0))).min_rate == 2.0
     params, _ = load_phenotype_parameters(joinpath(@__DIR__, "..", "config", "nodes", "igaps_fc.json"))

@@ -44,13 +44,13 @@ Three time constants of the pair (ms), genes on a log scale:
 Left as they are: GABA-B's (40-200 ms per stage made no difference) and the membranes' (the pair was picked with its
 own, and falls silent or fires as a clock with others).
 """
-const LOOP_BOUNDS = (cL = (0.0, 8.0), rL = (0.0, 8.0), dL = (10.0, 90.0), τsT = (1.0, 12.0), τhT = (80.0, 350.0), τAT = (4.0, 16.0))
+const THALAMIC_LOOP_BOUNDS = (cL = (0.0, 8.0), rL = (0.0, 8.0), dL = (10.0, 90.0), τsT = (1.0, 12.0), τhT = (80.0, 350.0), τAT = (4.0, 16.0))
 
 """What a node has if it says nothing else: the pair's own time constants, as in every fit without a loop. The ratio and round trip matter only with one."""
-const DEFAULT_LOOP = (rL = 4.0, dL = 40.0, τsT = 5.0, τhT = 149.67, τAT = 5.0)
+const DEFAULT_THALAMIC_LOOP = (rL = 4.0, dL = 40.0, τsT = 5.0, τhT = 149.67, τAT = 5.0)
 
 """Where a fit with a loop starts. A slower synapse onto the node than the pair's own makes bursts less tall for their duration."""
-const LOOP_START = (rL = 4.0, dL = 40.0, τsT = 10.0, τhT = 150.0, τAT = 5.0)
+const THALAMIC_LOOP_START = (rL = 4.0, dL = 40.0, τsT = 10.0, τhT = 150.0, τAT = 5.0)
 
 """
 Parameters of the neural mass model (E = excitatory, I = inhibitory; XY =
@@ -97,8 +97,13 @@ The input from a thalamic pair (src/model/thalamic_pair.jl), absent while `cT` i
   E fires at twice its usual rate
 - `rL`: the current onto the reticular cells, as a multiple of that onto the relay cells
 - `dL`: the conduction time round the loop (ms)
-- `τsT`, `τhT`, `τAT`: time constants of the pair (ms; see `LOOP_BOUNDS`)
+- `τsT`, `τhT`, `τAT`: time constants of the pair (ms; see `THALAMIC_LOOP_BOUNDS`)
 - `cLs`: a loop strength for each MEG recording, as `cTs`
+
+A loop through the basal ganglia (src/model/basal_ganglia.jl), absent while `cB` is 0, the default:
+
+- `cB`: its strength, what 1 spike/s of STN above its healthy rate takes off the drive of E
+- `kD`: how much dopamine is lost, from 0 (health) to 1 (the parkinsonian monkeys of Holgado et al. 2010)
 
 There are no synapses from S onto S and no gap junctions between I and S: neither is
 found in cortex, or hardly (see `THREE_POPULATION_BOUNDS`).
@@ -149,12 +154,14 @@ found in cortex, or hardly (see `THREE_POPULATION_BOUNDS`).
     cT::Float64 = 0.0
     cTs::Tuple = ()
     cL::Float64 = 0.0
-    rL::Float64 = DEFAULT_LOOP.rL
-    dL::Float64 = DEFAULT_LOOP.dL
-    τsT::Float64 = DEFAULT_LOOP.τsT
-    τhT::Float64 = DEFAULT_LOOP.τhT
-    τAT::Float64 = DEFAULT_LOOP.τAT
+    rL::Float64 = DEFAULT_THALAMIC_LOOP.rL
+    dL::Float64 = DEFAULT_THALAMIC_LOOP.dL
+    τsT::Float64 = DEFAULT_THALAMIC_LOOP.τsT
+    τhT::Float64 = DEFAULT_THALAMIC_LOOP.τhT
+    τAT::Float64 = DEFAULT_THALAMIC_LOOP.τAT
     cLs::Tuple = ()
+    cB::Float64 = 0.0
+    kD::Float64 = 0.0
 end
 
 """Whether the node has the third population S: whether S is connected to anything."""
