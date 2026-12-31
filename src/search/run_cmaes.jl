@@ -41,7 +41,7 @@ function cmaes_settings_from_config(cfg::AbstractDict; project_root::AbstractStr
         end
     end
     if !isempty(start_file)
-        full_start = find_generation_path(path_in_project(project_root, start_file))
+        full_start = find_generation_path(find_run(project_root, start_file))
         start_file = started_from_run(section["start"], project_root) !== nothing ? last(load_phenotype_parameters(full_start)) :
                      isdir(full_start) ? best_phenotype_file_in_generation(full_start) : full_start
     end
@@ -79,7 +79,7 @@ CMA-ES), rebuilt from its parameter values so the current gene coding is
 used. `path` may be relative to the project folder.
 """
 function chromosome_from_json(path::AbstractString, project_root::AbstractString)
-    full_path = path_in_project(project_root, path)
+    full_path = find_run(project_root, path)
     isfile(full_path) || throw(ArgumentError("no phenotype file $full_path"))
     saved = JSON3.read(read(full_path, String))
     return chromosome_from_saved(saved)

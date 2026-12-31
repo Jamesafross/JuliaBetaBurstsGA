@@ -12,7 +12,7 @@ sweep in `out_dir/Sweep` (run here, or read back if it is finished).
 """
 function search_starts(settings, sweep_settings; project_root::AbstractString, io::IO = stdout)
     if !isempty(settings.start)
-        return [last(load_phenotype_parameters(path_in_project(project_root, String(strip(path)))))
+        return [last(load_phenotype_parameters(find_run(project_root, String(strip(path)))))
                 for path in split(settings.start, ",")]
     end
     println(io, "\nSteps 1 and 2: screen and sweep"); flush(io)

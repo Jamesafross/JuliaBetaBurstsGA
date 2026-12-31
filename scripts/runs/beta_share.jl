@@ -22,7 +22,7 @@ const N_SHOWN = 10
 
 args = script_args()
 isempty(args) && error("name a run, e.g. bfit beta_share Search_groups")
-params, phenotype_file = load_phenotype_parameters(best_run_in(path_in_project(project_root, args[1])))
+params, phenotype_file = load_phenotype_parameters(best_run_in(find_run(project_root, args[1])))
 
 """Shares, spread, decay and rates of a node at its fixed point; `nothing` if it has none, or several, or does not stay there."""
 function spectrum_of(node)

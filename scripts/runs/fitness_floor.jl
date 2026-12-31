@@ -27,7 +27,7 @@ const N_DRAWS = 2000
 args = script_args()
 isempty(args) && error("name a run, e.g. bfit fitness_floor Search_gate")
 isempty(cfg["fitness"]["reference"]) || error("this run was fitted to meg_data/$(cfg["fitness"]["reference"]), not to single recordings; for groups of people use bfit person_gates")
-run_dir = best_run_in(path_in_project(project_root, args[1]))
+run_dir = best_run_in(find_run(project_root, args[1]))
 raw_dir = abspath(get(args, 2, joinpath(project_root, "meg_data", "raw_data")))
 finished = finished_generations(run_dir)
 isempty(finished) && error("no finished generation in $run_dir")

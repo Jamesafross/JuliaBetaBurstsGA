@@ -79,7 +79,7 @@ function sweep_settings_from_config(cfg::AbstractDict; project_root::AbstractStr
     solver_cfg["solver"]["trial_duration_ms"] = trial_duration
 
     out_dir = path_in_project(project_root, sweep["out_dir"])
-    center = isempty(sweep["center"]) ? nothing : sweep_center(path_in_project(project_root, sweep["center"]))
+    center = isempty(sweep["center"]) ? nothing : sweep_center(find_run(project_root, sweep["center"]))
     not_fitted = setdiff(Symbol.(sweep["vary"]), fitted_params())
     isempty(not_fitted) || throw(ArgumentError("sweep.vary: $(join(not_fitted, ", ")) cannot vary in a node with " *
         "$(POPULATIONS[]) populations and genotype.gap_junctions = \"$(cfg["genotype"]["gap_junctions"])\"" *
