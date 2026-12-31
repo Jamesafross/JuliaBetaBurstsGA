@@ -83,7 +83,8 @@ Keep in mind:
 - compare OFF with ON within a patient. The patients differ from the healthy recordings in age and scanner, and were recorded one day after surgery;
 - ON was always recorded after OFF, so medication can't be told from time;
 - "beta motor" of `compare_recordings` is near 0 here. It takes beta as a share of all power, and in these patients the front of the head has
-  much power without a peak, up to high frequencies. Beta's *peak above that background* is highest around the sensorimotor cortex (z of 3.8 to 4.9 in the first two patients).
+  much power without a peak, up to high frequencies. Beta's *peak above that background* is highest around the sensorimotor cortex (z of 5.4 OFF and 6.3 ON
+  for the mean map of the 19). In AbzsOg, jyC0j3, FIyfdR and gNX5yb it isn't: leave them out of region maps.
 
 ## Looking at a run (`scripts/runs/`)
 
