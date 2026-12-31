@@ -18,6 +18,14 @@
     slope = (onto_both(4.01).rate_E - onto_both(3.99).rate_E) / 0.02
     @test onto_both(4.0).loop_gain ≈ 4 * slope / (onto_both(4.0).rate_E + 4 * slope) rtol = 1e-3
     @test strongest_slow_loop(node, [1.0, 4.0]) == 4.0
+
+    # following the resting point gives the same as looking for it at every coupling
+    couplings = BEST_LOOP_GAIN_STEP:BEST_LOOP_GAIN_STEP:BEST_LOOP_GAIN_UP_TO
+    @test best_loop_gain(node) ≈ maximum(only(slow_loop(node, coupling)).loop_gain for coupling in couplings) rtol = 1e-4
+    # the fitness term: 0 when met, up to 1 when there is no gain
+    @test loop_gain_penalty(0.6, 0.6) == 0 && loop_gain_penalty(0.0, 0.6) == 1 && loop_gain_penalty(0.3, 0.6) ≈ 0.5 && loop_gain_penalty(0.0, 0.0) == 0
+    gain = best_loop_gain(node)
+    @test rates_penalty(node; min_loop_gain = 0.9) ≈ rates_penalty(node) + (0.9 - gain) / 0.9
     gated = with_gates(node, [(0.2, 500.0), (0.1, 300.0)])
     @test without_gate(gated).dG == 0 && isempty(without_gate(gated).gates) && without_gate(gated).κSEE == node.κSEE
     set_populations!(2)

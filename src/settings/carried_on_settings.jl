@@ -29,6 +29,8 @@ const KEPT_SETTINGS = [
     ("fitness", "max_rate_E") => 10.0,
     ("fitness", "max_rate_S") => 20.0,
     ("fitness", "min_rate") => 0.0,
+    ("fitness", "min_rate_E") => 0.0,
+    ("fitness", "min_loop_gain") => 0.0,
     # the output signal and the bursts found in it
     ("solver", "output_currents") => "all",
     ("solver", "output_band") => Float64[],
@@ -46,6 +48,7 @@ const KEPT_SETTINGS = [
     ("thalamus", "start_strength") => nothing,
     ("thalamus", "recordings") => nothing,
     ("thalamus", "start_strengths") => nothing,
+    ("thalamus", "start_loops") => nothing,
 ]
 
 """The settings that say how trials are simulated. A new fit from an older run takes them from that run."""
@@ -238,7 +241,8 @@ A new fit that takes its settings from the run in `run_dir` follows that run's f
 for what did not exist yet or was changed for good since. `today` is the `[fitness]` section
 before that run's settings were taken. From it come
 
-- the firing-rate settings (`rates_weight`, `max_rate_E`, `max_rate_S`, `min_rate`) that the run has not saved;
+- the firing-rate settings (`rates_weight`, `max_rate_E`, `max_rate_S`, `min_rate`, `min_rate_E`, `min_loop_gain`)
+  that the run has not saved;
 - for a run from before `min_rate`, the weights of the statistics that `today` has too: since
   then duration and rate, which are one statistic, count half.
 
@@ -247,7 +251,7 @@ A run that has them all is followed. `--fitness.<key>=...` in `args` wins.
 function update_old_fitness!(cfg::AbstractDict, run_dir::AbstractString, today::AbstractDict; args = String[])
     saved = get(TOML.parsefile(joinpath(run_dir, "config_latest.toml")), "fitness", Dict{String,Any}())
     fitness = cfg["fitness"]
-    for key in ("rates_weight", "max_rate_E", "max_rate_S", "min_rate")
+    for key in ("rates_weight", "max_rate_E", "max_rate_S", "min_rate", "min_rate_E", "min_loop_gain")
         haskey(saved, key) || (fitness[key] = today[key])
     end
     given(key) = any(arg -> startswith(arg, "--fitness.$key="), args)

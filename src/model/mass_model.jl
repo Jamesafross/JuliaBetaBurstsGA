@@ -167,10 +167,10 @@ with the rate of STN (spikes/s) if the node is in a loop with the basal ganglia.
 function run_mass_model(u0, dt::Real, time_range::AbstractVector, p, time_span;
                            rng::AbstractRNG = Random.default_rng(),
                            rate_E::Union{Nothing,AbstractVector} = nothing,
-                           rate_STN::Union{Nothing,AbstractVector} = nothing, usual_rate_E...)
+                           rate_STN::Union{Nothing,AbstractVector} = nothing, resting_rate_E...)
     rate_STN === nothing || has_basal_ganglia(p) || throw(ArgumentError("this node has no basal ganglia (cB is 0), so there is no STN rate"))
     check_state_length(u0, p)
-    return run_mass_model(SVector{length(u0),Float64}(u0), dt, time_range, p, time_span, rng, rate_E, rate_STN, usual_rate_E)
+    return run_mass_model(SVector{length(u0),Float64}(u0), dt, time_range, p, time_span, rng, rate_E, rate_STN, resting_rate_E)
 end
 
 """Stop if a state does not have as many variables as a node with parameters `p`."""
@@ -180,7 +180,7 @@ check_state_length(u0, p) = length(u0) == number_of_states(p) ||
 # the integration itself, compiled for each length of the state
 function run_mass_model(u::State, dt::Real, time_range::AbstractVector, p, time_span, rng::AbstractRNG,
                         rate_E::Union{Nothing,AbstractVector}, rate_STN::Union{Nothing,AbstractVector},
-                        usual_rate_E) where {State<:SVector}
+                        resting_rate_E) where {State<:SVector}
     start_time = Float64(time_span[1])
     # The step number at which each output time is reached.
     output_steps = round.(Int, (time_range .- start_time) ./ dt)
@@ -192,7 +192,7 @@ function run_mass_model(u::State, dt::Real, time_range::AbstractVector, p, time_
     sqrt_dt = sqrt(dt)
     gate = noise_gate(p, dt, rng)
     thalamus = thalamic_input(p, dt, rng)
-    loop = basal_ganglia_loop(p, dt; usual_rate_E...)
+    loop = basal_ganglia_loop(p, dt; resting_rate_E...)
     next_output = 1
     if output_steps[1] == 0
         current[1] = mass_model_current(u, p)
@@ -203,7 +203,7 @@ function run_mass_model(u::State, dt::Real, time_range::AbstractVector, p, time_
     for step in 1:output_steps[end]
         rE = u[1]
         u = u + dt * mass_model_drift(u, p) + next_factor!(gate) * noise_step(State, p, sqrt_dt, rng)
-        p.cT == 0 || (u = add_thalamic_input(u, next_input!(thalamus), p, dt))
+        p.cT == 0 || (u = add_thalamic_input(u, next_input!(thalamus, rE), p, dt))
         p.cB == 0 || (u = subtract_loop_input(u, next_input!(loop, rE), p, dt))
         if step == output_steps[next_output]
             value = mass_model_current(u, p)
@@ -265,7 +265,7 @@ function fill_states!(states, u::State, dt::Real, steps_per_sample::Integer, p, 
         for _ in 1:steps_per_sample
             rE = u[1]
             u = u + dt * mass_model_drift(u, p) + next_factor!(gate) * noise_step(State, p, sqrt_dt, rng)
-            p.cT == 0 || (u = add_thalamic_input(u, next_input!(thalamus), p, dt))
+            p.cT == 0 || (u = add_thalamic_input(u, next_input!(thalamus, rE), p, dt))
             p.cB == 0 || (u = subtract_loop_input(u, next_input!(loop, rE), p, dt))
         end
         all(isfinite, u) || break       # blew up: the rest stays NaN

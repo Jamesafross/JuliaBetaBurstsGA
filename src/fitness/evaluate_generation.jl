@@ -91,7 +91,8 @@ The phenotype's `rates_penalty` with the `[fitness]` settings of this run, 0 if
 """
 function rates_penalty_of(phenotype::Phenotype; options = fitness_options)
     get(options, :rates_weight, 0.0) > 0 || return 0.0
-    return rates_penalty(phenotype.params; options.max_rate_E, options.max_rate_S, min_rate = get(options, :min_rate, 0.0))
+    return rates_penalty(phenotype.params; options.max_rate_E, options.max_rate_S, min_rate = get(options, :min_rate, 0.0),
+                         min_rate_E = get(options, :min_rate_E, 0.0), min_loop_gain = get(options, :min_loop_gain, 0.0))
 end
 
 """

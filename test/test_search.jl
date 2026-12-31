@@ -244,8 +244,10 @@ end
     fitness = fitness_from(stats)
     @test fitness["weights"] == [0.5, 1.0, 0.5, 0.7] && length(fitness["stats"]) == 4
     @test fitness["rates_weight"] == 1 && fitness["min_rate"] == 1
+    @test fitness["min_rate_E"] > 1 && fitness["min_loop_gain"] > 0        # newer still: today's, also for a run that has a floor
     # one that has the term but not the floor keeps its weight for the term
     @test (f = fitness_from(stats * "rates_weight = 2.0\n"); f["rates_weight"] == 2 && f["min_rate"] == 1)
+    @test (f = fitness_from(stats * "rates_weight = 1.0\nmin_rate = 0.5\n"); f["min_rate"] == 0.5 && f["min_rate_E"] > 1 && f["min_loop_gain"] > 0)
     # one that has them all is followed; the command line wins
     fitness = fitness_from(stats * "rates_weight = 0.0\nmin_rate = 0.0\n")
     @test fitness["weights"] == [1.0, 1.0, 1.0, 0.7] && fitness["rates_weight"] == 0 && fitness["min_rate"] == 0

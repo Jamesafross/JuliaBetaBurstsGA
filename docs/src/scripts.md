@@ -79,7 +79,7 @@ What still differs from the recordings we have:
 | `bfit score_meg_recordings [RUN]` | each MEG recording scored against the other recordings as if it were a model, next to the run's best phenotype: how good a fitness a real person gets (numpy, matplotlib) |
 | `bfit person_gates RUN [SUBJECTS]` | the node of a gated fit kept as it is, and the gate that suits each person of `subject_bursts` best: can one node be everyone? |
 | `bfit beta_share RUN` | which parameters give the node more or less beta out of its 1-48 Hz power, which sets burst amplitude; no simulation |
-| `bfit thalamus_sweep RUN [GATE_RUN] [SUBJECTS]` | a node with thalamic input instead of a gate: a grid of its strength and the node's damping, matched to each person and compared with their gate in GATE_RUN (default: RUN) |
+| `bfit thalamus_sweep RUN [GATE_RUN] [SUBJECTS]` | a node with thalamic input instead of a gate: a grid of its strength (of the loop, in a fit with one) and the node's damping, matched to each person and compared with their gate in GATE_RUN (default: RUN) |
 | `bfit basal_ganglia_fit RECORDINGS [NODE]` | recordings of STN and motor cortex ON and OFF medication: does more loss of dopamine in the basal ganglia loop explain OFF better than another drive to cortex? |
 | `bfit fitness_floor RUN` | a fit's fitness, term by term, next to that of a perfect node, of one half of the MEG against the other and of one person against another (no simulation) |
 | `bfit plot_violins [RUN] [GEN]` | violin plots by hand (numpy, matplotlib), of the last finished generation if a run or search is named; with a gate per recording, each recording next to its own trials; see `--help` |

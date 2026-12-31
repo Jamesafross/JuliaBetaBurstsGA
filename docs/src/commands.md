@@ -200,6 +200,10 @@ bfit thalamus_sweep Search_groups     # the same with thalamic input instead of 
 bfit bg search --search.settings_from=Search_fresh --gate.mode=off --thalamus.mode=per_recording --search.out_dir=Search_thalamus
 bfit thalamus_sweep Search_thalamus Search_fresh
 
+# the same with a loop: cortex also acts back on the thalamus, more strongly in some people
+bfit bg search --search.settings_from=Search_fresh --gate.mode=off --thalamus.mode=loop --search.out_dir=Search_loop
+bfit thalamus_sweep Search_loop Search_fresh
+
 # burst amplitude off? which parameters change the share of beta in the node's 1-48 Hz power (seconds, no simulation)
 bfit beta_share Search_groups
 
@@ -366,7 +370,9 @@ bfit plot_fitness GA_data_no_width
 # noise off, its beta should die away at no more than near_hopf_decay_rate (3) per second (src/model/near_hopf.jl).
 # [fitness] rates_weight (1) asks for plausible firing rates (column fire): I at least as fast as E, E at most max_rate_E
 # (10 Hz), S at most max_rate_S (20 Hz) and every population at least min_rate (1 Hz), each counted in doublings
-# (src/model/firing_rates.jl). restart.jl keeps
+# (src/model/firing_rates.jl). E has a higher floor of its own, min_rate_E, and the same term asks that input from other
+# regions can move E's rate: best_loop_gain (src/network/slow_loop.jl, the highest slow loop gain at couplings up to 10) of at least min_loop_gain adds nothing, no gain at all adds 1.
+# Both are worked out from the equations, for every node the screen draws and every candidate of the fit. restart.jl keeps
 # the run's value (0 for older runs), so start a new run folder to use it.
 # ΔI now starts at 1 (was 0.02), so start a new run folder: old chromosomes decode to other ΔI values.
 bfit main --output.out_dir=GA_data_e_beta

@@ -27,7 +27,7 @@ m(v) = \frac{1}{1 + e^{-(v - v_m)/k}}, \qquad h_\infty(v) = \frac{1}{1 + e^{(v -
 and 80 and 80 ms for GABA-B. ``x_T`` and ``x_R`` are noise with a time constant of 5 ms.
 
 The relay rate goes through two steps of 5 ms, is scaled to mean 0 and SD 1, and is added to the drive of E
-with strength ``c_T`` (`cT`), and to that of I with ``c_T / 2``. S gets none, and nothing goes back from the node to the thalamus.
+with strength ``c_T`` (`cT`), and to that of I with ``c_T / 2``. S gets none. By default nothing goes back from the node to the thalamus; [closing the loop](#Closing-the-loop) adds that.
 The pair has random numbers of its own, so the node's noise is the same with and without it. With `cT = 0`, the default, the
 node is exactly the one without it, down to the last bit.
 
@@ -40,7 +40,7 @@ and is compared with the same regions, those with long bursts (see [Slow gate on
 and the pair can be used together. Networks can't have either yet.
 The search's screen, which works from the equations, does not see the pair: it judges the node as if driven by its own noise alone.
 
-Only `cT` is fitted. The other parameters (`THALAMIC_PAIR` in `src/model/thalamic_pair.jl`) are fixed, because burst statistics can't
+Without a loop only `cT` is fitted. The other parameters (`THALAMIC_PAIR` in `src/model/thalamic_pair.jl`) are fixed, because burst statistics can't
 determine 18 more. They are one of 143 pairs, out of 3280 usable random ones, that made irregular bursts by themselves. So they are an example that works,
 not measured values.
 
@@ -69,6 +69,52 @@ input times 5 dampings (a factor on `ΔE`). Each person gets the best of these 5
 thalamus, while a loss may only mean that the node has to be fitted again. The column with the best damping and no thalamic input shows how much of a gain is
 not the thalamus.
 
+## Closing the loop
+
+With `--thalamus.mode=loop` cortex also acts back on the thalamus, as cells in layer 6 do. What arrives is E's rate `dL` ms earlier, relative to
+its usual one (`resting_rate_E`, without noise), after a synapse of 3 ms. It is a current ``c_L\, y`` onto T and ``r_L c_L\, y`` onto R:
+
+```math
+\tau_y \dot y = \frac{r_E(t - d_L)}{\bar r_E} - 1 - y
+```
+
+The mean of the cortical input counts as part of ``\eta_T`` and ``\eta_R``. The thalamic cells' T-type current answers to the size of the beta rhythm in E's rate even if
+its mean does not change, so strong beta calls up more thalamic bursts, which keep it strong. All of the conduction time is in `dL`, since only the
+round trip matters.
+
+    bfit bg search --search.settings_from=Search_fresh --gate.mode=off --thalamus.mode=loop --search.out_dir=Search_loop
+    bfit thalamus_sweep Search_loop Search_fresh
+
+Each recording or group has a loop strength of its own (`cL_1`, `cL_2`, ...). The rest is one value for all:
+
+| parameter | what | range | start |
+| --- | --- | --- | --- |
+| `cL_1`, `cL_2`, ... | strength of the loop, 0 is one-way | 0-8 | 1.5 |
+| `cT` | strength of the input to the node | 0.01-1.5 | 0.1 |
+| `rL` | current onto the reticular cells / onto the relay cells | 0-8 | 4 |
+| `dL` | round trip | 10-90 ms | 40 |
+| `τsT` | synapse of the relay cells onto the node, each of two stages | 1-12 ms | 10 |
+| `τhT` | recovery of the T-type current | 80-350 ms | 150 |
+| `τAT` | decay of GABA-A from reticular onto relay cells | 4-16 ms | 5 |
+
+Where the ranges come from is in `THALAMIC_LOOP_BOUNDS` ([src/types.jl](https://github.com/jamesafross/JuliaBetaBurstsGA/blob/main/src/types.jl)). With other time constants the relay rate has another
+mean and SD, so these are measured first, from two minutes of the pair alone (`relay_rate_of`). `cT` stays in SDs.
+
+`thalamus_sweep` on such a fit gives each person a loop strength, instead of a strength of the input. The best of 10 loop strengths, 5 dampings and no thalamic input is taken.
+
+What small tests on two damped nodes showed (not fits):
+
+- More loop strength gives longer bursts with a broad spectrum still: from 200 to 267 ms between strength 0 and 4. Above that beta becomes a clock,
+  which `beta_spread` in the fitness punishes.
+- A slower synapse onto the node makes bursts less tall for their duration. At bursts 38 ms longer than noise, amplitude above noise was 0.026 with `τsT` 10,
+  against 0.040 for 36 ms with 5 ms (55 people, 90th percentile: 37 ms and 0.023).
+- The T-type current's recovery sets how long beta stays strong: with 50 ms instead of 150 the envelope's similarity at 0.3 s fell from 0.055 to 0.014.
+- GABA-B's time constant made no difference between 40 and 200 ms per stage. So it is not fitted.
+- It worked for round trips of 40-60 ms, hardly at 24 or 80, and not at 14.
+- The input to the relay cells lengthens bursts, and that to the reticular cells holds this back.
+- The loop amplifies the bursts the pair makes by itself. With five other pairs, at one setting, it did little.
+- It has no memory over 1 s or more.
+
 ## What small tests showed
 
 - In 20 of those pairs, taking out the T-type current or GABA-B, or cutting the noise to 0.3 of its size, removed most of the bursting.
@@ -88,6 +134,7 @@ not the thalamus.
 - **Thalamic mean field:** Overwiening et al. (2024, *PLoS Comput Biol* 20:e1012262, [doi:10.1371/journal.pcbi.1012262](https://doi.org/10.1371/journal.pcbi.1012262))
   use adaptive exponential neurons, which burst in a sleep-like state. Here the cells are quadratic integrate-and-fire with a T-type current, and noise makes the bursts irregular.
 - **Corticothalamic loop:** in Freyer et al. (2011, *J Neurosci* 31:6353, [doi:10.1523/JNEUROSCI.6693-10.2011](https://doi.org/10.1523/JNEUROSCI.6693-10.2011)) cortex feeds back to
-  thalamus, and alpha bursts come from a subcritical Hopf bifurcation. Here there is no feedback.
+  thalamus, and alpha bursts come from a subcritical Hopf bifurcation, with noise in the relay cells that grows with the feedback. Here the loop is optional, the noise is
+  constant, and the pair bursts by itself.
 - **Bursts when awake:** in awake monkeys 17-27% of spikes in higher-order thalamic nuclei are in bursts, but under 4% in first-order ones
   (Ramcharan et al. 2005, *PNAS* 102:12236). So the mechanism is more plausible for some cortical regions than for others.

@@ -17,7 +17,7 @@ cmaes, search, sweep and the scripts).
 | `bursts.toml`     | `[bursts]` `[threshold]` `[hmm]` `[meg]`          | how bursts are found (HMM or threshold) and the MEG files |
 | `fitness.toml`    | `[fitness]`                                       | how burst statistics are scored against the MEG |
 | `gate.toml`       | `[gate]`                                          | the slow gate on the noise, and fitting one node with a gate per recording |
-| `thalamus.toml`   | `[thalamus]`                                      | input from a thalamic pair |
+| `thalamus.toml`   | `[thalamus]`                                      | input from a thalamic pair, one-way or in a loop |
 | `output.toml`     | `[output]` `[email]`                              | what each run saves, summary emails |
 | `cmaes.toml`      | `[cmaes]`                                         | CMA-ES (cmaes.jl) |
 | `search.toml`     | `[search]`                                        | screen, sweep, then CMA-ES (search.jl) |
