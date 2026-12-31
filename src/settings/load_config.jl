@@ -242,7 +242,7 @@ function ga_settings_from_config(cfg::AbstractDict; project_root::AbstractString
         solver_parameters = solver_parameters_from_config(cfg),
         sampling_rate     = cfg["solver"]["sampling_rate"],
         project_root      = project_root,
-        ga_data_dir       = joinpath(project_root, get(output, "out_dir", "GA_data")),
+        ga_data_dir       = path_in_project(project_root, get(output, "out_dir", "GA_data")),
         meg_data_dir      = meg_reference_dir(project_root, cfg),
         early_stop        = early_stop_from_config(cfg),
         mutation          = settings_from_section(cfg, "mutation", DEFAULT_MUTATION_SETTINGS),

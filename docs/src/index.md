@@ -27,8 +27,8 @@ One command, `bfit`, runs everything, from any folder:
     bfit test                     # the tests (bfit test model: only those of the model)
 
 Without installing it, `./run` in the project folder is the same command (`./run main`).
-It uses this folder's packages and every core, and paths such as `GA_data/Gen40` are always
-those in this folder.
+It uses this folder's packages and every core, and paths are always those in
+this folder. Runs are in `runs/` and are named without it: `GA_data/Gen40` is `runs/GA_data/Gen40`.
 
 Long runs go in the background, on three quarters of the cores and at low priority, and
 carry on when the terminal closes (Linux only):
@@ -104,7 +104,8 @@ Copyable examples of every command are in [Command examples](@ref); the tools ar
     docs/                  the documentation site
     dynamics/              drive-plane bifurcation analysis (its own environment)
     meg_data/              MEG reference statistics (not tracked)
-    GA_data/, CMAES_from_ga/, Sweep_data/, Network_fit/, ...   run output (not tracked)
+    runs/                  run output: GA_data/, CMAES_from_ga/, Search_*/, Network_fit/, ... (not tracked)
+    logs/                  logs and the output of background runs (not tracked)
 
 ## Building these docs
 

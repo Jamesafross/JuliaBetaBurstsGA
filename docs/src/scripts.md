@@ -75,6 +75,7 @@ What still differs from the recordings we have:
 | `bfit send_test_email` | send one test email with the `[email]` settings, to check the SMTP login before a long run |
 | `bfit rescore_phenotypes FILE.json ...` | score saved phenotypes again on the same fresh trials, to compare runs fairly |
 | `bfit compare_optimisers` | GA vs CMA-ES progress against computing time (numpy, matplotlib) |
+| `bfit move_runs [--dry-run]` | move runs at the top level of the project, from before `runs/`, into it, and old logs into `logs/` |
 | `bfit score_meg_recordings [RUN]` | each MEG recording scored against the other recordings as if it were a model, next to the run's best phenotype: how good a fitness a real person gets (numpy, matplotlib) |
 | `bfit person_gates RUN [SUBJECTS]` | the node of a gated fit kept as it is, and the gate that suits each person of `subject_bursts` best: can one node be everyone? |
 | `bfit beta_share RUN` | which parameters give the node more or less beta out of its 1-48 Hz power, which sets burst amplitude; no simulation |

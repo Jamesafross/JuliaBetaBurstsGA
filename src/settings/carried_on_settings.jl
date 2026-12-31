@@ -334,7 +334,7 @@ function run_looked_at(cfg::AbstractDict, program::AbstractString, project_root:
         return run_folder_of(path_in_project(project_root, first(given)))
     end
     program in (SCRIPTS_ABOUT_A_RUN..., "trial_noise.jl") || return nothing
-    return joinpath(project_root, cfg["output"]["out_dir"])
+    return path_in_project(project_root, cfg["output"]["out_dir"])
 end
 
 """
@@ -368,7 +368,7 @@ function carry_on_settings!(cfg::AbstractDict, program::AbstractString, project_
         return program == "rescore_phenotypes.jl" ? keep_node_of_run!(cfg, run_dir; args) :
                                                     keep_settings_of_run!(cfg, run_dir; args)
     end
-    out_dir = joinpath(project_root, cfg[section]["out_dir"])
+    out_dir = path_in_project(project_root, cfg[section]["out_dir"])
     saved = saved_settings(out_dir)
     saved === nothing || drop_removed_settings!(saved)      # an error if it used one of them
 

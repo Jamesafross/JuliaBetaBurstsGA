@@ -5,7 +5,7 @@
 #
 #   bfit cmaes [--cmaes.key=value ...]
 #
-# Output goes to CMAES_from_ga/ (settings in [cmaes] in config/ga/cmaes.toml):
+# Output goes to runs/CMAES_from_ga/ (settings in [cmaes] in config/ga/cmaes.toml):
 #   Gen<g>/Phenotype<i>/       one folder per phenotype, as in the GA
 #                              (Phenotype1 is the distribution mean when
 #                              [cmaes] evaluate_mean = true)
@@ -32,7 +32,7 @@ function cmaes_settings_from_config(cfg::AbstractDict; project_root::AbstractStr
     start_file = section["start"]
     if start_file == "ga_best"
         start_file = try
-            best_ga_phenotype_file(joinpath(project_root, "GA_data"))
+            best_ga_phenotype_file(path_in_project(project_root, "GA_data"))
         catch e
             e isa ArgumentError || rethrow()
             @warn "cmaes.start = \"ga_best\" but there is no finished GA generation in GA_data: " *

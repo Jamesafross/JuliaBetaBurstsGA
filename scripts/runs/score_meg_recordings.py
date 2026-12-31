@@ -118,7 +118,7 @@ def print_row(label, terms):
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("run", nargs="?", default="GA_data", help="GA run folder (default GA_data)")
-    run_dir = parser.parse_args().run
+    run_dir = run_folders.run_path(parser.parse_args().run)
     if not os.path.isfile(os.path.join(run_dir, "config_latest.toml")):
         raise SystemExit(f"no run in {run_dir} (no config_latest.toml). For a cloud run: cloud/gcp.sh pull")
 

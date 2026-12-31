@@ -153,13 +153,13 @@ echo "  $VM_LINE, using $(printf '%.0f' "$load") of $(nproc) CPUs"
 
 # ---- The GA runs -------------------------------------------------------------
 folders=()
-for folder in GA_data*_rec*/ GA_data*_pooled/; do [ -d "$folder" ] && folders+=("${folder%/}"); done
+for folder in {runs/,}GA_data*_rec*/ {runs/,}GA_data*_pooled/; do [ -d "$folder" ] && folders+=("${folder%/}"); done
 width=0
 for folder in "${folders[@]}"; do [ ${#folder} -gt "$width" ] && width=${#folder}; done
 
 output="$(latest_output per_recording.txt)"
-# the folders of the latest start, from its "... -> GA_data_pooled/  (watch: ...)" lines
-current=" $(sed -n 's/^  .* -> \(GA_data[^/]*\)\/ .*/\1/p' <<< "$output" | tr '\n' ' ')"
+# the folders of the latest start, from its "... -> runs/GA_data_pooled/  (watch: ...)" lines
+current=" $(sed -n 's/^  .* -> \(\(runs\/\)\{0,1\}GA_data[^/]*\)\/ .*/\1/p' <<< "$output" | tr '\n' ' ')"
 if [ -n "$output" ]; then
     program_state ga-runs.service
     heading "GA"

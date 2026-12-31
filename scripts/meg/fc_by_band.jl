@@ -54,7 +54,7 @@ end
 const DISTANCE_SCALE_MM = 40        # FC falls off roughly as exp(-distance / scale)
 
 in_project(path) = path_in_project(project_root, path)
-RUN_MODEL || logger_init(project_root; filename = "network_log.txt")
+RUN_MODEL || logger_init(joinpath(project_root, LOGS_FOLDER); filename = "network_log.txt")
 paths = filter(!startswith("--"), ARGS)
 data_dir = isempty(paths) ? in_project("meg_data/raw_data") : abspath(only(paths))
 out_dir = in_project("meg_data/fc_by_band")

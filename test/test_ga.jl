@@ -386,7 +386,7 @@ end
     @test length(nxt) == 4 && nxt[1].elite
     @test all(i -> isfile(joinpath(root, "GA_data", "generations", "Gen1", "Phenotype$i", "phenotype$i.json")), 1:4)
     @test isfile(joinpath(root, "GA_data", "generations", "Gen1", "gen_info.json"))
-    @test isfile(joinpath(root, "gen_info.json"))
+    @test isfile(joinpath(root, "GA_data", "gen_info.json"))
     @test filesize(joinpath(root, "GA_data", "generations", "Gen1", "violins.png")) > 10_000
     @test all(ph -> length(only(ph.objective_history)) == 3, pop)
     @test [sum(only(ph.objective_history)) for ph in pop if ph.fitness_history[1] < PENALTY_FITNESS] ≈

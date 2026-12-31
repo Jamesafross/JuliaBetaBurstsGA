@@ -70,7 +70,7 @@ n_silent(method) = sum(count(!isfinite, stats.duration) for stats in results[met
 println("recordings without bursts: HMM $(n_silent(:hmm)), threshold $(n_silent(:threshold))")
 println("time: HMM $(fmt(measure_time[:hmm])) s, threshold $(fmt(measure_time[:threshold])) s (first call, with compilation)")
 
-csv_path = joinpath(project_root, "burst_method_comparison.csv")
+csv_path = joinpath(mkpath(joinpath(project_root, RUNS_FOLDER)), "burst_method_comparison.csv")
 open(csv_path, "w") do io
     println(io, "file,row,method,duration_ms,rate_per_s,amplitude,interval_ms,fraction_bursting")
     for method in (:hmm, :threshold), (name, stats) in zip(names, results[method]), row in eachindex(stats.duration)

@@ -58,16 +58,15 @@ set_thalamus!(cfg["thalamus"]["mode"]; start_strength = cfg["thalamus"]["start_s
 const ga_settings = ga_settings_from_config(cfg; project_root)
 const sampling_rate = ga_settings.sampling_rate
 
-# Where the GA writes its generations ([output] out_dir, default GA_data; set it
+# Where the GA writes its generations ([output] out_dir, default runs/GA_data; set it
 # to run several GAs side by side, e.g. one per MEG recording) and where it
 # reads the MEG reference (one folder per burst method, see meg_reference_dir).
 const ga_data_dir  = ga_settings.ga_data_dir
 const meg_data_dir = ga_settings.meg_data_dir
 basename(PROGRAM_FILE) == "make_meg_reference.jl" || check_reference_settings(meg_data_dir, cfg)
 
-# The log goes in the repository folder for the usual GA_data run, and inside
+# The log goes in logs/ for the usual GA_data run, and inside
 # the output folder for any other, so runs side by side keep separate logs.
 # Scripts can set LOG_NAME before including this file (sweep.jl uses its own log)
-const log_dir = ga_data_dir == joinpath(project_root, "GA_data") ? project_root : ga_data_dir
-mkpath(log_dir)
+const log_dir = ga_data_dir == path_in_project(project_root, "GA_data") ? joinpath(project_root, LOGS_FOLDER) : ga_data_dir
 logger_init(log_dir; filename = @isdefined(LOG_NAME) ? LOG_NAME : "ga_log.txt")

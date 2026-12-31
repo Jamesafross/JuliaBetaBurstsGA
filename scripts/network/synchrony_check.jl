@@ -27,7 +27,7 @@
 #   chance     the raw signals with every region shifted in time, so nothing links them.
 #              Not a fair chance level once the network is locked: so regular a rhythm stays in step anyway
 #
-# Writes Network_data/synchrony_<timestamp>/: results.csv (one row per run or recording),
+# Writes runs/Network_data/synchrony_<timestamp>/: results.csv (one row per run or recording),
 # synchrony.png, network.toml and start_phenotype.txt.
 
 include(joinpath(@__DIR__, "..", "..", "src", "setup", "init_network.jl"))

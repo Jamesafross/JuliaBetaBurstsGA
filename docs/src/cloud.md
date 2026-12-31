@@ -127,7 +127,7 @@ method](@ref)): make it on your computer and `push` it first.
 The runs are a system service (`ga-runs`) on the VM, not tied to your SSH
 session, so you can switch your computer off. They start again whenever the
 VM boots, until you `halt` them. Output on the VM goes to
-`~/juliabetaburstsga/per_recording.txt` and `GA_data_rec<k>/console.txt` as
+`~/juliabetaburstsga/per_recording.txt` and `runs/GA_data_rec<k>/console.txt` as
 on your own machine.
 
 When `per_recording.jl` ends by itself (every run finished, after more than
@@ -146,7 +146,7 @@ To keep it on, `cloud/gcp.sh ssh` and `touch ~/ga_keep_on`.
 
     cloud/gcp.sh pull
 
-copies `GA_data_rec*/` and `GA_data_pooled/` from the VM into this folder, only the files that
+copies `GA_data_rec*/` and `GA_data_pooled/` from the VM into `runs/` here, only the files that
 changed, so it is quick to run often. The plotting scripts then work as
 usual (`bfit plot_fitness GA_data_rec1`, ...). Your local
 `GA_data_rec*/` are overwritten with the VM's newer files, so don't run the

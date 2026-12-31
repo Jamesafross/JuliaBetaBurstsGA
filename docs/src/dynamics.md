@@ -27,7 +27,7 @@ for the burst figures) and `--no-scan` (skip the slowest part, the burst
 scan across the Hopf). With 4 threads a full run takes about 15 minutes.
 The figures, `steady_states.txt`, `burst_stats_across_hopf.csv` and
 `summary.txt` (the numbers in words) are written to
-`dynamics_output/<phenotype file name>/`.
+`runs/dynamics_output/<phenotype file name>/`.
 
 The code is in `dynamics/src/`:
 

@@ -90,6 +90,7 @@ def main():
     parser.add_argument("--pick-ssim", type=float, metavar="S", default=0.0,
                         help="with --pick: also count the SSIM, at fc_ssim_weight S")
     args = parser.parse_args()
+    args.run = run_folders.run_path(args.run)
     if not os.path.isfile(os.path.join(args.run, "network.toml")):
         sys.exit(f"no network.toml in {args.run}: is it a network fit's folder?")
 

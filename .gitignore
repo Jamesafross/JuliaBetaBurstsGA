@@ -1,4 +1,8 @@
-# whole data directory
+# output of the runs (bin/bfit), and the logs
+/runs/
+/logs/
+
+# whole data directory (the folders below: runs from before runs/, see scripts/runs/move_runs.py)
 GA_data/
 GA_data_*/
 per_recording_pid.txt
@@ -100,7 +104,6 @@ Start_phenotype/
 
 # the copy of scripts/runs/clean_runs.py that cloud/gcp.sh clean puts on the VM
 scripts/.clean_runs_from_here.py
-/logs/
 person_gates_log.txt
 person_gates_log.txt.old
 thalamus_sweep_log.txt

@@ -36,7 +36,7 @@ Usage:
   bfit param_interactions Sweep_local
   bfit param_interactions Sweep_local --min-beta 0.6 --top 15
 
-Writes to --out (default associations/<sweep folder name>):
+Writes to --out (default runs/associations/<sweep folder name>):
   interactions.png   parameter × parameter shares (diagonal: alone), for duration, rate, amplitude and beta share
   shares.csv         alone and total share of each parameter for each statistic
   pairs.csv          share of each pair for each statistic
@@ -62,7 +62,7 @@ from sklearn.model_selection import KFold, cross_val_predict
 from sklearn.pipeline import make_pipeline
 from sklearn.feature_selection import SelectFromModel
 
-from param_associations import PARAMS, load_data
+from param_associations import PARAMS, load_data, run_folders
 
 STATS = ["duration", "num_bursts", "power", "peak_frequency", "beta_share", "decay_rate"]
 SHORT = {"duration": "duration", "num_bursts": "rate", "power": "amplitude", "peak_frequency": "main Hz",
@@ -174,14 +174,14 @@ def draw_shares(path, tables, r2, params, n_nodes):
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("sweep_dir", help="folder of a parameter sweep (programs/sweep.jl)")
-    ap.add_argument("--out", help="output folder (default associations/<sweep folder name>)")
+    ap.add_argument("--out", help="output folder (default runs/associations/<sweep folder name>)")
     ap.add_argument("--min-beta", type=float, default=0.5,
                     help="a node keeps its beta rhythm if its beta share is at least this and its main "
                          "frequency 13-30 Hz (default 0.5)")
     ap.add_argument("--top", type=int, default=10, help="pairs to print (default 10)")
     args = ap.parse_args()
-    sweep_dir = os.path.normpath(args.sweep_dir)
-    out = args.out or os.path.join("associations", os.path.basename(sweep_dir))
+    sweep_dir = run_folders.run_path(os.path.normpath(args.sweep_dir))
+    out = args.out or os.path.join(run_folders.run_path("associations"), os.path.basename(sweep_dir))
     os.makedirs(out, exist_ok=True)
 
     df, is_ga = load_data(sweep_dir)

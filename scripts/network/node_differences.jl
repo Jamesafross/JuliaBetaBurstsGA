@@ -17,7 +17,7 @@
 # than that. If only one pattern does well, it is that pattern and not the
 # differences as such.
 #
-# Writes Network_data/node_differences_<timestamp>/:
+# Writes runs/Network_data/node_differences_<timestamp>/:
 #   results.csv                one row per spread and pattern
 #   spread<s>_pattern<p>.jld2  connectivity matrices and each region's parameter value
 #   fc_matrices.png            beta AEC: one column per spread, one row per pattern

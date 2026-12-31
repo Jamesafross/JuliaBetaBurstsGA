@@ -299,7 +299,7 @@ def main():
     if len(a.inputs) > 1 or (a.inputs and a.ga_data):
         p.error("give one run folder")
     named = bool(a.inputs or a.ga_data)
-    a.ga_data = a.ga_data or (a.inputs[0] if a.inputs else "GA_data")
+    a.ga_data = run_folders.run_path(a.ga_data or (a.inputs[0] if a.inputs else "GA_data"))
     if named and not a.meg_only:
         if not os.path.isdir(a.ga_data):
             sys.exit(f"no folder {a.ga_data}")

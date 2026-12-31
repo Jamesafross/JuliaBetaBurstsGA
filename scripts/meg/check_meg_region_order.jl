@@ -28,7 +28,7 @@ using LinearAlgebra, Random, Parameters, Dates, MAT, DelimitedFiles, JSON3,
       ProgressMeter, Statistics, DSP, StatsBase, JLD2, TOML, Printf
 const project_root = normpath(joinpath(@__DIR__, "..", ".."))
 include(joinpath(project_root, "src", "load_code.jl"))
-logger_init(project_root; filename = "network_log.txt")
+logger_init(joinpath(project_root, LOGS_FOLDER); filename = "network_log.txt")
 
 data_dir = abspath(get(script_args(), 1, joinpath(project_root, "meg_data", "raw_data")))
 meg_settings = load_config()["meg"]

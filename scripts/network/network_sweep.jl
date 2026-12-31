@@ -33,7 +33,7 @@
 # column per fitness term, and violins of the best points.
 # The runs go in parallel on the Julia threads.
 #
-# Writes Network_data/sweep_<timestamp>/:
+# Writes runs/Network_data/sweep_<timestamp>/:
 #   summary.txt                the best points: vs the average MEG FC, vs each MEG recording, burst fits
 #   sweep_results.csv          one row per grid point, every measure
 #   network.toml               the settings used
@@ -65,7 +65,6 @@ config = network_config
 sweep = config["sweep"]
 # the GA's fitness; the network has no per-trial E-beta ratios, so no E-beta term (as network_fit.jl)
 const fitness_options = merge(fitness_options_from_config(burst_config), (; e_beta_weight = 0.0, near_hopf_weight = 0.0, rates_weight = 0.0))
-const PENALTY_FITNESS = 1e9   # fitness of a point without bursts, as in the GA (the plots skip these)
 base_params, phenotype_file = load_phenotype_parameters(project_path(config["model"]["phenotype"]))
 couplings, velocities = sweep["global_coupling"], sweep["conduction_velocity"]
 boosts = isempty(sweep["homotopic_boost"]) ? [config["connectome"]["homotopic_boost"]] : sweep["homotopic_boost"]

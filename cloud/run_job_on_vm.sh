@@ -29,7 +29,9 @@ console="${name}_console.txt"
 # (programs/sweep.jl has no network: it is told its phenotype by --sweep.center)
 if [[ "$args" != *"--model.phenotype"* && "$script" != programs/sweep.jl ]]; then
     latest=""
-    for gen_dir in $(ls -d GA_data_pooled/generations/Gen* 2> /dev/null | sort -V); do
+    pooled=runs/GA_data_pooled
+    [ -d "$pooled" ] || pooled=GA_data_pooled      # from before runs/
+    for gen_dir in $(ls -d "$pooled"/generations/Gen* 2> /dev/null | sort -V); do
         [ -f "$gen_dir/gen_info.json" ] && latest="$gen_dir"
     done
     [ -n "$latest" ] && args="--model.phenotype=$latest $args"

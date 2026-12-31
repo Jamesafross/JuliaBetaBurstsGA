@@ -31,7 +31,7 @@ Usage:
   bfit param_associations GA_data --gens 20-80
   bfit param_associations Sweep_data --out associations/sweep --top 8
 
-Writes to --out (default associations/<data folder name>): data.csv (one row
+Writes to --out (default runs/associations/<data folder name>): data.csv (one row
 per phenotype), spearman.csv, regression.csv, forest.csv, sobol.csv,
 heatmaps (spearman.png, regression.png, forest.png, sobol.png), one scatter
 grid per statistic (scatter_<stat>.png) and summary.txt.
@@ -56,6 +56,9 @@ import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 from matplotlib.colors import LinearSegmentedColormap
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "shared"))
+import run_folders
 
 # Same order as GA_PARAM_ORDER in src/types.jl
 PARAMS = ["σE", "σI", "τxE", "τxI", "κSEE", "κSIE", "κSEI", "κSII",
@@ -388,7 +391,7 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0],
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("data_dir", help="GA_data or a sweep folder (Sweep_data)")
-    ap.add_argument("--out", help="output folder (default associations/<data folder name>)")
+    ap.add_argument("--out", help="output folder (default runs/associations/<data folder name>)")
     ap.add_argument("--stats", nargs="+", default=list(STATS), choices=list(STATS),
                     help="burst statistics to analyse (default all)")
     ap.add_argument("--gens", help="GA only: generations to use, e.g. 10-80 (default all)")
@@ -403,8 +406,8 @@ def main():
     ap.add_argument("--alpha", type=float, default=0.05, help="FDR level for marking correlations")
     args = ap.parse_args()
 
-    data_dir = os.path.normpath(args.data_dir)
-    out = args.out or os.path.join("associations", os.path.basename(data_dir))
+    data_dir = run_folders.run_path(os.path.normpath(args.data_dir))
+    out = args.out or os.path.join(run_folders.run_path("associations"), os.path.basename(data_dir))
     os.makedirs(out, exist_ok=True)
 
     df, is_ga = load_data(data_dir, parse_gens(args.gens), dedupe=not args.no_dedupe)

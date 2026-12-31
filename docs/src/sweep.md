@@ -22,11 +22,11 @@ GA are fine here: the noise averages out over many phenotypes.
 sweep then takes the burst method, the number of populations, the gap junctions, the output signal and
 the fitness settings from that run, unless you give them.
 
-Output goes to `Sweep_data/` in the same layout as a GA generation
+Output goes to `runs/Sweep_data/` in the same layout as a GA generation
 (`Phenotype<i>/phenotype<i>.json` with a `status`, and the
 `pop_current_burst_*.txt` files), plus `design.csv` (the samples),
 `sweep_results.csv` (one row per phenotype: status, mean statistics,
-main frequency, beta share, decay rate, fitness, parameters) and `sweep_log.txt`. Stop it at any time and run the
+main frequency, beta share, decay rate, fitness, parameters) and `logs/sweep_log.txt`. Stop it at any time and run the
 same command again to carry on; changing the design settings needs a new
 `--sweep.out_dir`. By default every phenotype gets the same noise
 (`common_noise`), so differences come from the parameters.
@@ -38,7 +38,7 @@ re-evaluated elites merged) and uses each phenotype's mean over trials:
     bfit param_associations Sweep_data
     bfit param_associations GA_data --gens 20-80
 
-It writes to `associations/<folder>/`: Spearman rank correlations with FDR
+It writes to `runs/associations/<folder>/`: Spearman rank correlations with FDR
 (`spearman.png`), standardised regression on all parameters together
 (`regression.png`), random forest permutation importance (`forest.png`),
 first-order Sobol indices estimated from the sample (`sobol.png`), scatter
