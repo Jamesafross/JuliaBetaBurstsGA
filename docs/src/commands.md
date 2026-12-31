@@ -1,7 +1,8 @@
 # Command examples
 
 Install the `bfit` command once with `./install.sh` (or type `./run` instead of `bfit` in the project
-folder). It works from any folder; paths are those in the project folder. `bfit list` shows every
+folder). It works from any folder; paths are those in the project folder, and runs are
+named without the `runs/` they are in. `bfit list` shows every
 name, `bfit help NAME` how to use one. Put `bfit bg` in front of a long one to run it in the
 background (`bfit bg search ...`, then `bfit jobs`, `bfit log`, `bfit progress`, `bfit stop search`).
 
@@ -84,7 +85,7 @@ bfit plot_connectome --fit FC_fit_mica_mics_bold --top 4   # the 4 best of the w
 # how the model FC changes with the coupling G (one run per G, the GA's best phenotype)
 bfit fc_coupling_sweep 0,1,2,5,10,20,40 --model.phenotype=GA_data_pooled \
     --connectome.dir=data/connectome_mica_mics_schaefer100 --connectome.region_order=as_saved
-# -> FC_sweep/<time>/fc_sweep.png (matrices, r with the fMRI FC and mean FC against G) and fc_sweep.csv
+# -> runs/FC_sweep/<time>/fc_sweep.png (matrices, r with the fMRI FC and mean FC against G) and fc_sweep.csv
 
 # on the cloud VM, next to the GA runs (low priority, 8 threads)
 cloud/gcp.sh fc-fit            # MICA-MICs Schaefer 100 vs fMRI FC, from the pooled GA's best phenotype
@@ -264,8 +265,8 @@ bfit per_recording 10 --ga.num_trials=20     # 10 threads per run, options for e
 # pick the runs: pooled = all recordings pooled (GA_data_pooled/), rec<k> = recording k
 bfit per_recording pooled --ga.num_trials=96 --early_stop.first_trials=32
 bfit per_recording 8 pooled rec2              # two runs, 8 threads each
-tail -f GA_data_rec1/console.txt
-# stop all: Ctrl-C, or kill the PID it prints (also in per_recording_pid.txt)
+tail -f runs/GA_data_rec1/console.txt
+# stop all: Ctrl-C, or kill the PID it prints (also in logs/per_recording_pid.txt)
 # keep it going after logging out: tmux/screen, or
 bfit bg per_recording        # then bfit log, bfit stop per_recording
 
@@ -287,19 +288,29 @@ fitness is not on the same scale as the pooled run's.
 
 ## Where a run's files go
 
+Every run writes to a folder in `runs/`, and is named without it: `--search.out_dir=Search_three` writes to
+`runs/Search_three`, and `bfit plot_fitness Search_three` reads it. The logs (`search_log.txt`, ...) are in
+`logs/`. Runs from before 31 Dec 2026 are at the top level of the project. They are still found and carried
+on there; to put them in `runs/` too:
+
+```bash
+bfit move_runs --dry-run    # only show what would move
+bfit move_runs              # leaves out a run that is in use
+```
+
 Each run folder (GA_data, GA_data_rec1, CMAES_from_ga, Network_fit, ...) keeps
 its generations in a `generations/` subfolder, so the run's own files
 (progress.csv, ga_log.txt, configs, plots) are easy to see:
 
 ```text
-GA_data/
+runs/GA_data/
   progress.csv  fitness.png  config_latest.toml  ...
   generations/Gen1/  generations/Gen2/  ...
 ```
 
 Runs saved before this have `GA_data/Gen1` etc. directly: they are still read
 (restart, plots, `--model.phenotype=GA_data/Gen70`), new generations go in
-`generations/`. To tidy an old run: `mkdir GA_data/generations && mv GA_data/Gen* GA_data/generations/`.
+`generations/`. To tidy an old run: `cd runs && mkdir GA_data/generations && mv GA_data/Gen* GA_data/generations/`.
 
 ## Cleaning up old runs
 

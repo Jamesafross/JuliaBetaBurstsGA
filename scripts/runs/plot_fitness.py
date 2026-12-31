@@ -135,7 +135,7 @@ def split_inputs(inputs):
         inputs = inputs[:-1]
     short_names = {"GA": "GA_data", "CMAES": "CMAES_from_ga", "CMA-ES": "CMAES_from_ga"}
     run_dirs = [short_names.get(name.upper(), name) for name in inputs] or ["GA_data"]
-    return [folder for run_dir in run_dirs for folder in run_folders.search_runs(run_dir)], last_gen
+    return [folder for run_dir in run_dirs for folder in run_folders.search_runs(run_folders.run_path(run_dir))], last_gen
 
 
 def generation_folders(run_dir, first_gen, last_gen):

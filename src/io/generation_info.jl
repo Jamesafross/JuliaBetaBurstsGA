@@ -1,6 +1,6 @@
 # Per-generation JSON summaries of the best phenotypes:
 #   GA_data/generations/Gen<g>/gen_info.json  - this generation's top phenotypes
-#   <project>/gen_info.json       - one entry appended per generation
+#   GA_data/gen_info.json                    - one entry appended per generation
 
 """
     top_phenotype_info(phenotype, index; with_params = false) -> Dict
@@ -49,15 +49,15 @@ function save_generation_info(gen::Int,
 end
 
 """
-    save_gen_summary(gen, project_dir, top_min, idx_min, top_mean, idx_mean,
+    save_gen_summary(gen, run_dir, top_min, idx_min, top_mean, idx_mean,
                      stagnation, mutation_strength, mutation_rate)
 
 Append this generation's entry (top phenotypes, stagnation count and
-mutation settings) to the JSON array in `project_dir/gen_info.json`. If the
+mutation settings) to the JSON array in `run_dir/gen_info.json`. If the
 file can't be read it is started again, with a warning in the log.
 """
 function save_gen_summary(gen::Int,
-                          project_dir::AbstractString,
+                          run_dir::AbstractString,
                           top_min::Phenotype,
                           idx_min::Int,
                           top_mean::Union{Nothing, Phenotype},
@@ -73,7 +73,7 @@ function save_gen_summary(gen::Int,
         "top_min"           => top_phenotype_info(top_min, idx_min),
         "top_mean"          => top_mean_info(top_mean, idx_mean),
     )
-    out_path = joinpath(project_dir, "gen_info.json")
+    out_path = joinpath(run_dir, "gen_info.json")
 
     entries = Any[]
     if isfile(out_path)

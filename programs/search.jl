@@ -1,6 +1,6 @@
 # Find a node that fits the MEG without a GA: screen random nodes from the equations, simulate the
 # best ones briefly, then run CMA-ES from the best few. Or give it a node, and it goes straight
-# to CMA-ES. Settings: [search] of config/ga (with [sweep] and [cmaes]); output in Search_data/.
+# to CMA-ES. Settings: [search] of config/ga (with [sweep] and [cmaes]); output in runs/Search_data/.
 #
 #   bfit search --search.settings_from=RUN          everything, with the settings of an earlier run
 #   bfit search --search.start=RUN_OR_PHENOTYPE     only CMA-ES, from that node

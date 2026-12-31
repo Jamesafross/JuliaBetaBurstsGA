@@ -1,4 +1,4 @@
-# The GA's log file (ga_log.txt): timestamped messages from the GA, and
+# The log file (logs/ga_log.txt for the GA): timestamped messages from the GA, and
 # Julia's own @info/@warn messages, which would otherwise clutter the
 # terminal.
 
@@ -8,13 +8,14 @@ const LOGFILE = Ref{Union{Nothing,String}}(nothing)
 const LOGLOCK = ReentrantLock()   # threads may log at the same time
 
 """
-    logger_init(project_root; filename = "ga_log.txt") -> path
+    logger_init(folder; filename = "ga_log.txt") -> path
 
-Start logging to `project_root/filename`, moving an old log to
+Start logging to `folder/filename`, moving an old log to
 `<filename>.old`, and send Julia's logging (from packages too) there.
 """
-function logger_init(project_root::AbstractString; filename = "ga_log.txt")
-    logfile = normpath(joinpath(project_root, filename))
+function logger_init(folder::AbstractString; filename = "ga_log.txt")
+    mkpath(folder)
+    logfile = normpath(joinpath(folder, filename))
     isfile(logfile) && mv(logfile, logfile * ".old"; force = true)
     LOGFILE[] = logfile
     global_logger(SimpleLogger(open(logfile, "a"), Logging.Info))

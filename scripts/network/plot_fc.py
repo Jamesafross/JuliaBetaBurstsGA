@@ -110,7 +110,7 @@ DEFAULT_FIT_DIRS = ["Network_fit", "Pipeline_network_fit", "FC_fit"]
 def find_fit_dir(gen):
     """The default fit folder that has generation `gen` (the most recently
     written one if several do), or None."""
-    candidates = [d for d in DEFAULT_FIT_DIRS if os.path.isdir(run_folders.generation_dir(d, gen))]
+    candidates = [d for d in map(run_folders.run_path, DEFAULT_FIT_DIRS) if os.path.isdir(run_folders.generation_dir(d, gen))]
     if not candidates:
         return None
     return max(candidates, key=lambda d: os.path.getmtime(run_folders.generation_dir(d, gen)))
@@ -234,6 +234,7 @@ def main():
         if args.fit_dir is None:
             sys.exit(f"no Gen{args.gen} in {' or '.join(DEFAULT_FIT_DIRS)}; give the folder with --fit-dir")
         print(f"Using {args.fit_dir}")
+    args.fit_dir = run_folders.run_path(args.fit_dir)
     gen_dir = run_folders.generation_dir(args.fit_dir, args.gen)
     if not os.path.isdir(gen_dir):
         sys.exit(f"no folder {gen_dir}")

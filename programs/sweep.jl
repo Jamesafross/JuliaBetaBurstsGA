@@ -1,7 +1,7 @@
 # Parameter sweep: evaluate many phenotypes sampled across the parameter
 # bounds (Latin hypercube by default) with no selection, to see how each
 # parameter affects the burst statistics. Settings are in [sweep] of
-# config/ga; output goes to Sweep_data/ in the same layout as a GA
+# config/ga; output goes to runs/Sweep_data/ in the same layout as a GA
 # generation. Rerun the same command to resume a stopped sweep.
 #
 #   bfit sweep [--sweep.key=value ...]

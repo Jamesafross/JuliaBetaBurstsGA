@@ -323,7 +323,7 @@ def main():
     p.add_argument("--out", help="output file")
     args = p.parse_args()
     if args.fit:
-        plot_top(args.fit, args.top, args.out)
+        plot_top(run_folders.run_path(args.fit), args.top, args.out)
     elif args.folder:
         plot_connectome(args.folder, args.out)
     else:

@@ -135,7 +135,7 @@ else
     report(table_row("MEG", meg_bursts, variance_shares(last(last(spectra)))))
 end
 nodes = Pair{String,MassModelParameters}["fitted node" => params]
-ga_dir = joinpath(project_root, "GA_data_pooled")
+ga_dir = project_path("GA_data_pooled")
 if isdir(ga_dir) && latest_generation(ga_dir) !== nothing
     ga_params, ga_file = load_phenotype_parameters(ga_dir)
     report("GA node: $(relpath(ga_file, project_root))")

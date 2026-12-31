@@ -43,7 +43,7 @@ save its state as a readable JSON file.
   (`generation_seed`), so CMA-ES ranks candidates on the same trials;
 - early stopping (`[early_stop]`), see below;
 - the reports: `Gen<g>/summary.txt`, `Gen<g>/violins.png`,
-  `Gen<g>/gen_info.json`, `progress.csv` and a log (`cmaes_log.txt`).
+  `Gen<g>/gen_info.json`, `progress.csv` and a log (`logs/cmaes_log.txt`).
 
 ## Settings (`[cmaes]` in `config/ga/cmaes.toml`)
 

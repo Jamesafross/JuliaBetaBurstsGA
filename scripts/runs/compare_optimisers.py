@@ -22,9 +22,13 @@ import argparse
 import csv
 import math
 import os
+import sys
 
 import matplotlib.pyplot as plt
 import numpy as np
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "shared"))
+import run_folders
 
 PENALTY = 1e8  # penalty fitness is 1e9; anything above this counts as failed
 
@@ -50,8 +54,10 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--ga", default="GA_data", help="GA output folder")
     parser.add_argument("--cmaes", default="CMAES_from_ga", help="CMA-ES output folder")
-    parser.add_argument("--out", default="compare_optimisers.png", help="figure to save")
+    parser.add_argument("--out", default=os.path.join("runs", "compare_optimisers.png"), help="figure to save")
     args = parser.parse_args()
+    args.ga, args.cmaes = run_folders.run_path(args.ga), run_folders.run_path(args.cmaes)
+    os.makedirs(os.path.dirname(os.path.abspath(args.out)), exist_ok=True)
 
     runs = []  # (label, colour, progress, solid column, dotted column)
     if os.path.isfile(os.path.join(args.ga, "progress.csv")):

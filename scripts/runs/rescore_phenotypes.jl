@@ -21,7 +21,7 @@ isempty(paths) && error("usage: bfit rescore_phenotypes FILE.json [FILE.json ...
 
 solver_parameters = ga_settings.solver_parameters
 rescore_seed = hash(("rescore", cfg["ga"]["seed"]))   # different from every generation's noise
-out_dir = joinpath(project_root, "Rescore_data")
+out_dir = path_in_project(project_root, "Rescore_data")
 stats = fitness_options_term_names()
 println("Rescoring $(length(paths)) phenotypes on the same $(solver_parameters.num_trials) trials × ",
         "$(fmt(trial_seconds(solver_parameters))) s of fresh noise")

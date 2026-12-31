@@ -6,7 +6,7 @@
 # Settings are in config/network, e.g.
 #   bfit network_single --model.phenotype=GA_data/generations/Gen40 --coupling.global_coupling=2
 #
-# Writes Network_data/run_<timestamp>/:
+# Writes runs/Network_data/run_<timestamp>/:
 #   simulation.jld2            regions × time output, labels, parameters
 #   connectivity.jld2          AEC and burst-coincidence matrices (and the MEG ones if available)
 #   burst_stats.csv            per-region burst duration, amplitude, rate, interval, fraction bursting

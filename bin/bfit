@@ -28,7 +28,7 @@
 #   bfit julia                   a Julia prompt with the project's packages
 #   bfit where                   the project folder
 #
-# Paths such as GA_data/Gen40 are in the project folder; give your own files as absolute paths or ~/...
+# Runs are in runs/, and are named without it: GA_data/Gen40 is runs/GA_data/Gen40. Other paths are in the project folder; give your own files as absolute paths or ~/...
 
 set -euo pipefail
 
@@ -96,12 +96,18 @@ list_scripts() {
 
 # --- generations of the GA in GA_data -----------------------------------------------------
 
+# Where run $1 is: in runs/, or still at the top level, from before runs/ (as path_in_project in src/settings/project_paths.jl).
+run_folder() {
+    if [[ -e "$repo_dir/$1" && ! -e "$repo_dir/runs/$1" ]]; then echo "$repo_dir/$1"; else echo "$repo_dir/runs/$1"; fi
+}
+ga_folder="$(run_folder GA_data)"
+
 # GA_data/generations/Gen<g>, or the old GA_data/Gen<g>.
 generation_folder() {
-    if [[ -d "$repo_dir/GA_data/Gen$1" && ! -d "$repo_dir/GA_data/generations/Gen$1" ]]; then
-        echo "$repo_dir/GA_data/Gen$1"
+    if [[ -d "$ga_folder/Gen$1" && ! -d "$ga_folder/generations/Gen$1" ]]; then
+        echo "$ga_folder/Gen$1"
     else
-        echo "$repo_dir/GA_data/generations/Gen$1"
+        echo "$ga_folder/generations/Gen$1"
     fi
 }
 
@@ -110,12 +116,12 @@ generation_folder() {
 # run (same rule as src/io/generation_folders.jl).
 latest_generation() {
     local dir number latest=""
-    if [[ -f "$repo_dir/GA_data/progress.csv" ]]; then
-        latest="$(tail -n 1 "$repo_dir/GA_data/progress.csv" | cut -d, -f1)"
+    if [[ -f "$ga_folder/progress.csv" ]]; then
+        latest="$(tail -n 1 "$ga_folder/progress.csv" | cut -d, -f1)"
         [[ "$latest" =~ ^[0-9]+$ && -f "$(generation_folder "$latest")/gen_info.json" ]] && { echo "$latest"; return; }
         latest=""
     fi
-    for dir in "$repo_dir"/GA_data/generations/Gen*/ "$repo_dir"/GA_data/Gen*/; do
+    for dir in "$ga_folder"/generations/Gen*/ "$ga_folder"/Gen*/; do
         [[ -f "$dir/gen_info.json" ]] || continue
         number="${dir%/}"; number="${number##*/Gen}"
         [[ "$number" =~ ^[0-9]+$ ]] || continue
@@ -127,7 +133,7 @@ latest_generation() {
 # A finished generation from "70" or "latest".
 finished_generation() {
     if [[ "$1" == latest ]]; then
-        latest_generation || fail "no finished generation in $repo_dir/GA_data"
+        latest_generation || fail "no finished generation in $ga_folder"
     elif [[ -f "$(generation_folder "$1")/gen_info.json" ]]; then
         echo "$1"
     else

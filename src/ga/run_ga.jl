@@ -144,7 +144,7 @@ function run_ga!(population::Vector{Phenotype}, generations, settings;
         update_progress!(progress_state, top_min; tol = mutation.improvement_tol)
         mutation_rate, mutation_strength = mutation_for_stagnation(progress_state.stagnation, mutation)
 
-        save_gen_summary(gen, settings.project_root, top_min, idx_min, top_mean, idx_mean,
+        save_gen_summary(gen, settings.ga_data_dir, top_min, idx_min, top_mean, idx_mean,
                          progress_state.stagnation, mutation_strength, mutation_rate)
         save_generation_info(gen, gen_dir, top_min, idx_min, top_mean, idx_mean)
 

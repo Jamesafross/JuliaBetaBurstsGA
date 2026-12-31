@@ -70,6 +70,10 @@ Any setting can be overridden on the command line without editing the file:
 
     bfit main --ga.population_size=200 --solver.trial_duration_ms=80000
 
+Every run writes to its own folder in `runs/`, and is named without it: `GA_data` is
+`runs/GA_data`. The logs are in `logs/`. `bfit move_runs` moves runs from before that, which were
+at the top level (they are found there too).
+
 The defaults are threshold bursts, a node of three populations (E, I and S) and gap junctions
 between inhibitory cells only. For the defaults before 29 Dec 2026 (HMM bursts, E and I only, every
 gap junction), add `--preset=old`:
@@ -77,7 +81,7 @@ gap junction), add `--preset=old`:
     bfit main --preset=old
 
 Each run saves the config it actually used (overrides and defaults included)
-to `GA_data/config_<timestamp>.toml` and `GA_data/config_latest.toml`.
+to `runs/GA_data/config_<timestamp>.toml` and `runs/GA_data/config_latest.toml`.
 
 Settings for one machine (email addresses, run sizes on a server) go in
 `config.local.toml` in the repository folder, not in `config/` itself. It

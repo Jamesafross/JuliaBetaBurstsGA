@@ -106,12 +106,12 @@ with `--section.key=value`). The burst settings come from `[bursts]`, `[threshol
   right names on the rows, similarity falls with distance, homotopic AEC is
   high, alpha is strongest at the back and beta near the sensorimotor cortex. `"nottingham"` is the order of Gong et al.
   (2009), which the Nottingham group's published AAL78 code uses.
-- `network.jl` writes `Network_data/run_<time>/`: `summary.txt`,
+- `network.jl` writes `runs/Network_data/run_<time>/`: `summary.txt`,
   `connectivity.png` (structure, model and MEG matrices), `burst_stats.csv`
   per region, and the simulation and matrices as `.jld2`.
 - `scripts/network/network_sweep.jl` runs every `[sweep]` combination of global
   coupling, velocity and, if given, homotopic boost (shorter runs, grid points in parallel) and writes
-  `Network_data/sweep_<time>/` (below). `[sweep] num_trials` runs each
+  `runs/Network_data/sweep_<time>/` (below). `[sweep] num_trials` runs each
   point several times on different noise and averages the FC matrices.
 
 | in the sweep folder | what it is |
@@ -289,7 +289,7 @@ The networks of a generation are simulated in parallel (one thread each),
 then each goes through the HMM. Rerunning the same command (which keeps the parameters that are not fitted as they were at the start) carries on from
 the last finished generation; give a new `--fit.out_dir` for a fresh run.
 
-Output in `Network_fit/`: `Gen<g>/Phenotype<i>/` (per-region burst
+Output in `runs/Network_fit/`: `Gen<g>/Phenotype<i>/` (per-region burst
 statistics, `phenotype<i>.json`, `network<i>.json` with every fitted value),
 `Gen<g>/summary.txt`, `Gen<g>/violins.png` (the best 5 candidates' burst
 statistics, regions pooled, next to the MEG), `progress.csv`, and the CMA-ES
@@ -467,7 +467,7 @@ Every candidate is compared with the structure by all three measures and
 with the MEG AEC (Pearson and Spearman) whatever is fitted; these are in
 `network<i>.json` (`similarity`), the log and `progress.csv`
 (`best_structure_pearson`, `best_structure_spearman`,
-`best_structure_eigenmodes`, `best_meg_pearson`). Output in `FC_fit/`, with
+`best_structure_eigenmodes`, `best_meg_pearson`). Output in `runs/FC_fit/`, with
 the same layout as `Network_fit/` (no burst statistics or violins), plus
 `structure.csv` and `fc_target.txt`. Rerunning carries on; a new
 `--fc_fit.out_dir` starts afresh.

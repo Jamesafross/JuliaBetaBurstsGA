@@ -20,7 +20,7 @@
 # Good candidates are the parameters near the top (the FC stays) whose burst numbers are not
 # near 0. Two that change the statistics in the same proportions do the same job.
 #
-# Writes Network_data/regional_parameter_check_<timestamp>/results.csv and the settings used.
+# Writes runs/Network_data/regional_parameter_check_<timestamp>/results.csv and the settings used.
 
 include(joinpath(@__DIR__, "..", "..", "src", "setup", "init_network.jl"))
 
