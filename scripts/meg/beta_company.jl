@@ -17,6 +17,11 @@
 #   shift         beta's mean frequency in the strongest quarter of the windows minus the weakest quarter (Hz)
 # all minus the same in 5 phase-shuffled copies of the signal, so noise with the same spectrum gives 0 on average.
 #
+# All of it is measured twice. An alpha rhythm that waxes and wanes spreads into the 9 and 13 Hz bins, and at
+# 11 Hz gives a "with low" of about 0.1 and a "shift" of about -0.2 Hz by itself, with a steady beta. So the
+# second set stays away from alpha: beta is 17-30 Hz (its halves 17-22 and 25-30 Hz) and low is 3-6 Hz. Made-up
+# signals in which only alpha changes give 0 there. Trust that set for "with low" and "shift".
+#
 # Each subject gets the mean over their regions. Muscle activity raises 33-45 Hz (and some beta), so
 # "with high" alone does not prove a shared input; "with low" is not affected by it.
 # Saves meg_data/subjects/<name of DATA_DIR>/beta_company.csv. Needs a minute or two and no simulation.
@@ -38,7 +43,7 @@ rows = map(files, names) do file, name
     usable = [all(isfinite, column) for column in eachcol(values)]
     any(usable) || error("$name: no usable regions")
     row = vec(mean(values[:, usable]; dims = 2))
-    println("  $(rpad(name, 12)) ", join(("$title $(round(value; digits = 3))" for (title, value) in zip(COMPANY, row)), ", "))
+    println("  $(rpad(name, 12)) within beta $(round(row[1]; digits = 3)), away from alpha $(round(row[1 + length(COMPANY)]; digits = 3))")
     flush(stdout)
     row
 end
@@ -46,7 +51,7 @@ table = reduce(hcat, rows)
 
 out_dir = mkpath(joinpath(project_root, "meg_data", "subjects", basename(data_dir)))
 open(joinpath(out_dir, "beta_company.csv"), "w") do io
-    println(io, "subject,within_beta,with_low,with_high,shift_hz")
+    println(io, join(["subject"; [title * bands.column for bands in BAND_SETS for title in ("within_beta", "with_low", "with_high", "shift_hz")]], ","))
     foreach((name, row) -> println(io, join([name; row], ",")), names, rows)
 end
 
@@ -61,9 +66,10 @@ end
 have = [haskey(excess, name) for name in names]
 
 println("\nOver the $(length(files)) subjects (mean over the regions, minus noise with the same spectrum):")
-println(rpad("", 14), join(lpad.(["10%", "median", "90%", "above 0"], 9)), count(have) > 2 ? "   rank r with burst duration above noise" : "")
-for (k, title) in enumerate(COMPANY)
-    values = table[k, :]
+for (set, bands) in enumerate(BAND_SETS), (k, title) in enumerate(COMPANY)
+    k == 1 && println("\n", bands.name, "\n", rpad("", 14), join(lpad.(["10%", "median", "90%", "above 0"], 9)),
+                      count(have) > 2 ? "   rank r with burst duration above noise" : "")
+    values = table[(set - 1) * length(COMPANY) + k, :]
     cells = [string.(round.(quantile(values, (0.1, 0.5, 0.9)); digits = 3))...; "$(count(>(0), values))/$(length(values))"]
     r = count(have) > 2 ? string(round(corspearman(values[have], [excess[name] for name in names[have]]); digits = 2)) : ""
     println(rpad(title, 14), join(lpad.(cells, 9)), "   ", r)

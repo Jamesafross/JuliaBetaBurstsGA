@@ -8,7 +8,7 @@
 #
 # The pair is one fixed parameter set, `THALAMIC_PAIR`, picked from 4000 random ones because it bursts irregularly by
 # itself and gives a damped node MEG-like bursts. It is an example, not a measurement. Only the
-# strength of its input, `cT`, is fitted: burst statistics can't pin down 18 more parameters.
+# strength of its input, `cT` (or one per recording), is fitted: burst statistics can't pin down 18 more parameters.
 #
 # Sources and differences are in docs/src/thalamus.md.
 
@@ -116,28 +116,56 @@ end
 # Its strength in a fit
 # ---------------------------------------------------------------------------
 
-"""The strength of the thalamic input a node starts a fit with if it had none, or `nothing` if it is not fitted. Set with `set_thalamus!`."""
-const START_THALAMUS = Ref{Union{Nothing,Float64}}(nothing)
+"""
+The strengths of the thalamic input a node starts a fit with if it had none: one, or one per recording. Empty if it is
+not fitted. Set with `set_thalamus!`.
+"""
+const START_THALAMUS = Ref{Vector{Float64}}([])
+
+"""Whether every recording has a strength of its own (`[thalamus] mode = "per_recording"`)."""
+const THALAMUS_PER_RECORDING = Ref(false)
 
 """
-    set_thalamus!(mode; start_strength = 0.4)
+    set_thalamus!(mode; start_strength = 0.4, recordings = 3, start_strengths = [0.1])
 
-Whether a fit has the thalamic pair: `"off"`, or `"pair"`, which gives the strength of its input, `cT`, a gene.
-Call `set_populations!` and `set_noise_gate!` first.
+Whether a fit has the thalamic pair: `"off"`; `"pair"`, which gives the strength of its input, `cT`, a gene; or
+`"per_recording"`, with a strength for each of `recordings` recordings (`cT_1`, `cT_2`, ...), which start at `start_strengths` (one
+for all, or one each). Call `set_populations!` and `set_noise_gate!` first.
 """
-function set_thalamus!(mode::AbstractString; start_strength::Real = 0.4)
-    mode in ("off", "pair") || throw(ArgumentError("unknown thalamus mode \"$mode\""))
-    delete!(PARAM_BOUNDS, :cT)
-    START_THALAMUS[] = nothing
-    mode == "off" && return nothing
-    PARAM_BOUNDS[:cT] = THALAMIC_STRENGTH_BOUNDS
+function set_thalamus!(mode::AbstractString; start_strength::Real = 0.4, recordings::Integer = 3, start_strengths = [0.1])
+    mode in ("off", "pair", "per_recording") || throw(ArgumentError("unknown thalamus mode \"$mode\""))
+    foreach(name -> is_thalamus_param(name) && delete!(PARAM_BOUNDS, name), collect(keys(PARAM_BOUNDS)))
+    THALAMUS_PER_RECORDING[] = mode == "per_recording"
+    START_THALAMUS[] = mode == "off" ? [] : mode == "pair" ? [start_strength] :
+                       [start_strengths[min(k, end)] for k in 1:recordings]
+    mode == "off" && return thalamus_params()
+    foreach(name -> PARAM_BOUNDS[name] = name == :cT ? THALAMIC_STRENGTH_BOUNDS : RECORDING_STRENGTH_BOUNDS, thalamus_params())
     PARAM_BOUNDS[:ΔE] = (TWO_POPULATION_BOUNDS[:ΔE][1], GATED_ΔE_MAX)     # damped nodes, as with a gate
-    return START_THALAMUS[] = Float64(start_strength)
+    return thalamus_params()
 end
 
-"""The parameter of the thalamic input, if it is fitted."""
-thalamus_params() = START_THALAMUS[] === nothing ? () : (:cT,)
+"""The parameters of the thalamic input that are fitted: none, `(:cT,)`, or `(:cT_1, :cT_2, ...)`."""
+thalamus_params() = THALAMUS_PER_RECORDING[] ? Tuple(Symbol("cT_", k) for k in eachindex(START_THALAMUS[])) :
+                    isempty(START_THALAMUS[]) ? () : (:cT,)
 
-"""`params` with the thalamic input that nodes have in this fit: their own, the start value if they had none, or none at all."""
-with_thalamus_of_fit(params) = START_THALAMUS[] === nothing ? MassModelParameters(params; cT = 0.0) :
-    params.cT == 0 ? MassModelParameters(params; cT = START_THALAMUS[]) : params
+"""Whether `name` is a strength of the thalamic input (`cT`, `cT_2`, ...)."""
+is_thalamus_param(name::Symbol) = occursin(r"^cT(_\d+)?$", string(name))
+
+"""The strength that the parameter `name` (one of `thalamus_params`) starts a fit with."""
+start_strength(name::Symbol) = START_THALAMUS[][name == :cT ? 1 : parse(Int, chopprefix(string(name), "cT_"))]
+
+"""`params` with a strength of the thalamic input per recording. `cT` becomes their mean, for anything that simulates the node without a recording in mind."""
+with_strengths(params, strengths) =
+    MassModelParameters(params; cTs = Tuple(Float64.(strengths)), cT = mean(Float64.(strengths)))
+
+"""
+`params` with the thalamic input that nodes have in this fit: their own, the start value if they had none, or none at
+all. With a strength per recording, a node with only one gets that for all.
+"""
+function with_thalamus_of_fit(params)
+    starts = START_THALAMUS[]
+    isempty(starts) && return MassModelParameters(params; cT = 0.0, cTs = ())
+    THALAMUS_PER_RECORDING[] || return MassModelParameters(params; cT = params.cT == 0 ? only(starts) : params.cT, cTs = ())
+    length(params.cTs) == length(starts) && return params
+    return with_strengths(params, params.cT == 0 ? starts : fill(params.cT, length(starts)))
+end

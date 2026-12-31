@@ -14,6 +14,7 @@
 #   duration, excess    burst duration, and how much longer than in noise with the same spectrum (ms)
 #   amplitude, excess   the same for burst amplitude
 #   sim .3 / .5 / 1 s   how like itself the beta envelope is that much later
+#   spread              over how many Hz beta's power is spread. If it falls, longer bursts come from a sharper rhythm, not from waxing
 #   within beta         do 13-20 and 22-30 Hz rise together, above noise (bfit beta_company; 55 people: 0.05 to 0.18, median 0.11)
 #   AEC                 mean beta connectivity after the MEG's leakage correction (symmetric)
 #   E rate              Hz
@@ -26,9 +27,9 @@ include(joinpath(@__DIR__, "..", "..", "src", "setup", "init_network.jl"))
 
 const PENALTY_FITNESS = 1e9      # used by the number formatting in src/
 const MAX_COUPLING = 12.0
-const COLUMNS = ["duration", "excess", "amplitude", "excess", "sim .3 s", "sim .5 s", "sim 1 s", "within beta", "AEC", "E rate"]
-const DIGITS = [0, 0, 3, 3, 3, 3, 3, 2, 3, 1]
-const BURST_STATS = (:duration, :duration_excess, :power, :power_excess, :similarity_300, :similarity_500, :similarity_1000)
+const COLUMNS = ["duration", "excess", "amplitude", "excess", "sim .3 s", "sim .5 s", "sim 1 s", "spread", "within beta", "AEC", "E rate"]
+const DIGITS = [0, 0, 3, 3, 3, 3, 3, 1, 2, 3, 1]
+const BURST_STATS = (:duration, :duration_excess, :power, :power_excess, :similarity_300, :similarity_500, :similarity_1000, :beta_spread)
 
 config = network_config
 config["connectome"]["weight_normalisation"] = "region_input"

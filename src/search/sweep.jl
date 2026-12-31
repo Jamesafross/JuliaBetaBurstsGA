@@ -131,6 +131,8 @@ function load_or_make_design(settings)
         # every node starts with the same gates, so that the sweep compares the nodes and not their luck with the gate
         gate_genes = findall(is_gate_param, fitted_params())
         design[:, gate_genes] .= [encode_param(name, start_value(name)) for name in fitted_params()[gate_genes]]'
+        thalamus_genes = findall(is_thalamus_param, fitted_params())        # and with the same thalamic input
+        design[:, thalamus_genes] .= [encode_param(name, start_strength(name)) for name in fitted_params()[thalamus_genes]]'
         design = screen_design(design, settings.n_samples; targets = shape_targets(settings.meg_data_dir; amplitude = settings.screen_amplitude))
     end
     mkpath(settings.out_dir)

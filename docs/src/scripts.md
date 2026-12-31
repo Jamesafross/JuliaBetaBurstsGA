@@ -34,7 +34,7 @@ can copy are in [Command examples](@ref).
 | `bfit power_spectra PHENOTYPE [DATA_DIR]` | the power spectrum of a phenotype over the MEG regions' (all, and those with long bursts), and how wide their beta peaks are |
 | `bfit burst_regions [MEG_DIR]` | which regions have long bursts in each recording, whether they are neighbours and the same on both sides, with a brain map (numpy, matplotlib) |
 | `bfit burst_stability [PARTS] [DATA_DIR]` | whether a recording's long bursts are there throughout or come and go: burst statistics, envelope similarity and occipital alpha/theta for each third |
-| `bfit beta_company DATA_DIR [SAMPLING_RATE]` | whether the rest of the spectrum rises and falls with beta, and whether beta's frequency moves with it: tells a gate on all of the input from something that acts on beta alone. Table and CSV in `meg_data/subjects/` |
+| `bfit beta_company DATA_DIR [SAMPLING_RATE]` | whether the rest of the spectrum rises and falls with beta, and whether beta's frequency moves with it: tells a gate on all of the input from something that acts on beta alone. Measured twice, the second time away from alpha (beta 17-30 Hz, low 3-6 Hz). Table and CSV in `meg_data/subjects/` |
 | `bfit subject_bursts DATA_DIR [SAMPLING_RATE]` | whether bursts and the beta envelope's timescale differ between people: every subject in a folder (one file each, 250 Hz by default) measured like the MEG in `meg_data/raw_data`, whole and in halves. Table, CSV and figure in `meg_data/subjects/` |
 | `bfit subject_groups [N_GROUPS] [SUBJECTS]` | the people measured by `subject_bursts` in groups with short to long bursts (`meg_data/groups/`), as the target of a fit with a gate per group (`--fitness.reference=groups`); see [Slow gate on the noise](@ref) |
 | `bfit check_meg_region_order [DATA_DIR]` | which order the recordings' 78 AAL regions are in: similarity against distance, homotopic AEC and the alpha and beta maps, scored for each plausible order |
@@ -77,7 +77,7 @@ What still differs from the recordings we have:
 | `bfit score_meg_recordings [RUN]` | each MEG recording scored against the other recordings as if it were a model, next to the run's best phenotype: how good a fitness a real person gets (numpy, matplotlib) |
 | `bfit person_gates RUN [SUBJECTS]` | the node of a gated fit kept as it is, and the gate that suits each person of `subject_bursts` best: can one node be everyone? |
 | `bfit beta_share RUN` | which parameters give the node more or less beta out of its 1-48 Hz power, which sets burst amplitude; no simulation |
-| `bfit thalamus_sweep RUN [SUBJECTS]` | the same node with thalamic input instead of the gate: a grid of its strength and the node's damping, matched to each person and compared with their gate |
+| `bfit thalamus_sweep RUN [GATE_RUN] [SUBJECTS]` | a node with thalamic input instead of a gate: a grid of its strength and the node's damping, matched to each person and compared with their gate in GATE_RUN (default: RUN) |
 | `bfit fitness_floor RUN` | a fit's fitness, term by term, next to that of a perfect node, of one half of the MEG against the other and of one person against another (no simulation) |
 | `bfit plot_violins [RUN] [GEN]` | violin plots by hand (numpy, matplotlib), of the last finished generation if a run or search is named; with a gate per recording, each recording next to its own trials; see `--help` |
 | `bfit plot_fitness [RUN ...] [UP_TO_GEN]` | fitness by generation: best, ranks 2-5, best so far, population band, per-term panels (numpy, matplotlib); see `--help` |
