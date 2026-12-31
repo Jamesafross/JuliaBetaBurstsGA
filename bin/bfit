@@ -249,7 +249,10 @@ start_in_background() {
 follow_log() {
     local name; name="$(chosen_run "${1:-}")"
     running_pid "$name" > /dev/null || echo "($name is not running any more; Ctrl-C to leave)"
-    exec tail -n 40 -F "$logs_dir/$name.txt"
+    # at most the last 40 lines, and none of an earlier run's: each run starts with a line "=== <time> ..."
+    local file="$logs_dir/$name.txt" lines
+    lines="$(awk '/^=== /{start = NR} END{n = NR - start + 1; print (start && n < 40) ? n : 40}' "$file")"
+    exec tail -n "$lines" -F "$file"
 }
 
 show_progress() {

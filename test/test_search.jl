@@ -348,6 +348,9 @@ end
         Threads.@threads for _ in 1:40; progress_step!(); end
         @test stages[1].done == 40 && progress_fraction(progress) ≈ 100 / 1000
         @test progress.work[:screen] == 39 * SCREEN_COST          # the first one, slow from compiling, is not used for the speed
+        # the screen's speed says when the screen is done, and nothing about the simulations after it
+        @test isnan(seconds_left(progress)) && isfinite(stage_seconds_left(progress))
+        @test occursin("screen done in about", progress_line_of(progress)) && !occursin("left", progress_line_of(progress))
         # carried on: 5 nodes done before count as progress, not as speed
         enter_stage!(progress, 4; done = 5)
         progress.work = Dict(:cmaes => 40.0); progress.seconds = Dict(:cmaes => 4.0)

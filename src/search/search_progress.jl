@@ -126,11 +126,13 @@ progress_fraction(progress::SearchProgress) =
     seconds_left(progress) -> Float64
 
 The time the rest will take: each stage at the speed measured for its kind, or, before one of
-that kind has started, at the speed of all the work so far. NaN if nothing has been done yet.
+that kind has started, at the speed of the simulations so far. NaN if that is not known yet: how fast the
+screen goes says nothing about the simulations after it.
 """
 function seconds_left(progress::SearchProgress)
     speed(work, seconds) = work > 0 && seconds > 0 ? work / seconds : NaN
-    overall = speed(sum(values(progress.work); init = 0.0), sum(values(progress.seconds); init = 0.0))
+    simulated(sums) = sum(value for (kind, value) in sums if kind !== :screen; init = 0.0)
+    overall = speed(simulated(progress.work), simulated(progress.seconds))
     total = 0.0
     for stage in progress.stages
         left = (stage.steps - stage.done) * stage.cost
@@ -139,6 +141,13 @@ function seconds_left(progress::SearchProgress)
         total += left / (isnan(measured) ? overall : measured)
     end
     return total
+end
+
+"""The time the current stage still needs, at the speed measured for its kind. NaN if that is not known yet."""
+function stage_seconds_left(progress::SearchProgress)
+    stage = progress.stages[progress.current]
+    work, seconds = get(progress.work, stage.kind, 0.0), get(progress.seconds, stage.kind, 0.0)
+    return work > 0 && seconds > 0 ? (stage.steps - stage.done) * stage.cost * seconds / work : NaN
 end
 
 """The state of a search in one line."""
@@ -152,10 +161,11 @@ function progress_line_of(progress::SearchProgress; width::Integer = 12)
     stage = progress.stages[progress.current]
     where = stage.group == 0 ? "$(stage.name), $(stage.done) of $(stage.steps) nodes" :
             "$(stage.name), generation $(min(stage.done ÷ stage.group + 1, stage.steps ÷ stage.group)) of $(stage.steps ÷ stage.group)"
-    left = seconds_left(progress)
+    left, stage_left = seconds_left(progress), stage_seconds_left(progress)
     return "$(bar(floor(Int, width * fraction))) $(lpad(percent, 3))%  " *
            (isempty(progress.warning) ? "" : "$(progress.warning)  ") *       # early in the line: bfit progress cuts it at the terminal's width
-           (isfinite(left) ? "about $(fmt_duration(left)) left" : "time left not known yet") * ", $elapsed so far  ·  $where"
+           (isfinite(left) ? "about $(fmt_duration(left)) left" :
+            isfinite(stage_left) ? "$(stage.name) done in about $(fmt_duration(stage_left)), the rest not known yet" : "time left not known yet") * ", $elapsed so far  ·  $where"
 end
 
 """Keep the state in the progress file, at most twice a second unless `force`d. Never stops the search."""
