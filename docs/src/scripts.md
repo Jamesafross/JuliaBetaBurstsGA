@@ -26,6 +26,7 @@ can copy are in [Command examples](@ref).
 | `bfit compare_burst_methods [PATH]` | bursts of the same MEG files (or of a phenotype JSON) with the HMM and with the threshold method, side by side; see [Threshold burst method](@ref) |
 | `bfit threshold_levels [DATA_DIR]` | the threshold method on the MEG and on noise with the same spectrum, at the 75th to 95th percentile: separation from noise, repeatability and number of bursts |
 | `bfit hcp_meg SUBJECT ... \| all [--download]` | HCP resting MEG to recordings of 78 AAL regions like those in `meg_data/raw_data`, one file per run in `meg_data/hcp` (numpy, scipy); see [More people: HCP MEG](@ref) |
+| `bfit dusseldorf_meg PATIENT ... \| all` | resting MEG of Parkinson's patients OFF and ON medication to 78 AAL regions, with their STN, in `meg_data/dusseldorf` (numpy, scipy, mne); see [Parkinson's patients: Düsseldorf MEG](@ref) |
 | `bfit compare_recordings [NEW_DIR] [OLD_DIR]` | spectra, burst statistics and alpha/beta maps of two folders of recordings side by side (default `meg_data/hcp` and `meg_data/raw_data`) |
 | `bfit make_meg_reference [DATA_DIR]` | recompute the MEG burst statistics (`meg_data/threshold/real_data_*.txt`) with the same burst method as the model (`--bursts.method=hmm`: into `meg_data/`). Reads every `.mat`/`.jld2` file in `DATA_DIR` (default `meg_data/raw_data`). Sampling rate and variable name come from `[meg]` in `config/ga/bursts.toml`. |
 | `bfit convert_meg_to_jld2` | convert the MEG `.mat` files in `meg_data/raw_data` to `.jld2`, which loads faster |
@@ -62,6 +63,28 @@ What still differs from the recordings we have:
 - the runs are cut wherever there was an artefact, and the stretches put end to end (`runs.csv` says how often);
 - the paper doesn't say how voxels are scaled before a region's sum, so signals have unit variance here. Burst
   detection scales every signal by itself, so this doesn't matter for the fits.
+
+### Parkinson's patients: Düsseldorf MEG
+
+Twenty patients were recorded at rest OFF and ON medication, about 10 minutes each, with whole-head MEG and the STN at the same time (open data,
+OpenNeuro ds004998). Nineteen have what the beamformer needs.
+
+    python3 -m pip install mne
+    bfit dusseldorf_meg 2IU8mi           # one patient, about 3 GB of download, none of it kept
+    bfit bg dusseldorf_meg all           # all of them, about 61 GB; bfit log follows it
+
+Only the rest is downloaded. `bfit help dusseldorf_meg` says what is done to it and what is saved. Two ways to use it:
+
+    bfit compare_recordings meg_data/dusseldorf/off meg_data/dusseldorf/on --meg.sampling_rate=250
+    bfit basal_ganglia_fit meg_data/dusseldorf/stn
+
+Keep in mind:
+
+- compare OFF with ON within a patient. The patients differ from the healthy recordings in age and scanner, and were recorded one day after surgery;
+- ON was always recorded after OFF, so medication can't be told from time;
+- "beta motor" of `compare_recordings` is near 0 here. It takes beta as a share of all power, and in these patients the front of the head has
+  much power without a peak, up to high frequencies. Beta's *peak above that background* is highest around the sensorimotor cortex (z of 5.4 OFF and 6.3 ON
+  for the mean map of the 19). In AbzsOg, jyC0j3, FIyfdR and gNX5yb it isn't: leave them out of region maps.
 
 ## Looking at a run (`scripts/runs/`)
 
