@@ -57,6 +57,7 @@ save its state as a readable JSON file.
 | `num_trials` | 0 | trials per phenotype; 0 means `[ga] num_trials` |
 | `seed` | 1 | seeds the candidates and the noise |
 | `stop_spread` | 0.001 | stop once the distribution spreads less than this in every gene |
+| `mean_trials_factor` | 4 | the distribution mean gets this many times a candidate's trials |
 | `stagnation_generations` | 10 | warn when the fitness has not improved for this long (see [Stuck?](@ref)); 0: never |
 | `out_dir` | `"CMAES_from_ga"` | output folder |
 
@@ -73,7 +74,8 @@ CMA-ES only searches near its start. `programs/search.jl` finds the starts too, 
    also how broad its beta is (see [Slow gate on the noise](@ref)). The same goes for one with [Thalamic input](@ref).
 2. **Sweep.** Simulate the best `[search] n_sweep` (300) briefly (`[sweep]` trials) and score them against the MEG.
 3. **CMA-ES.** Start one from each of the best `n_starts` (4) nodes that are at least `min_distance` apart. Each
-   gets `first_generations` (20); then only the best goes on to `[cmaes] num_generations`.
+   gets `first_generations` (20) plus `extra_generations` (3); then only the best goes on to `[cmaes] num_generations`.
+   The best is the one whose distribution mean has the lowest fitness on average over the last `score_generations` (5).
 
 It ends with a table of the CMA-ES runs. Runs with about the same fitness whose nodes stay far apart mean that
 the MEG's bursts do not tell those nodes apart.
@@ -92,11 +94,17 @@ several of these with commas between them. `--search.change="ΔE=1.0, κSEE=2"` 
 ## Noisy fitness
 
 The fitness of a phenotype changes from one set of trials to the next
-(a few % with 40 × 240 s trials). CMA-ES copes with this in three ways here:
+(a few % with 40 × 240 s trials). CMA-ES copes with this in four ways here:
 
 - **common random numbers**: within a generation every candidate is scored
   on the same noise, so the ranking (all CMA-ES uses) reflects the
   parameters, not the draws;
+- **more trials for the distribution mean**: it gets `mean_trials_factor` (4) times
+  the trials of a candidate, which cut the trial noise of the fitness that the plots
+  follow, and a search picks its best start by, by a quarter to a half in a small test. The jumps that come from
+  the mean itself moving stay, which is why the plots and the search average over generations too.
+  More trials also score a little lower (9% there), so the mean looks better against the candidates than it is. It costs 3 more candidates' worth of
+  trials per generation (5% with 60 candidates);
 - **averaging over the best half**: the mean moves to a weighted average of
   `μ` candidates, which smooths out the noise in any one score. A larger
   `population_size` averages more and gives steadier progress for more
@@ -203,7 +211,7 @@ To see whether it is working, while it runs or afterwards:
 
     bfit plot_fitness CMAES_from_ga      # or a search folder, e.g. Search_three
 
-It draws the fitness of the distribution mean (bold), the best and median of each generation, every fitness
+It draws the fitness of the distribution mean (bold, averaged over the last `score_generations`, with a dot per generation), the best and median of each generation, every fitness
 term, and how far the search still spreads, in `fitness_by_gen.png` in the run folder. The same numbers are
 `mean_fitness`, `sigma` and `mean_step` in `progress.csv`: the mean's
 fitness should fall and stay near the best, σ should shrink slowly, and

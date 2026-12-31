@@ -55,6 +55,7 @@ function cmaes_settings_from_config(cfg::AbstractDict; project_root::AbstractStr
         start             = start,
         start_file        = start_file,
         evaluate_mean     = section["evaluate_mean"],
+        mean_trials_factor = section["mean_trials_factor"],
         seed              = section["seed"],
         stop_spread       = section["stop_spread"],
         stagnation_generations = section["stagnation_generations"],
@@ -164,6 +165,9 @@ function cmaes_population(state::CMAESState, candidates::AbstractMatrix, gen::In
     return population
 end
 
+"""How many times a candidate's trials the distribution mean gets (`[cmaes] mean_trials_factor`)."""
+mean_trials_factor(settings) = get(settings, :mean_trials_factor, 1)
+
 """One-line description of the CMA-ES state, for the report and the log."""
 function fmt_cmaes_state(state::CMAESState)
     return "sigma $(fmt(state.sigma)), spread $(fmt(spread_in_genes(state))) (genes 0-1), " *
@@ -177,7 +181,7 @@ function cmaes_run_header(settings, params::CMAESParameters, first_gen::Integer)
     # no elites in CMA-ES: the early-stop reference is everything scored so far this generation
     early_stop = replace(fmt_early_stop(settings.early_stop, solver.num_trials), "the elites'" => "this generation's scores")
     return """
-    JuliaBetaBurstsGA CMA-ES  ·  generations $first_gen-$(settings.num_generations)  ·  λ = $(params.λ) candidates, μ = $(params.μ) parents$(settings.evaluate_mean ? " (+ the mean)" : "")  ·  $(Threads.nthreads()) threads
+    JuliaBetaBurstsGA CMA-ES  ·  generations $first_gen-$(settings.num_generations)  ·  λ = $(params.λ) candidates, μ = $(params.μ) parents$(settings.evaluate_mean ? " (+ the mean$(mean_trials_factor(settings) > 1 ? ", on $(mean_trials_factor(settings)) times the trials" : ""))" : "")  ·  $(Threads.nthreads()) threads
     trials $(solver.num_trials) × $(fmt(trial_seconds(solver))) s at $(settings.sampling_rate) Hz  ·  seed $(settings.seed)  ·  fitness $(fmt_fitness_options())
     start $start, sigma0 $(settings.sigma0)  ·  $early_stop  ·  log10-coded: $(fmt_log_scaled())
     output $(settings.out_dir)  ·  details in cmaes_log.txt"""
@@ -193,8 +197,8 @@ Run CMA-ES for generations `first_gen:settings.num_generations` (see
    `(seed, gen)`, so a restarted run draws the same ones);
 2. evaluate them with `evaluate_generation!`, all on the same noise
    (common random numbers), with early stopping as in the GA. The
-   distribution mean is evaluated too (first, in full) when
-   `evaluate_mean`: it is CMA-ES's current best guess, and its fitness is
+   distribution mean is evaluated too (first, in full, on
+   `mean_trials_factor` times the trials) when `evaluate_mean`: it is CMA-ES's current best guess, and its fitness is
    the least noisy view of progress;
 3. rank the candidates (`cmaes_ranking`: fully scored, then early-stopped
    by partial fitness, then failed) and update the distribution;
@@ -224,7 +228,8 @@ function run_cmaes!(settings; restart_gen = nothing, io::IO = stdout)
         fitnesses, stopped, partials = evaluate_generation!(
             population, gen_dir, settings.solver_parameters, settings.meg_data_dir,
             settings.sampling_rate; seed = generation_seed(settings.seed, gen), gen,
-            ngens = settings.num_generations, early_stop = settings.early_stop, io)
+            ngens = settings.num_generations, early_stop = settings.early_stop,
+            first_trials_factor = settings.evaluate_mean ? mean_trials_factor(settings) : 1, io)
         elapsed = time() - start_time
 
         is_candidate = (1 + offset):length(population)

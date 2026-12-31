@@ -91,27 +91,29 @@ function distinct_best(fitnesses, genes, n::Integer, min_distance::Real)
 end
 
 """
-    cmaes_score(run_dir, generation) -> Float64
+    cmaes_score(run_dir, generation, n = 5) -> Float64
 
 How good a CMA-ES run is by `generation`: the mean fitness of its distribution mean over the
-last three generations up to there (one generation is noisy), or the generations' median
-fitness if the distribution mean is not evaluated. Runs with the same seed share their noise.
+last `n` generations up to there (one generation is noisy), or the generations' median
+fitness if the distribution mean is not evaluated. Generations in which it failed are left out (`Inf` if all did). Runs with the same seed share their noise.
 """
-function cmaes_score(run_dir::AbstractString, generation::Integer)
+function cmaes_score(run_dir::AbstractString, generation::Integer, n::Integer = 5)
     values, header = readdlm(joinpath(run_dir, "progress.csv"), ',', Any; header = true)
     column(name) = Float64.(values[:, findfirst(==(name), vec(header))])
     rows = findall(<=(generation), column("generation"))
-    rows = rows[max(1, end - 2):end]
+    rows = rows[max(1, end - n + 1):end]
     fitness = column("mean_fitness")[rows]
     any(isnan, fitness) && (fitness = column("median_this_gen")[rows])
-    return any(isnan, fitness) ? Inf : mean(fitness)
+    scored = filter(<(PENALTY_FITNESS), fitness)
+    return isempty(scored) ? Inf : mean(scored)
 end
 
 """
     run_search!(settings, sweep_settings, cmaes_settings; project_root, save_config, io) -> folder of the best CMA-ES run
 
 Find the starts (`search_starts`), run CMA-ES from each in `out_dir/CMAES_<k>` for
-`first_generations`, then carry on only the best (`cmaes_score`). `save_config(folder)` is
+`first_generations + extra_generations`, then carry on only the best by its average over the last
+`score_generations` of those (`cmaes_score`). `save_config(folder)` is
 called for every folder made, so that each can be used as a run folder.
 """
 function run_search!(settings, sweep_settings, cmaes_settings; project_root::AbstractString, save_config = identity,
@@ -137,16 +139,16 @@ function run_search!(settings, sweep_settings, cmaes_settings; project_root::Abs
         enter_stage!(progress, n_before + k; done = group * generations_done(folders[k]), io)
         run_from(k, first_part)
     end
-    scores = [cmaes_score(folder, first_part) for folder in folders]
+    scores = [cmaes_score(folder, first_part, settings.score_generations) for folder in folders]
     best = argmin(scores)
     if first_part < total
-        println(io, "\n$(basename(folders[best])) is best after $first_part generations: carrying it on to $total")
+        println(io, "\n$(basename(folders[best])) has the best average over the last $(min(settings.score_generations, first_part)) of $first_part generations: carrying it on to $total")
         enter_stage!(progress, n_before + length(starts) + 1; done = group * (generations_done(folders[best]) - first_part), io)
         run_from(best, total)
     end
     enter_stage!(progress, length(progress.stages) + 1; io)
     SEARCH_PROGRESS[] = nothing
-    println(io, "\n", search_report(folders, scores, genes, best, first_part))
+    println(io, "\n", search_report(folders, scores, genes, best, first_part, settings.score_generations))
     return folders[best]
 end
 
@@ -157,11 +159,11 @@ function generations_done(run_dir::AbstractString)
 end
 
 """One line per CMA-ES run: its score, and how far its node is from the best run's (now, and when they started)."""
-function search_report(folders, scores, starts, best::Integer, generation::Integer)
+function search_report(folders, scores, starts, best::Integer, generation::Integer, n::Integer)
     ends = [reflect_into_unit.(first(load_cmaes_state(joinpath(cmaes_state_dir(folder, generation), "cmaes_state.json"))).mean)
             for folder in folders]
     io = IOBuffer()
-    println(io, "Fitness of the distribution mean by generation $generation (mean of the last three), and distance from the best run's node (genes 0-1):")
+    println(io, "Fitness of the distribution mean by generation $generation (average of the last $(min(n, generation))), and distance from the best run's node (genes 0-1):")
     println(io, rpad("run", 12), lpad("fitness", 9), lpad("at start", 10), lpad("now", 8))
     for k in eachindex(folders)
         println(io, rpad(basename(folders[k]), 12), lpad(fmt(scores[k]), 9), lpad(fmt(gene_distance(starts[k], starts[best])), 10),

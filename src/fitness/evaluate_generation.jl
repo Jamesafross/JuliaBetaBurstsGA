@@ -271,9 +271,13 @@ function early_stop_cutoff(elite_partials::AbstractVector, other_partials::Abstr
     return margin * quantile(reference, settings.quantile)
 end
 
+"""The same solver settings with another number of trials."""
+with_num_trials(solver::SolverParameters, num_trials::Integer) =
+    SolverParameters(solver.dt, solver.time_span, solver.time_range, num_trials)
+
 """
     evaluate_generation!(population, gen_dir, solver_parameters, meg_data_dir,
-                         sampling_rate; seed, gen, early_stop) -> (fitnesses, stopped, partials)
+                         sampling_rate; seed, gen, early_stop, first_trials_factor = 1) -> (fitnesses, stopped, partials)
 
 Evaluate every phenotype in turn (simulation, burst statistics,
 fitness), append the fitness to its `fitness_history` and the separate
@@ -291,6 +295,9 @@ generation) is stopped there (fitness
 `PENALTY_FITNESS`, `stopped[i] = true`). `partials[i]` is that partial
 fitness (`NaN` when the trials were run in one batch, or the first batch
 failed); CMA-ES uses it to rank early-stopped candidates.
+
+The first phenotype gets `first_trials_factor` times the trials (CMA-ES's distribution mean, for a
+less noisy fitness); its first ones are the same as the others'.
 """
 function evaluate_generation!(
     population::Vector{Phenotype},
@@ -302,6 +309,7 @@ function evaluate_generation!(
     gen::Integer = 0,
     ngens = nothing,
     early_stop = nothing,
+    first_trials_factor::Integer = 1,
     io::IO = stdout,
 )
     mkpath(gen_dir)
@@ -331,7 +339,9 @@ function evaluate_generation!(
         phenotype_dir = joinpath(gen_dir, "Phenotype$(i)")
         phenotype_start = time()
         cutoff = staged && !phenotype.elite ? early_stop_cutoff(elite_partials, other_partials, early_stop; margin) : Inf
-        outcome = evaluate_phenotype(phenotype, phenotype_dir, solver_parameters, meg_data_dir, sampling_rate;
+        factor = i == 1 ? first_trials_factor : 1
+        solver = factor == 1 ? solver_parameters : with_num_trials(solver_parameters, factor * solver_parameters.num_trials)
+        outcome = evaluate_phenotype(phenotype, phenotype_dir, solver, meg_data_dir, sampling_rate;
                                      seed, first_trials = staged ? early_stop.first_trials : 0, cutoff)
         fitnesses[i] = outcome.fitness
         stopped[i] = outcome.stopped
@@ -344,7 +354,7 @@ function evaluate_generation!(
         print_phenotype_result(io, gen, i, n, phenotype, outcome.fitness, outcome.terms, outcome.err, best,
                                time_taken, elapsed, stats; done = n_done, stopped = outcome.stopped,
                                partial = outcome.partial)
-        progress_step!()
+        progress_step!(factor)
     end
     staged && log_info("Generation $gen: $(count(stopped)) of $n phenotypes stopped early")
     return fitnesses, stopped, partials

@@ -4,7 +4,7 @@
 # 1. Screen: draw sweep.n_screen random nodes and rank them, without simulating, by the near-Hopf and firing-rate
 #    terms of the fitness, and if fitness.stats has beta_spread by how broad their beta is and how large their bursts. 2. Sweep: simulate the best n_sweep of them briefly ([sweep] trials) and score them
 #    against the MEG. 3. CMA-ES ([cmaes] settings) from the best n_starts that differ from each other: each runs
-#    for first_generations, then only the best one goes on to cmaes.num_generations. Rerun the same command to
+#    for first_generations + extra_generations, then only the best one goes on to cmaes.num_generations. Rerun the same command to
 #    carry on a stopped search.
 start = ""                   # "": all three steps. Otherwise the node(s) to start CMA-ES from, skipping 1 and 2: a
                              # phenotype<i>.json, a Gen<g> folder, a run folder (its best node, or the distribution mean of a CMA-ES run) or a search folder (its best run); several with commas
@@ -16,4 +16,7 @@ n_starts = 4                 # CMA-ES runs in step 3
 min_distance = 0.2           # how far apart the starts must be: root mean square difference of the genes (0-1);
                              # two random nodes are about 0.4 apart
 first_generations = 20       # generations each CMA-ES gets before only the best goes on (0: all run to the end)
+extra_generations = 3        # generations each gets on top of first_generations, so that the choice is not made too early
+score_generations = 5        # the best is the one with the lowest fitness of its distribution mean, averaged over this
+                             # many of its last generations (a single generation is noisy)
 out_dir = "Search_data"
