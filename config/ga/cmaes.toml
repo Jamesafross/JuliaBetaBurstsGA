@@ -13,6 +13,9 @@ sigma0 = 0.04                # initial step size, in gene units (genes run 0-1);
 start = "ga_best"            # "ga_best": the GA's latest best phenotype (the centre of the gene box if there is no GA run yet); or a phenotype<i>.json; or a GA_data/generations/Gen<g> folder (its best phenotype); or a run folder (the best phenotype of its latest generation, fitted with that run's settings: trials, fitness, bursts, populations, ...); or "" for the centre
 evaluate_mean = true         # also score the distribution mean each generation (Phenotype1)
 num_trials = 0               # trials per phenotype (0: same as ga.num_trials)
+mean_trials_factor = 4       # the distribution mean gets this many times as many trials as a candidate: its fitness is what the plots
+                             # follow and what a search picks its best start by, and 4 times the trials cut its noise by
+                             # a quarter to a half. More trials also score a little lower, so it is not quite on the candidates' scale. 1: the same trials
 seed = 1
 stop_spread = 0.001          # stop once the search spreads less than this in every gene
 stagnation_generations = 10  # warn when the fitness has not improved over this many generations while the search is not closing in (0: never)

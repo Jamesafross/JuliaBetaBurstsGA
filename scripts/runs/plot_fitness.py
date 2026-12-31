@@ -42,6 +42,12 @@ Dash-dotted in both: the same for the FC pattern without the regions' overall
 strengths ([fit] fc_pattern_weight). Dotted: the SSIM, which also counts how
 strong the FC is ([fit] fc_ssim_weight).
 
+The bold and dashed lines are rolling averages, each generation with those before it, because one
+generation's scores are noisy; the dots are the generations' own values. The average is over
+--average generations, by default as many as a search (programs/search.jl) picks its best
+start by ([search] score_generations, 5).
+Only the best phenotype of a GA in the main panel is not averaged. --average 1 turns it off.
+
 Options add:
   --elite-means  the best long-run mean fitness among phenotypes scored more
                  than once (elites), which is less noisy than single scores;
@@ -86,6 +92,7 @@ try:
 except ImportError:
     tomllib = None
 
+SCORE_GENERATIONS = 5  # [search] score_generations of a run saved before that setting existed
 PENALTY = 1e8  # penalty fitness is 1e9; anything above this counts as failed
 
 # one colour per run folder (same seaborn palette as plot_violins.py)
@@ -504,6 +511,24 @@ def summarise_run(run_dir, targets, rank_by, top, first_gen, last_gen):
 # Drawing
 # ----------------------------------------------------------------------------
 
+def rolling_mean(values, window):
+    """Mean of each value and the `window` - 1 before it, as `cmaes_score` in src/search/search.jl
+    (fewer at the start). NaNs are left out, and stay NaN themselves."""
+    values = np.asarray(values, dtype=float)
+    means = np.full(values.shape, math.nan)
+    for k in np.flatnonzero(np.isfinite(values)):
+        recent = values[max(0, k - window + 1):k + 1]
+        means[k] = recent[np.isfinite(recent)].mean()
+    return means
+
+
+def draw_averaged(ax, x, values, run, *line_style, label=None, **style):
+    """A line through the rolling average of `values` over the run's window, and the values as faint dots."""
+    if run["window"] > 1:
+        ax.plot(x, values, ".", color=style["color"], ms=6, mew=0, alpha=0.5)
+    ax.plot(x, rolling_mean(values, run["window"]), *line_style, label=label, **style)
+
+
 def draw_main(ax, x, run, colour, label, show_elite_means):
     """Population band, ranks 2..top, best, running best and (optionally) elite means. For
     CMA-ES: population band, best and, bold, the distribution mean."""
@@ -514,8 +539,8 @@ def draw_main(ax, x, run, colour, label, show_elite_means):
     ranks = run["ranks"]
     if run["follow_mean"]:
         ax.plot(x, ranks[:, 0], color=colour, lw=1.1, alpha=0.65, label=f"{label} best of the generation")
-        ax.plot(x, run["distribution_mean"], color=colour, lw=2.8, marker="o" if len(x) <= 40 else None, ms=4,
-                label=f"{label} distribution mean")
+        average = f", average of {run['window']} generations" if run["window"] > 1 else ""
+        draw_averaged(ax, x, run["distribution_mean"], run, color=colour, lw=2.8, label=f"{label} distribution mean{average}")
         return
     top = ranks.shape[1]
     for k in range(top - 1, 0, -1):  # worst first so the best sits on top
@@ -539,9 +564,9 @@ def draw_term(ax, x, run, stat, colour, weight, width_weight):
     term (thin), times the statistic's `weight`; with width terms (width_weight > 0) also the
     same phenotype's width term (dashed)."""
     ax.plot(x, weight * run["terms_median"][stat], color=colour, lw=1, alpha=0.5)
-    ax.plot(x, weight * run["terms_best"][stat], color=colour, lw=2)
+    draw_averaged(ax, x, weight * run["terms_best"][stat], run, color=colour, lw=2)
     if width_weight > 0:
-        ax.plot(x, weight * width_weight * run["width_best"][stat], color=colour, lw=1.5, ls="--")
+        draw_averaged(ax, x, weight * width_weight * run["width_best"][stat], run, color=colour, lw=1.5, ls="--")
 
 
 def draw_e_beta(ax, x, run, colour, e_beta_weight):
@@ -549,7 +574,7 @@ def draw_e_beta(ax, x, run, colour, e_beta_weight):
     weight as in the fitness (unweighted if the run did not use the term)."""
     weight = e_beta_weight if e_beta_weight > 0 else 1.0
     ax.plot(x, weight * run["e_beta_median"], color=colour, lw=1, alpha=0.5)
-    ax.plot(x, weight * run["e_beta_best"], color=colour, lw=2)
+    draw_averaged(ax, x, weight * run["e_beta_best"], run, color=colour, lw=2)
 
 
 def draw_fc_term(ax, x, run, colour):
@@ -557,24 +582,24 @@ def draw_fc_term(ax, x, run, colour):
     and, dotted, fc_ssim_weight x (1 - SSIM): the best phenotype's (bold) and the median (thin)."""
     if run["fc_weight"] > 0:
         ax.plot(x, run["fc_weight"] * (1 - run["aec_median"]), color=colour, lw=1, alpha=0.5)
-        ax.plot(x, run["fc_weight"] * (1 - run["aec_best"]), color=colour, lw=2)
+        draw_averaged(ax, x, run["fc_weight"] * (1 - run["aec_best"]), run, color=colour, lw=2)
     if run["fc_pattern_weight"] > 0:
         ax.plot(x, run["fc_pattern_weight"] * (1 - run["scored_pattern_median"]), "-.", color=colour, lw=1, alpha=0.5)
-        ax.plot(x, run["fc_pattern_weight"] * (1 - run["scored_pattern_best"]), "-.", color=colour, lw=2)
+        draw_averaged(ax, x, run["fc_pattern_weight"] * (1 - run["scored_pattern_best"]), run, "-.", color=colour, lw=2)
     if run["fc_ssim_weight"] > 0:
         ax.plot(x, run["fc_ssim_weight"] * (1 - run["ssim_median"]), ":", color=colour, lw=1, alpha=0.5)
-        ax.plot(x, run["fc_ssim_weight"] * (1 - run["ssim_best"]), ":", color=colour, lw=2)
+        draw_averaged(ax, x, run["fc_ssim_weight"] * (1 - run["ssim_best"]), run, ":", color=colour, lw=2)
 
 
 def draw_aec_vs_meg(ax, x, run, colour):
     """r of the beta AEC with the MEG's and, dash-dotted, of its pattern without the regions' overall
     strengths, and dotted the SSIM: the best phenotype's (bold) and the median (thin)."""
     ax.plot(x, run["aec_median"], color=colour, lw=1, alpha=0.5)
-    ax.plot(x, run["aec_best"], color=colour, lw=2)
+    draw_averaged(ax, x, run["aec_best"], run, color=colour, lw=2)
     ax.plot(x, run["pattern_median"], "-.", color=colour, lw=1, alpha=0.5)
-    ax.plot(x, run["pattern_best"], "-.", color=colour, lw=2)
+    draw_averaged(ax, x, run["pattern_best"], run, "-.", color=colour, lw=2)
     ax.plot(x, run["ssim_median"], ":", color=colour, lw=1, alpha=0.5)
-    ax.plot(x, run["ssim_best"], ":", color=colour, lw=2)
+    draw_averaged(ax, x, run["ssim_best"], run, ":", color=colour, lw=2)
 
 
 def style_term_axis(ax, title, x_label):
@@ -623,12 +648,16 @@ def main():
     parser.add_argument("--recording", type=int,
                         help="compare with one MEG recording only, as [fitness] recording (0: all). "
                              "Default: the first run's [fitness] recording from its config_latest.toml")
+    parser.add_argument("--average", type=int, metavar="N",
+                        help="generations in the rolling averages (1: none; default: the run's [search] score_generations, 5)")
     parser.add_argument("--linear", action="store_true", help="linear y axis (default is log)")
     parser.add_argument("--out", help="output file (.png, .pdf, .svg); "
                                       "default <first run folder>/fitness_by_gen[_to_gen<G>].png")
     parser.add_argument("--dpi", type=int, default=200)
     parser.add_argument("--show", action="store_true", help="also open an interactive window")
     args = parser.parse_args()
+    if args.average is not None and args.average < 1:
+        parser.error("--average must be at least 1")
     run_dirs, last_gen = split_inputs(args.inputs)
 
     if args.meg is None:
@@ -662,6 +691,7 @@ def main():
         print(f"{run_dir}: generations {summary['gen'][0]}-{summary['gen'][-1]}, "
               f"best {summary['ranks'][best, 0]:.4g} (gen {summary['gen'][best]})")
         weights, width_weight, e_beta_weight = fitness_settings(run_dir)
+        summary["window"] = args.average or int(run_folders.run_setting(run_dir, "search", "score_generations", SCORE_GENERATIONS))
         summary["near_hopf_weight"] = node_term_weight(run_dir, "near_hopf_weight")
         summary["targets"] = targets
         summary["rates_weight"] = node_term_weight(run_dir, "rates_weight")
@@ -737,7 +767,7 @@ def main():
                 title += "\ndashed: near-Hopf term"
                 for _, colour, summary, *_ in runs:
                     x = summary["gen"] if args.x == "gen" else summary["evals"]
-                    e_beta_ax.plot(x, summary["near_hopf_weight"] * summary["near_hopf_best"], "--", color=colour, lw=1.5)
+                    draw_averaged(e_beta_ax, x, summary["near_hopf_weight"] * summary["near_hopf_best"], summary, "--", color=colour, lw=1.5)
             style_term_axis(e_beta_ax, title, x_label)
             if all(np.isnan(summary["e_beta_best"]).all() for _, _, summary, *_ in runs):
                 mark_empty(e_beta_ax, "not saved by this run")
@@ -751,7 +781,7 @@ def main():
                 x = summary["gen"] if args.x == "gen" else summary["evals"]
                 weight = summary["rates_weight"]
                 rates_ax.plot(x, weight * summary["rates_median"], color=colour, lw=1, alpha=0.5)
-                rates_ax.plot(x, weight * summary["rates_best"], color=colour, lw=2)
+                draw_averaged(rates_ax, x, weight * summary["rates_best"], summary, color=colour, lw=2)
             style_term_axis(rates_ax, "Firing-rate term", x_label)
             rates_ax.set_ylim(bottom=0)
 
@@ -783,6 +813,9 @@ def main():
         shown = "the distribution mean" if all(follow_mean) else \
                 "the best phenotype (CMA-ES: the distribution mean)" if any(follow_mean) else "the best phenotype"
         note = f"small panels: the fitness term of {shown} (bold) and the generation's median term (thin)"
+        windows = sorted({summary["window"] for _, _, summary, *_ in runs})
+        if windows[-1] > 1:
+            note += f"; bold and dashed: average of the last {' or '.join(map(str, windows))} generations, dots: each generation"
         if has_fc:
             note += "; dash-dotted: the FC pattern without the regions' overall strengths; dotted: SSIM"
         if any_width:

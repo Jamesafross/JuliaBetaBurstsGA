@@ -244,6 +244,7 @@ const CONFIG_SCHEMA = Dict{String,Vector{ConfigKey}}(
         ConfigKey("start", String, "ga_best"),
         ConfigKey("evaluate_mean", Bool, true),
         ConfigKey("num_trials", Int, 0; check = >=(0), rule = "≥ 0 (0: ga.num_trials)"),
+        ConfigKey("mean_trials_factor", Int, 4; check = >=(1), rule = "≥ 1"),
         ConfigKey("seed", Int, 1),
         ConfigKey("stop_spread", Float64, 1e-3; check = >=(0), rule = "≥ 0"),
         ConfigKey("stagnation_generations", Int, 10; check = >=(0), rule = "≥ 0 (0: no warning)"),
@@ -273,6 +274,8 @@ const CONFIG_SCHEMA = Dict{String,Vector{ConfigKey}}(
         ConfigKey("n_starts", Int, 4; check = >=(1), rule = "≥ 1"),
         ConfigKey("min_distance", Float64, 0.2; check = >=(0), rule = "≥ 0"),
         ConfigKey("first_generations", Int, 20; check = >=(0), rule = "≥ 0 (0: all to the end)"),
+        ConfigKey("extra_generations", Int, 3; check = >=(0), rule = "≥ 0"),
+        ConfigKey("score_generations", Int, 5; check = >=(1), rule = "≥ 1"),
         ConfigKey("out_dir", String, "Search_data"; check = !isempty, rule = "non-empty"),
     ],
 )

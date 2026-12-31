@@ -418,7 +418,7 @@ end
 
     # CMA-ES: same pipeline, 4 candidates + the mean, resumable
     cm = (num_generations = 2, population_size = 4, sigma0 = 0.2, start = fill(0.5, 25),
-          start_file = "", evaluate_mean = true, seed = 1, stop_spread = 0.0, stagnation_generations = 1,
+          start_file = "", evaluate_mean = true, mean_trials_factor = 2, seed = 1, stop_spread = 0.0, stagnation_generations = 1,
           out_dir = joinpath(root, "CMAES"), solver_parameters = sp, sampling_rate = 100,
           meg_data_dir = meg, n_top = 3, plots = false,
           early_stop = (enabled = false, first_trials = 1, margin = 1.5, quantile = 0.75, min_reference = 5))
@@ -432,7 +432,9 @@ end
     gen1 = joinpath(root, "CMAES", "generations", "Gen1")
     @test all(i -> isfile(joinpath(gen1, "Phenotype$i", "phenotype$i.json")), 1:5)
     @test isfile(joinpath(gen1, "summary.txt")) && isfile(joinpath(gen1, "cmaes_state.json"))
-    # Phenotype1 is the starting mean
+    # Phenotype1 is the starting mean, on twice the trials
+    n_trials(i) = length(readdlm(joinpath(gen1, "Phenotype$i", "pop_current_num_bursts.txt")))
+    @test n_trials(1) == 4 && n_trials(2) == 2
     j = JSON3.read(read(joinpath(gen1, "Phenotype1", "phenotype1.json"), String))
     @test Float64.(j.chromosome) ≈ fill(0.5, 25)
     # a rerun carries on at generation 2 from the saved state
@@ -446,4 +448,15 @@ end
     # restarting at generation 2 again draws the same candidates and gets the same state
     state2b = run_cmaes!(cm; restart_gen = 2, io = out)
     @test state2b.mean ≈ state2.mean && state2b.sigma ≈ state2.sigma
+
+    # a search from two nodes: each gets 1 + 1 generations, then the best on average goes on to the third
+    files = [joinpath(gen1, "Phenotype$i", "phenotype$i.json") for i in 1:2]
+    search = (start = join(files, ","), n_starts = 4, min_distance = 0.0, first_generations = 1, extra_generations = 1,
+              score_generations = 2, out_dir = joinpath(root, "Search"))
+    best = run_search!(search, nothing, merge(cm, (num_generations = 3, start = nothing)); project_root = root, io = out)
+    printed = String(take!(out))
+    runs = [joinpath(root, "Search", "CMAES_$k") for k in 1:2]
+    @test best == runs[argmin(cmaes_score.(runs, 2, 2))]
+    @test sort(generations_done.(runs)) == [2, 3] && generations_done(best) == 3
+    @test occursin("$(basename(best)) has the best average over the last 2 of 2 generations", printed)
 end

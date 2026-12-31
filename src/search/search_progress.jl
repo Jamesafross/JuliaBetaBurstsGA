@@ -15,7 +15,7 @@ mutable struct SearchStage
     kind::Symbol           # :screen, :sweep or :cmaes
     steps::Int
     cost::Float64
-    group::Int             # nodes per generation (CMA-ES), otherwise 0
+    group::Int             # nodes per generation (CMA-ES; the distribution mean counts once per candidate's worth of trials), otherwise 0
     done::Int
 end
 
@@ -59,7 +59,7 @@ end
 """The CMA-ES part of `search_stages`, from `n_starts` nodes."""
 function cmaes_stages(settings, cmaes_settings, n_starts::Integer)
     solver = cmaes_settings.solver_parameters
-    group = cmaes_settings.population_size + (cmaes_settings.evaluate_mean ? 1 : 0)
+    group = cmaes_settings.population_size + (cmaes_settings.evaluate_mean ? mean_trials_factor(cmaes_settings) : 0)
     stage(name, generations) = SearchStage(name, :cmaes, generations * group, solver.num_trials * trial_seconds(solver), group, 0)
     first_part = first_part_generations(settings, cmaes_settings, n_starts)
     stages = [stage(n_starts == 1 ? "CMA-ES" : "CMA-ES start $k of $n_starts", first_part) for k in 1:n_starts]
@@ -68,10 +68,10 @@ function cmaes_stages(settings, cmaes_settings, n_starts::Integer)
     return stages
 end
 
-"""How many generations each start gets before only the best goes on (all of them if there is one start)."""
+"""How many generations each start gets before only the best goes on: `first_generations + extra_generations` (all of them if there is one start)."""
 first_part_generations(settings, cmaes_settings, n_starts::Integer) =
     n_starts == 1 || settings.first_generations == 0 ? cmaes_settings.num_generations :
-    min(settings.first_generations, cmaes_settings.num_generations)
+    min(settings.first_generations + settings.extra_generations, cmaes_settings.num_generations)
 
 """
     enter_stage!(progress, k; done = 0, io = nothing)

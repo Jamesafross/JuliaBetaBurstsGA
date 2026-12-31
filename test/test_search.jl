@@ -200,6 +200,9 @@ end
     @test search_settings_run(load("--search.settings_from=CMAES_old", "--search.start=x.json"), root) == run_dir
     @test_throws ArgumentError search_settings_run(load("--search.settings_from=nothing_here"), root)
     @test keep_trials_of_run!(load(), run_dir; carried_on = true)["cmaes"]["num_trials"] == 7
+    # a run from before the distribution mean had more trials goes on without them; a new fit has them
+    @test keep_trials_of_run!(load(), run_dir; carried_on = true)["cmaes"]["mean_trials_factor"] == 1
+    @test keep_trials_of_run!(load(), run_dir)["cmaes"]["mean_trials_factor"] == 4
     # a new fit from an old run gets today's firing-rate settings and weights, but that run's statistics
     fitness_from(saved, args...) = begin
         write(joinpath(run_dir, "config_latest.toml"), "[fitness]\n" * saved)
@@ -268,17 +271,31 @@ end
     @test distinct_best([1.0, 2.0, 4.0, 3.0], genes, 3, 0.2) == [1, 4, 3]
     @test distinct_best([1.0, 2.0, 4.0, 3.0], genes, 2, 0.0) == [1, 2]
     @test distinct_best([1.0, 2.0], genes[1:2], 2, 0.2) == [1]
-    # the score of a CMA-ES run: its last three generations up to the one asked for
+    # the score of a CMA-ES run: its last generations up to the one asked for
     d = mktempdir()
     write(joinpath(d, "progress.csv"), "generation,mean_fitness,median_this_gen\n1,9,9\n2,6,7\n3,5,7\n4,4,7\n5,1,7\n")
-    @test cmaes_score(d, 4) == 5 && cmaes_score(d, 1) == 9
+    @test cmaes_score(d, 4, 3) == 5 && cmaes_score(d, 4) == 6 && cmaes_score(d, 5, 1) == 1 && cmaes_score(d, 1) == 9
     write(joinpath(d, "progress.csv"), "generation,mean_fitness,median_this_gen\n1,NaN,9\n2,NaN,7\n")
     @test cmaes_score(d, 2) == 8
+    write(joinpath(d, "progress.csv"), "generation,mean_fitness,median_this_gen\n1,4,9\n2,$PENALTY_FITNESS,7\n3,2,7\n")
+    @test cmaes_score(d, 3) == 3                                    # a failed one is left out
+    # one bad generation at the end: the last value alone picks the steady run, the average the better one
+    better, steady = mktempdir(), mktempdir()
+    for (dir, fitness) in ((better, [1.3, 1.3, 1.3, 1.3, 1.85]), (steady, fill(1.5, 5)))
+        write(joinpath(dir, "progress.csv"), "generation,mean_fitness,median_this_gen\n" * join(("$g,$f,$f\n" for (g, f) in enumerate(fitness))))
+    end
+    @test cmaes_score(better, 5, 1) > cmaes_score(steady, 5, 1) && cmaes_score(better, 5) < cmaes_score(steady, 5)
+    # each start gets the extra generations before the choice, but never more than the whole run
+    settings = (first_generations = 15, extra_generations = 3)
+    @test first_part_generations(settings, (num_generations = 45,), 4) == 18
+    @test first_part_generations(settings, (num_generations = 16,), 4) == 16
+    @test first_part_generations(settings, (num_generations = 45,), 1) == 45
+    @test first_part_generations((first_generations = 0, extra_generations = 3), (num_generations = 45,), 4) == 45
 end
 
 @testset "search: progress" begin
     solver(trials, seconds) = SolverParameters(0.01, (0.0, 1000.0 * seconds), 0.0:2.0:(1000.0 * seconds - 2), trials)
-    settings = (start = "", n_starts = 2, first_generations = 3)
+    settings = (start = "", n_starts = 2, first_generations = 2, extra_generations = 1)
     sweep = (n_screen = 40, n_samples = 10, solver_parameters = solver(2, 5))
     cmaes = (num_generations = 5, population_size = 4, evaluate_mean = true, solver_parameters = solver(2, 10))
     stages = search_stages(settings, sweep, cmaes)
@@ -287,6 +304,7 @@ end
     @test [stage.cost for stage in stages] == [SCREEN_COST, 10, 20, 20, 20]
     @test length(search_stages(merge(settings, (; start = "a,b,c")), sweep, cmaes)) == 4
     @test only(search_stages(merge(settings, (; start = "a")), sweep, cmaes)).steps == 25    # one start: all generations
+    @test only(search_stages(merge(settings, (; start = "a")), sweep, merge(cmaes, (; mean_trials_factor = 4)))).steps == 40    # the mean counts 4 times
     file = joinpath(mktempdir(), "progress")
     progress = SEARCH_PROGRESS[] = SearchProgress(stages; file)
     try

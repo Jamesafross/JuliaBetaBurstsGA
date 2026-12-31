@@ -25,7 +25,8 @@
   small panel per fitness term (duration, amplitude, rate, interval, E-beta) for the
   best phenotype and the population median
   (`bfit plot_fitness GA 40`). For CMA-ES the bold line is the distribution
-  mean, and a search folder (`Search_three`) draws all its CMA-ES runs. Options: `--elite-means` (best
+  mean, and a search folder (`Search_three`) draws all its CMA-ES runs. That line and those of the panels are
+  rolling averages over the last 5 generations (`--average N`), with each generation's own value as a dot. Options: `--elite-means` (best
   long-run mean of phenotypes scored more than once), `--noise-floor`
   (fitness expected from trial noise alone, from the MEG values),
   `GA CMAES --x evals` (both runs against phenotype evaluations), `--top 3`,

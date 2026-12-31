@@ -135,13 +135,15 @@ end
     keep_trials_of_run!(cfg, run_dir; args = String[], carried_on = false) -> cfg
 
 Simulate as the run in `run_dir` did: its `TRIAL_SETTINGS` and, if it was a CMA-ES run or is
-`carried_on`, its `[cmaes] num_trials`. A `--section.key=...` in `args` wins.
+`carried_on`, its `[cmaes] num_trials`. A run that is carried on also keeps its `mean_trials_factor`
+(1 before that setting existed), as more trials lower a fitness a little. A `--section.key=...` in `args` wins.
 """
 function keep_trials_of_run!(cfg::AbstractDict, run_dir::AbstractString; args = String[], carried_on::Bool = false)
     saved = saved_settings(run_dir)
     keep_settings!(cfg, saved, TRIAL_SETTINGS; args)
     (carried_on || isfile(joinpath(run_dir, "cmaes_state.json"))) &&
         keep_settings!(cfg, saved, [("cmaes", "num_trials") => nothing]; args)
+    carried_on && keep_settings!(cfg, saved, [("cmaes", "mean_trials_factor") => 1]; args)
     return cfg
 end
 
