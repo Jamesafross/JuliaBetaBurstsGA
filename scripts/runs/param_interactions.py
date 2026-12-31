@@ -181,7 +181,7 @@ def main():
     ap.add_argument("--top", type=int, default=10, help="pairs to print (default 10)")
     args = ap.parse_args()
     sweep_dir = run_folders.run_path(os.path.normpath(args.sweep_dir))
-    out = args.out or os.path.join(run_folders.run_path("associations"), os.path.basename(sweep_dir))
+    out = args.out or os.path.join(run_folders.RUNS_FOLDER, "associations", os.path.basename(sweep_dir))
     os.makedirs(out, exist_ok=True)
 
     df, is_ga = load_data(sweep_dir)

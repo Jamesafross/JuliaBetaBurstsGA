@@ -21,4 +21,6 @@ stop_spread = 0.001          # stop once the search spreads less than this in ev
 stagnation_generations = 10  # warn when the fitness has not improved over this many generations while the search is not closing in (0: never)
 stop_after_flat = 10         # stop the run once the fitness of the distribution mean, averaged over [search] score_generations, has gone this
                              # many generations without dropping by 3% (0: never). To carry on a stopped run, rerun it with 0 or a larger number
+step_halvings = 1            # the first this many times that a run is flat, halve its step size and give it another stop_after_flat generations
+                             # instead of stopping (0: stop at once)
 out_dir = "CMAES_from_ga"

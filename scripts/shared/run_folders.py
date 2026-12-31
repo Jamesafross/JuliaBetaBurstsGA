@@ -12,18 +12,21 @@ import re
 
 GENERATIONS_FOLDER = "generations"
 RUNS_FOLDER = "runs"
+ARCHIVE_FOLDER = "archive"
 NOT_RUNS = ("data", "meg_data", "config")
 
 
 def run_path(path):
     """Where a run (or a file in one) is, from the project folder: `Search_three` is `runs/Search_three`,
-    or `Search_three` itself if it is still at the top level, from before runs/. A name that
-    doesn't exist yet goes in runs/. Same rule as path_in_project in src/settings/project_paths.jl."""
+    or `Search_three` itself if it is still at the top level, from before runs/, or else
+    `archive/Search_three`. Same rule as find_run in src/settings/project_paths.jl."""
     first = os.path.normpath(path).split(os.sep)[0]
-    if os.path.isabs(path) or first in (RUNS_FOLDER, ".", "..", *NOT_RUNS):
+    if os.path.isabs(path) or first in (RUNS_FOLDER, ARCHIVE_FOLDER, ".", "..", *NOT_RUNS):
         return path
-    in_runs = os.path.join(RUNS_FOLDER, path)
-    return path if os.path.exists(first) and not os.path.exists(os.path.join(RUNS_FOLDER, first)) else in_runs
+    for folder in (RUNS_FOLDER, "", ARCHIVE_FOLDER):
+        if os.path.exists(os.path.join(folder, first)):
+            return os.path.join(folder, path)
+    return os.path.join(RUNS_FOLDER, path)
 
 
 def generation_dir(run_dir, gen):

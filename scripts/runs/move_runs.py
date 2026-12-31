@@ -6,7 +6,7 @@
 
 Runs are written to runs/ since 31 Dec 2026. Older ones are still found at the top level, so this
 is only for tidiness; every command finds them by the same name afterwards. Nothing is deleted or
-replaced: a run that is in use, or that has the name of one in runs/ already, stays where it is.
+replaced, and archive/ is left alone. A run that is in use, or that has the name of one in runs/ already, stays where it is.
 """
 
 import argparse
@@ -33,7 +33,7 @@ def output_at_top_level():
     for name in os.listdir(REPO_DIR):
         if any(os.path.exists(os.path.join(REPO_DIR, name, file)) for file in FILES_OF_A_RUN):
             names.add(name)
-    names -= {RUNS_FOLDER, "data", "meg_data", "config", "logs"}
+    names -= {RUNS_FOLDER, "data", "meg_data", "config", "logs", "archive"}
     return sorted(name for name in names if os.path.exists(os.path.join(REPO_DIR, name))
                   and not os.path.islink(os.path.join(REPO_DIR, name)) and not is_tracked(name))
 

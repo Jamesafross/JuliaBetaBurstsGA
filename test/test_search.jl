@@ -197,6 +197,15 @@ end
                                      median_this_gen = 9.0, spread = 0.1)), 1:38)
     @test is_flat(settings, 23) && !is_flat(settings, 22) && !is_flat(settings, 24)
     @test !is_flat(merge(settings, (; stop_after_flat = 0)), 23)
+    # halving the step size starts the count again
+    state = initial_cmaes_state(fill(0.5, 3), 0.04)
+    @test !can_halve_step(settings) && can_halve_step(merge(settings, (; step_halvings = 1)))
+    state.path_sigma .= 1.0
+    halve_step!(state, settings, 23)
+    @test state.sigma == 0.02 && all(iszero, state.path_sigma) && !can_halve_step(merge(settings, (; step_halvings = 1)))
+    @test !is_flat(settings, 23) && !is_flat(settings, 34) && is_flat(settings, 36)
+    forget_halvings_from!(dir, 24); @test step_halvings_done(dir) == [23]
+    forget_halvings_from!(dir, 23); @test isempty(step_halvings_done(dir))
 end
 
 @testset "CMA-ES from a run folder" begin

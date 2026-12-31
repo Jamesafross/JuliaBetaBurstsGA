@@ -41,7 +41,7 @@ function cmaes_settings_from_config(cfg::AbstractDict; project_root::AbstractStr
         end
     end
     if !isempty(start_file)
-        full_start = find_generation_path(path_in_project(project_root, start_file))
+        full_start = find_generation_path(find_run(project_root, start_file))
         start_file = started_from_run(section["start"], project_root) !== nothing ? last(load_phenotype_parameters(full_start)) :
                      isdir(full_start) ? best_phenotype_file_in_generation(full_start) : full_start
     end
@@ -60,6 +60,7 @@ function cmaes_settings_from_config(cfg::AbstractDict; project_root::AbstractStr
         stop_spread       = section["stop_spread"],
         stagnation_generations = section["stagnation_generations"],
         stop_after_flat   = section["stop_after_flat"],
+        step_halvings     = section["step_halvings"],
         score_generations = cfg["search"]["score_generations"],
         out_dir           = out_dir,
         solver_parameters = solver_parameters_from_config(solver_cfg),
@@ -79,7 +80,7 @@ CMA-ES), rebuilt from its parameter values so the current gene coding is
 used. `path` may be relative to the project folder.
 """
 function chromosome_from_json(path::AbstractString, project_root::AbstractString)
-    full_path = path_in_project(project_root, path)
+    full_path = find_run(project_root, path)
     isfile(full_path) || throw(ArgumentError("no phenotype file $full_path"))
     saved = JSON3.read(read(full_path, String))
     return chromosome_from_saved(saved)
@@ -209,7 +210,7 @@ Run CMA-ES for generations `first_gen:settings.num_generations` (see
 Warns, without stopping, when the fit has stopped improving (`stagnation_warning`).
 Stops early once the distribution has shrunk below `stop_spread` in every
 gene, or once the fitness has been flat for `stop_after_flat` generations
-(`generations_since_improvement`); a run that is already that flat does not go on when it is
+(`is_flat`). The first `step_halvings` times that it is flat, the step size is halved instead (`halve_step!`). A run that is already that flat does not go on when it is
 rerun, unless with `restart_gen`. Returns the final state; its `mean` (reflected into the box) is the
 answer.
 """
@@ -220,9 +221,13 @@ function run_cmaes!(settings; restart_gen = nothing, io::IO = stdout)
     state, first_gen = start_cmaes_state(settings; restart_gen)
     println(io, cmaes_run_header(settings, params, first_gen)); flush(io)
     offset = settings.evaluate_mean ? 1 : 0     # population index of candidate 1 is 1 + offset
+    restart_gen === nothing || forget_halvings_from!(settings.out_dir, restart_gen)
     if restart_gen === nothing && first_gen <= settings.num_generations && is_flat(settings, first_gen - 1)
-        println(io, flat_message(settings, first_gen - 1))
-        return state
+        if !can_halve_step(settings)
+            println(io, flat_message(settings, first_gen - 1))
+            return state
+        end
+        println(io, halve_step!(state, settings, first_gen - 1))
     end
     for gen in first_gen:settings.num_generations
         log_info("Starting CMA-ES generation $gen: $(fmt_cmaes_state(state))")
@@ -261,6 +266,9 @@ function run_cmaes!(settings; restart_gen = nothing, io::IO = stdout)
         append_progress_csv(joinpath(settings.out_dir, "progress.csv"),
                             cmaes_progress_row(gen, state, fitnesses, stopped; mean_fitness = mean_fitness_now,
                                                best_phenotype = idx_min, n_parents, mean_step, elapsed))
+        flat = gen < settings.num_generations && is_flat(settings, gen)
+        stop = flat && !can_halve_step(settings)
+        flat && !stop && (report *= halve_step!(state, settings, gen) * "\n")
         warning = stagnation_warning(settings.out_dir, gen, get(settings, :stagnation_generations, 0))
         isempty(warning) || (report *= "WARNING: $warning\n")
         set_progress_warning!(isempty(warning) ? "" : "NOT IMPROVING")
@@ -278,7 +286,7 @@ function run_cmaes!(settings; restart_gen = nothing, io::IO = stdout)
             log_info("CMA-ES stopped after generation $gen: converged")
             break
         end
-        if gen < settings.num_generations && is_flat(settings, gen)
+        if stop
             println(io, flat_message(settings, gen))
             log_info(flat_message(settings, gen))
             break
@@ -357,12 +365,49 @@ function generations_since_improvement(fitness::AbstractVector, n::Integer)
     return length(fitness) - last_improved
 end
 
-"""Whether the run in `settings.out_dir` has not improved for `[cmaes] stop_after_flat` generations by `generation`."""
+"""
+Whether the run in `settings.out_dir` has not improved (`generations_since_improvement`) for `[cmaes] stop_after_flat`
+generations by `generation`. After its step size was halved it gets that many again.
+"""
 function is_flat(settings, generation::Integer)
     patience = get(settings, :stop_after_flat, 0)
     (patience > 0 && isfile(joinpath(settings.out_dir, "progress.csv"))) || return false
+    generation - maximum(step_halvings_done(settings.out_dir); init = 0) >= patience || return false
     fitness, _ = mean_fitness_history(settings.out_dir, generation)
     return generations_since_improvement(fitness, settings.score_generations) >= patience
+end
+
+"""The file in a CMA-ES run's folder with the generations after which its step size was halved, one per line."""
+const STEP_HALVINGS_FILE = "step_halvings.txt"
+
+"""The generations after which the step size of the run in `run_dir` was halved (`halve_step!`)."""
+function step_halvings_done(run_dir::AbstractString)
+    path = joinpath(run_dir, STEP_HALVINGS_FILE)
+    return isfile(path) ? parse.(Int, readlines(path)) : Int[]
+end
+
+"""Whether a flat run may still have its step size halved (`[cmaes] step_halvings`)."""
+can_halve_step(settings) = length(step_halvings_done(settings.out_dir)) < get(settings, :step_halvings, 0)
+
+"""
+    halve_step!(state, settings, generation) -> String
+
+Halve the step size of a run that is flat after `generation`, note it in `STEP_HALVINGS_FILE` and return a line for the
+report. The step-size path is cleared, so that the steps before do not push the step size straight up again.
+"""
+function halve_step!(state::CMAESState, settings, generation::Integer)
+    state.sigma /= 2
+    state.path_sigma .= 0
+    open(file -> println(file, generation), joinpath(settings.out_dir, STEP_HALVINGS_FILE), "a")
+    return "No improvement for $(settings.stop_after_flat) generations: step size halved to $(fmt(state.sigma))"
+end
+
+"""Forget the halvings from generation `restart_gen` on, before running those generations again."""
+function forget_halvings_from!(run_dir::AbstractString, restart_gen::Integer)
+    done = step_halvings_done(run_dir)
+    all(<(restart_gen), done) && return nothing
+    write(joinpath(run_dir, STEP_HALVINGS_FILE), join(string.(filter(<(restart_gen), done)) .* "\n"))
+    return nothing
 end
 
 """What to tell the user when a run stops because it `is_flat`."""

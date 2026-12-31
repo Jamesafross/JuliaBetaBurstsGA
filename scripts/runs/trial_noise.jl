@@ -94,7 +94,7 @@ noise_cv(scores::AbstractMatrix) =
     median(std(row) / mean(row) for row in eachrow(scores) if all(isfinite, row))
 
 args = script_args()
-run_dir = path_in_project(project_root, get(args, 1, ga_data_dir))
+run_dir = find_run(project_root, get(args, 1, ga_data_dir))
 n_phenotypes = parse(Int, get(args, 2, "6"))
 repeats = parse(Int, get(args, 3, "6"))
 """Read a comma-separated list of whole numbers such as "120,240"."""
