@@ -52,7 +52,8 @@ set_slow_inputs!(cfg["genotype"]["slow_inputs"])
 set_min_noise!(cfg["genotype"]["min_noise"])
 set_noise_gate!(cfg["gate"]["mode"]; recordings = cfg["gate"]["recordings"], start_depth = cfg["gate"]["start_depth"],
                 start_timescale = cfg["gate"]["start_timescale"])
-set_thalamus!(cfg["thalamus"]["mode"]; start_strength = cfg["thalamus"]["start_strength"])
+set_thalamus!(cfg["thalamus"]["mode"]; start_strength = cfg["thalamus"]["start_strength"],
+              recordings = cfg["thalamus"]["recordings"], start_strengths = cfg["thalamus"]["start_strengths"])
 
 const ga_settings = ga_settings_from_config(cfg; project_root)
 const sampling_rate = ga_settings.sampling_rate

@@ -112,8 +112,8 @@ Fitness settings from the optional `[fitness]` section in config/ga/fitness.toml
   in real_data_files.txt), to fit one person at a time.
 - `regions`: `"all"` (default) compares with every region, `"long"` only with those whose bursts last longer than
   `long_burst_ms`. The scale is still that of all regions.
-- `recordings`: how many recordings one node is fitted to at once, each with a gate of its own
-  (`[gate] mode = "per_recording"`), otherwise 1. Every trial is compared with its own recording
+- `recordings`: how many recordings one node is fitted to at once, each with a gate or thalamic input of its own
+  (`[gate]` or `[thalamus] mode = "per_recording"`), otherwise 1. Every trial is compared with its own recording
   (`recording_of_trial`), and each term is the mean over the recordings.
 - `width_weight`: the weight of an extra width term per
   statistic, `|IQR(model) - IQR(MEG)| / IQR(MEG)` (`width_term`), times the
@@ -152,8 +152,11 @@ function fitness_options_from_config(cfg::AbstractDict)
     recording = Int(get(section, "recording", 0))
     regions = Symbol(get(section, "regions", "all"))
     long_burst_ms = Float64(get(section, "long_burst_ms", 230.0))
-    gate = get(cfg, "gate", Dict{String,Any}())
-    recordings = get(gate, "mode", "off") == "per_recording" ? Int(gate["recordings"]) : 1
+    recordings = 1
+    for name in ("gate", "thalamus")
+        input = get(cfg, name, Dict{String,Any}())
+        get(input, "mode", "off") == "per_recording" && (recordings = Int(input["recordings"]))
+    end
     width_weight = match === :typical ? 0.0 : Float64(get(section, "width_weight", 0.0))
     width_weights = Tuple(Float64.(get(section, "width_weights", Float64[])))
     isempty(width_weights) && (width_weights = ntuple(_ -> 1.0, length(stats)))

@@ -4,13 +4,15 @@
 """
     params_from_values(pairs) -> MassModelParameters
 
-Parameters from (name => value) pairs, which may include those of a gate per recording (`dG_1`, `τG_1`, ...).
+Parameters from (name => value) pairs, which may include those of a gate or thalamic input per recording (`dG_1`, `τG_1`, `cT_1`, ...).
 """
 function params_from_values(pairs)
     values = Dict{Symbol,Float64}(name => value for (name, value) in pairs)
     params = MassModelParameters(; (pair for pair in values if hasfield(MassModelParameters, first(pair)))...)
+    count_of(prefix) = count(name -> startswith(string(name), prefix), keys(values))
+    haskey(values, :cT_1) && (params = with_strengths(params, [values[Symbol("cT_", k)] for k in 1:count_of("cT_")]))
     haskey(values, :dG_1) || return params
-    n = count(name -> startswith(string(name), "dG_"), keys(values))
+    n = count_of("dG_")
     return with_gates(params, [(values[Symbol("dG_", k)], values[Symbol("τG_", k)]) for k in 1:n])
 end
 
@@ -23,6 +25,8 @@ function params_from_json(saved)
     check_no_adaptation(get(saved.params, :κAE, 0))
     params = MassModelParameters(; (name => Float64(saved.params[name]) for name in (ALL_PARAMS..., :dG, :τG, :cT, :cB, :kD)
                                     if name in GA_PARAM_ORDER || haskey(saved.params, name))...)
+    strengths = get(saved.params, :cTs, [])
+    isempty(strengths) || (params = with_strengths(params, strengths))
     gates = get(saved.params, :gates, [])
     return isempty(gates) ? params : with_gates(params, gates)
 end

@@ -40,7 +40,7 @@ files = sort(filter(endswith(".mat"), readdir(data_dir; join = true)))
 isempty(files) && error("no .mat files in $data_dir: run bfit stn_recordings first")
 node_file = path_in_project(project_root, get(args, 2, "config/nodes/damped_beta.json"))
 saved_node = isdir(node_file) ? first(load_phenotype_parameters(best_run_in(node_file))) : first(load_phenotype_parameters(node_file))
-const NODE = MassModelParameters(saved_node; dG = 0.0, gates = (), cT = 0.0, cB = 0.0, kD = 0.0)
+const NODE = MassModelParameters(saved_node; dG = 0.0, gates = (), cT = 0.0, cTs = (), cB = 0.0, kD = 0.0)
 out_dir = mkpath(joinpath(data_dir, "basal_ganglia_fit"))
 
 # --- the recordings ---

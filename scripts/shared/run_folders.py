@@ -120,11 +120,12 @@ def last_finished_generation(run_dir):
 
 def recording_parts(run_dir):
     """[(MEG recording, first trial, step), ...]: which of a phenotype's trials are compared with which recording (0: all). One
-    entry, except in a fit with a gate per recording ([gate] mode), whose trials take turns."""
-    if run_setting(run_dir, "gate", "mode", "off") != "per_recording":
-        return [(run_recording(run_dir), 0, 1)]
-    n = int(run_setting(run_dir, "gate", "recordings", "3"))
-    return [(k + 1, k, n) for k in range(n)]
+    entry, except in a fit with a gate or thalamic input per recording ([gate] or [thalamus] mode), whose trials take turns."""
+    for section in ("gate", "thalamus"):
+        if run_setting(run_dir, section, "mode", "off") == "per_recording":
+            n = int(run_setting(run_dir, section, "recordings", "3"))
+            return [(k + 1, k, n) for k in range(n)]
+    return [(run_recording(run_dir), 0, 1)]
 
 
 def fitted_regions(run_dir):

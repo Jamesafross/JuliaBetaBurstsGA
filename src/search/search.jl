@@ -35,7 +35,7 @@ function parse_changes(text::AbstractString)
         value = length(parts) == 2 ? tryparse(Float64, parts[2]) : nothing
         name = Symbol(first(parts))
         value === nothing && throw(ArgumentError("cannot read \"$change\"; write name=value, with commas between"))
-        name in ALL_PARAMS || is_gate_param(name) || name in (:cT, :cB, :kD) || throw(ArgumentError("unknown parameter $name"))
+        name in ALL_PARAMS || is_gate_param(name) || is_thalamus_param(name) || name in (:cB, :kD) || throw(ArgumentError("unknown parameter $name"))
         name => value
     end
 end

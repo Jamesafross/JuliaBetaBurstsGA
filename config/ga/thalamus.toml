@@ -3,7 +3,11 @@
 [thalamus]
 # The pair fires in irregular bursts by itself. Its rate excites E, and I half as strongly. Nothing goes back to it. The pair is one
 # fixed example; only the strength of its input, cT, is fitted (how much one SD of its rate adds to the drive of E).
-mode = "off"               # "off": none. "pair": cT is fitted with the node. A new cmaes.jl or search.jl fit then gets the same
-                           # fitness as one with a gate per recording ([gate] in gate.toml). It can be used with a gate or instead of one,
-                           # and is the same for all recordings. A run that is carried on keeps its value.
-start_strength = 0.4       # where the fit starts if the starting node has none
+mode = "off"               # "off": none. "pair": cT is fitted with the node, one strength for all recordings, which are pooled.
+                           # "per_recording": one node for all recordings (or groups of people, [fitness] reference), but a cT for each (cT_1, cT_2, ...). A new cmaes.jl or search.jl fit then gets the same
+                           # fitness as one with a gate per recording ([gate] in gate.toml). It can be used with a gate or instead of one.
+                           # A run that is carried on keeps its value.
+start_strength = 0.4       # where a fit with "pair" starts if the starting node has none
+recordings = 3             # how many recordings or groups "per_recording" fits
+start_strengths = [0.1]    # where a fit with "per_recording" starts, from 0.01 to 1.5: one for all, or one each. In 6 random nodes that passed
+                           # the search's screen, 0.1 gave a median burst duration of 215 ms and 0.2 of 260 ms (the 55 subjects: 193-234)

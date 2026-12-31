@@ -20,6 +20,12 @@ const GATE_TIMESCALE_BOUNDS = (200.0, 3000.0)
 const THALAMIC_STRENGTH_BOUNDS = (0.0, 1.5)
 
 """
+The same with a strength per recording. These are genes on a log scale, as in a node with little noise of its own most of the
+effect comes between 0 and 0.1. At 0.01 there is next to none.
+"""
+const RECORDING_STRENGTH_BOUNDS = (0.01, 1.5)
+
+"""
 Parameters of the neural mass model (E = excitatory, I = inhibitory; XY =
 from population Y onto X, e.g. κSEI is the synaptic coupling from I to E).
 
@@ -58,6 +64,8 @@ The slow gate on the noise of every population (src/model/noise_gate.jl), absent
 The input from a thalamic pair (src/model/thalamic_pair.jl), absent while `cT` is 0, the default:
 
 - `cT`: its strength, what one SD of the relay cells' rate adds to the drive of E (I gets half)
+- `cTs`: a strength for each MEG recording, if the node was fitted to several at once with a strength
+  for each. `cT` is then their mean
 
 A loop through the basal ganglia (src/model/basal_ganglia.jl), absent while `cB` is 0, the default:
 
@@ -111,6 +119,7 @@ found in cortex, or hardly (see `THREE_POPULATION_BOUNDS`).
     τG::Float64 = DEFAULT_GATE_TIMESCALE
     gates::Tuple = ()
     cT::Float64 = 0.0
+    cTs::Tuple = ()
     cB::Float64 = 0.0
     kD::Float64 = 0.0
 end
