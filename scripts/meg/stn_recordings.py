@@ -43,7 +43,6 @@ OUTLIER = 3          # times the median SD of a second
 MIN_PEAK = 2         # beta peak over the frequencies around it
 MAX_RATIO = 3        # of the size of M1 between ON and OFF
 CONTACTS = ("01", "12", "23")
-BAND = butter(3, [1, 48], "band", fs=FS, output="sos")
 
 
 def download(patient, folder):
@@ -74,23 +73,27 @@ def clean(signal):
     """The signal without its ends, with NaN in the seconds that stand out."""
     signal = signal[TRIM_S * FS:-TRIM_S * FS]
     signal = signal[: len(signal) // FS * FS] - np.mean(signal)
-    size = sosfiltfilt(BAND, signal).reshape(-1, FS).std(axis=1)
+    size = band_pass(signal).reshape(-1, FS).std(axis=1)
     bad = size > OUTLIER * np.median(size)
     bad = bad | np.append(bad[1:], False) | np.insert(bad[:-1], 0, False)
     return np.where(np.repeat(bad, FS), np.nan, signal)
 
 
-def filtered(signal):
+def band_pass(signal, fs=FS):
+    return sosfiltfilt(butter(3, [1, 48], "band", fs=fs, output="sos"), signal)
+
+
+def filtered(signal, fs=FS):
     """1-48 Hz, with the gaps left out."""
     good = np.isfinite(signal)
     edges = np.flatnonzero(np.diff(np.concatenate(([0], good.astype(int), [0]))))
-    return [sosfiltfilt(BAND, signal[a:b]) for a, b in zip(edges[::2], edges[1::2])]
+    return [band_pass(signal[a:b], fs) for a, b in zip(edges[::2], edges[1::2])]
 
 
-def beta(signal):
+def beta(signal, fs=FS):
     """Beta power (13-30 Hz), and how far its peak stands out from the frequencies around it."""
-    pieces = [piece for piece in filtered(signal) if len(piece) >= 2 * FS]
-    spectra = [welch(piece, FS, nperseg=2 * FS) for piece in pieces]
+    pieces = [piece for piece in filtered(signal, fs) if len(piece) >= 2 * fs]
+    spectra = [welch(piece, fs, nperseg=2 * fs) for piece in pieces]
     f = spectra[0][0]
     power = np.average([p for _, p in spectra], axis=0, weights=[len(piece) for piece in pieces])
     in_beta = (f >= 13) & (f <= 30)

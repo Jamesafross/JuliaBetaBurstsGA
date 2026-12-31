@@ -1,10 +1,12 @@
-# The HCP MEG pipeline is in Python (scripts/meg/hcp_meg.py), and so are its tests.
-@testset "HCP MEG pipeline" begin
+# The MEG pipelines are in Python (scripts/meg/hcp_meg.py and dusseldorf_meg.py), and so are their tests.
+@testset "MEG pipelines" begin
     python = Sys.which("python3")
     if python === nothing || !success(`$python -c "import numpy, scipy"`)
-        @info "HCP MEG tests skipped: they need python3 with numpy and scipy"
+        @info "MEG pipeline tests skipped: they need python3 with numpy and scipy"
         @test_skip false
     else
-        @test success(pipeline(`$python $(joinpath(@__DIR__, "test_hcp_meg.py"))`; stdout, stderr))
+        for file in ("test_hcp_meg.py", "test_dusseldorf_meg.py")
+            @test success(pipeline(`$python $(joinpath(@__DIR__, file))`; stdout, stderr))
+        end
     end
 end
