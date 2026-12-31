@@ -75,6 +75,7 @@ What still differs from the recordings we have:
 | `bfit compare_optimisers` | GA vs CMA-ES progress against computing time (numpy, matplotlib) |
 | `bfit score_meg_recordings [RUN]` | each MEG recording scored against the other recordings as if it were a model, next to the run's best phenotype: how good a fitness a real person gets (numpy, matplotlib) |
 | `bfit person_gates RUN [SUBJECTS]` | the node of a gated fit kept as it is, and the gate that suits each person of `subject_bursts` best: can one node be everyone? |
+| `bfit beta_share RUN` | which parameters give the node more or less beta out of its 1-48 Hz power, which sets burst amplitude; no simulation |
 | `bfit fitness_floor RUN` | a fit's fitness, term by term, next to that of a perfect node, of one half of the MEG against the other and of one person against another (no simulation) |
 | `bfit plot_violins [RUN] [GEN]` | violin plots by hand (numpy, matplotlib), of the last finished generation if a run or search is named; with a gate per recording, each recording next to its own trials; see `--help` |
 | `bfit plot_fitness [RUN ...] [UP_TO_GEN]` | fitness by generation: best, ranks 2-5, best so far, population band, per-term panels (numpy, matplotlib); see `--help` |
