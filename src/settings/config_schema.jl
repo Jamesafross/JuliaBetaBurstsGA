@@ -254,6 +254,7 @@ const CONFIG_SCHEMA = Dict{String,Vector{ConfigKey}}(
         ConfigKey("stop_spread", Float64, 1e-3; check = >=(0), rule = "≥ 0"),
         ConfigKey("stagnation_generations", Int, 10; check = >=(0), rule = "≥ 0 (0: no warning)"),
         ConfigKey("stop_after_flat", Int, 10; check = >=(0), rule = "≥ 0 (0: never)"),
+        ConfigKey("step_halvings", Int, 1; check = >=(0), rule = "≥ 0 (0: stop at once)"),
         ConfigKey("out_dir", String, "CMAES_from_ga"; check = !isempty, rule = "non-empty"),
     ],
     # parameter sweep (sweep.jl): no selection, for parameter/statistic associations
