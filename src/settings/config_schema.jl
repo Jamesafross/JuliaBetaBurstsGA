@@ -477,7 +477,7 @@ function cross_checks(cfg)
         "sweep.trial_duration_ms is shorter than two HMM dummy trials " *
         "(hmm.trial_length = $(hmm["trial_length"]) s)")
     for name in sweep["vary"]
-        name in string.(ALL_PARAMS) || is_gate_param(Symbol(name)) || is_thalamus_param(Symbol(name)) || push!(problems, "sweep.vary: unknown parameter \"$name\"")
+        name in string.(ALL_PARAMS) || is_gate_param(Symbol(name)) || is_thalamus_param(Symbol(name)) || name in ("cB", "kD") || push!(problems, "sweep.vary: unknown parameter \"$name\"")
         # around a phenotype of a run, these settings come from that run (init.jl): sweep_settings_from_config checks then
         isempty(sweep["center"]) || continue
         Symbol(name) in THIRD_POPULATION_PARAMS && cfg["genotype"]["populations"] == 2 && push!(problems,

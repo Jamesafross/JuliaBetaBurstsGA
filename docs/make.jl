@@ -83,6 +83,7 @@ makedocs(
         "CMA-ES optimiser"              => "cmaes.md",
         "Slow gate on the noise"        => "gate.md",
         "Thalamic input"                => "thalamus.md",
+        "Basal ganglia loop"            => "basal_ganglia.md",
         "Tracking a run and plotting"   => "tracking.md",
         "Parameter sweep and analysis"  => "sweep.md",
         "78-region network"             => "network.md",
