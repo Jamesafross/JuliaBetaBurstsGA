@@ -62,8 +62,11 @@ function strongest_slow_loop(params, couplings; shares...)
     return argmax(gain, couplings)
 end
 
-"""The strongest coupling `best_loop_gain` tries, and its step."""
-const BEST_LOOP_GAIN_UP_TO, BEST_LOOP_GAIN_STEP = 10.0, 0.5
+"""The strongest coupling `best_loop_gain` tries."""
+const BEST_LOOP_GAIN_UP_TO = 10.0
+
+"""How far apart the couplings are that it tries."""
+const BEST_LOOP_GAIN_STEP = 0.5
 
 """
     best_loop_gain(params) -> Float64
