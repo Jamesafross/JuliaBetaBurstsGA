@@ -129,6 +129,17 @@ end
     kept = screen_design(chromosomes, 5; options, targets, io = devnull)
     penalty(genes) = shape_penalty(decode_params(genes), targets; options)
     @test penalty.(eachrow(kept)) == sort(penalty.(eachrow(chromosomes)))[1:5]
+
+    # and its burst amplitude, which follows the share of beta in the 1-48 Hz power
+    X = filtfilt(digitalfilter(Bandpass(1, 48), Butterworth(3); fs = 250.0), signal')'
+    f, powers = power_spectra(Matrix(X), 250.0; window_s = 1)
+    total = vec(mean(powers; dims = 1))
+    share = sum(total[13 .<= f .<= 30]) / sum(total[1 .<= f .<= 48])
+    amplitude = only(beta_spread_and_share(found)).amplitude
+    @test amplitude ≈ AMPLITUDE_PER_ROOT_SHARE * sqrt(share) rtol = 0.15       # most of this node's power is near 48 Hz, where the filter cuts in
+    with_power = (stats = (:beta_spread, :power), weights = (1.0, 2.0))
+    target(a) = [(spread = 16.0, scale = 1.0, amplitude = a, amplitude_scale = 0.1)]
+    @test shape_penalty(found, target(amplitude + 0.1); options = with_power) ≈ shape_penalty(found, target(amplitude); options = with_power) + 2
 end
 
 @testset "fitness of one node against several recordings" begin
@@ -240,4 +251,12 @@ end
     @test "beta_spread" in fitness["stats"] && fitness["near_hopf_decay_rate"] == GATE_DECAY_RATE
     @test fitness["regions"] == "long" && fitness["match"] == "typical"
     @test_throws ConfigError load("--thalamus.start_strength=0")
+end
+
+@testset "least noise into each population" begin
+    before = copy(PARAM_BOUNDS)
+    @test set_min_noise!(0.02) == 0.02
+    @test all(name -> !haskey(PARAM_BOUNDS, name) || PARAM_BOUNDS[name] == (0.02, 0.1), (:σE, :σI, :σS))
+    @test decode_param(:σE, 0.0) ≈ 0.02
+    merge!(PARAM_BOUNDS, before)
 end

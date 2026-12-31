@@ -37,6 +37,7 @@ const KEPT_SETTINGS = [
     # which parameters the node has
     ("genotype", "gap_junctions") => "all",
     ("genotype", "slow_inputs") => "excitatory",
+    ("genotype", "min_noise") => 0.0001,
     ("gate", "mode") => "off",
     ("gate", "recordings") => nothing,
     ("gate", "start_depth") => nothing,
@@ -119,8 +120,8 @@ end
 """
     keep_node_of_run!(cfg, run_dir; args = String[]) -> cfg
 
-Only the settings that say which parameters a node has (`[genotype] populations`, `gap_junctions`
-and `slow_inputs`, `[gate]` and `[thalamus]`), from the run in `run_dir`: for a new fit that starts from one of its nodes.
+Only the settings that say which parameters a node has (`[genotype] populations`, `gap_junctions`,
+`slow_inputs` and `min_noise`, `[gate]` and `[thalamus]`), from the run in `run_dir`: for a new fit that starts from one of its nodes.
 A `--genotype.<key>=...` `--gate.<key>=...` or `--thalamus.<key>=...` in `args` wins.
 """
 function keep_node_of_run!(cfg::AbstractDict, run_dir::AbstractString; args = String[])

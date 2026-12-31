@@ -408,22 +408,28 @@ function fitness_of_trials(meg, burst_stats, trials::AbstractVector{<:Integer})
 end
 
 """
-    shape_targets(meg_data_dir; options = fitness_options) -> Vector of (spread, scale)
+    shape_targets(meg_data_dir; options = fitness_options, amplitude = false) -> Vector of (spread, scale)
 
 The MEG's median beta spread and its scale (as in the fitness) for each recording a node is fitted to, or one for all
-together. Empty if the fitness has no `beta_spread`.
+together. With `amplitude`, and burst amplitude (`power`) in the fitness, also `amplitude` and `amplitude_scale`.
+Empty if the fitness has no `beta_spread`.
 """
-function shape_targets(meg_data_dir::AbstractString; options = fitness_options)
+function shape_targets(meg_data_dir::AbstractString; options = fitness_options, amplitude::Bool = false)
     :beta_spread in get(options, :stats, ()) || return NamedTuple{(:spread, :scale),NTuple{2,Float64}}[]
-    meg = meg_reference(meg_data_dir; options..., stats = (:beta_spread,), weights = (1.0,), width_weights = (1.0,))
-    return [(spread = median(meg.values[1, r]), scale = meg.divisors[1, r]) for r in axes(meg.values, 2)]
+    stats = amplitude && :power in options.stats ? (:beta_spread, :power) : (:beta_spread,)
+    ones_each = map(_ -> 1.0, stats)
+    meg = meg_reference(meg_data_dir; options..., stats, weights = ones_each, width_weights = ones_each)
+    return map(axes(meg.values, 2)) do r
+        spread = (spread = median(meg.values[1, r]), scale = meg.divisors[1, r])
+        length(stats) == 1 ? spread : merge(spread, (amplitude = median(meg.values[2, r]), amplitude_scale = meg.divisors[2, r]))
+    end
 end
 
 """
     shape_penalty(params, targets; options = fitness_options) -> Float64
 
-What the beta-spread term and the beta-share part of the E-beta term would be for this node, worked out without
-simulating (`beta_spread_and_share`): how the search's screen finds nodes as damped as the MEG's broad spectrum
+What the beta-spread term, the beta-share part of the E-beta term and, if the `targets` have it, the burst-amplitude term
+would be for this node, worked out without simulating (`beta_spread_and_share`): how the search's screen finds nodes as damped as the MEG's broad spectrum
 asks for. With several resting points the worst one counts; a node without one gets the values of a node with no beta. 0 without `targets`.
 """
 function shape_penalty(params, targets; options = fitness_options)
@@ -431,8 +437,11 @@ function shape_penalty(params, targets; options = fitness_options)
     spread_weight = options.weights[findfirst(==(:beta_spread), options.stats)]
     share_target = get(options, :beta_share_target, 0.0)
     share_weight = share_target > 0 ? get(options, :e_beta_weight, 0.0) : 0.0
-    penalty(spread, share) = spread_weight * mean(abs(spread - target.spread) / target.scale for target in targets) +
-                             (share_weight > 0 ? share_weight * max(0.0, 1 - share / share_target) : 0.0)
-    return maximum((penalty(spread, share) for (spread, share) in beta_spread_and_share(params)); init = -Inf) |>
-           worst -> isfinite(worst) ? worst : penalty(0.0, 0.0)
+    amplitude_weight = haskey(first(targets), :amplitude) ? options.weights[findfirst(==(:power), options.stats)] : 0.0
+    penalty((; spread, share, amplitude)) =
+        spread_weight * mean(abs(spread - target.spread) / target.scale for target in targets) +
+        (share_weight > 0 ? share_weight * max(0.0, 1 - share / share_target) : 0.0) +
+        (amplitude_weight > 0 ? amplitude_weight * mean(abs(amplitude - target.amplitude) / target.amplitude_scale for target in targets) : 0.0)
+    return maximum(penalty, beta_spread_and_share(params); init = -Inf) |>
+           worst -> isfinite(worst) ? worst : penalty((spread = 0.0, share = 0.0, amplitude = 0.0))
 end

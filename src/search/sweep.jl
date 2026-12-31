@@ -96,6 +96,8 @@ function sweep_settings_from_config(cfg::AbstractDict; project_root::AbstractStr
         solver_parameters = solver_parameters_from_config(solver_cfg),
         sampling_rate = cfg["solver"]["sampling_rate"],
         meg_data_dir = meg_reference_dir(project_root, cfg),
+        # the screen can tell burst amplitude from the spectrum if it is measured as AMPLITUDE_PER_ROOT_SHARE was
+        screen_amplitude = cfg["bursts"]["method"] == "threshold" && cfg["solver"]["output_band"] == [1.0, 48.0],
     )
 end
 
@@ -129,7 +131,7 @@ function load_or_make_design(settings)
         # every node starts with the same gates, so that the sweep compares the nodes and not their luck with the gate
         gate_genes = findall(is_gate_param, fitted_params())
         design[:, gate_genes] .= [encode_param(name, start_value(name)) for name in fitted_params()[gate_genes]]'
-        design = screen_design(design, settings.n_samples; targets = shape_targets(settings.meg_data_dir))
+        design = screen_design(design, settings.n_samples; targets = shape_targets(settings.meg_data_dir; amplitude = settings.screen_amplitude))
     end
     mkpath(settings.out_dir)
     open(path, "w") do io
@@ -145,7 +147,7 @@ end
 
 The `n` rows of `chromosomes` (one node each) with the lowest sum of the fitness terms
 that need no simulation: near-Hopf (`near_hopf_of`) and firing rates (`rates_penalty_of`),
-each times its weight, and with `targets` (`shape_targets`) how broad the node's beta is (`shape_penalty`). Best first; nodes that tie keep their (random) order.
+each times its weight, and with `targets` (`shape_targets`) how broad the node's beta is and, if the targets have it, how large its bursts (`shape_penalty`). Best first; nodes that tie keep their (random) order.
 """
 function screen_design(chromosomes::AbstractMatrix, n::Integer; options = fitness_options, targets = [], io::IO = stdout)
     near_hopf_weight, rates_weight = get(options, :near_hopf_weight, 0.0), get(options, :rates_weight, 0.0)
@@ -153,6 +155,7 @@ function screen_design(chromosomes::AbstractMatrix, n::Integer; options = fitnes
         "a screened sweep ranks nodes by the near-Hopf, firing-rate and beta-spread terms: set fitness.near_hopf_weight or " *
         "fitness.rates_weight above 0, or add beta_spread to fitness.stats"))
     asked = join([name for (name, on) in ("near-Hopf" => near_hopf_weight > 0, "beta-spread" => !isempty(targets),
+                                           "burst-amplitude" => !isempty(targets) && haskey(first(targets), :amplitude),
                                            "firing-rate" => rates_weight > 0) if on], ", ", " and ")
     start_time = time()
     penalties = zeros(size(chromosomes, 1))
