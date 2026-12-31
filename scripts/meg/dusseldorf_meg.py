@@ -34,7 +34,8 @@ How: the recipe of the healthy recordings (scripts/shared/beamform_aal.py), with
   - seconds the authors marked as bad, and those in which the MEG or the STN is over 3 times its usual size, are cut out with their
     neighbours. Stretches under 10 s are left out
   - every recording has its own beamformer, and each region has SD 1 in each recording: sizes can't be compared OFF against ON
-The dataset has traps that are taken care of here: "run-2" is the end of run-1 again, and the events of "split-01" go on into "split-02".
+The dataset has traps that are taken care of here: "run-2" is the end of run-1 again, the events of "split-01" go on into "split-02", and
+one recording (hnetKS, MoveL ON) has no head position and is left out.
 """
 
 import argparse
@@ -425,6 +426,9 @@ def process_patient(patient, args):
             data, start = read_rest(parts, start, stop)
             loaded = time.time()
             raw = make_raw(parts[0].header, data, bad_channels)
+            if raw.info["dev_head_t"] is None:
+                print(f"  {recording['name']}: left out, the position of the head was not measured")
+                break
             found, info = process_rest(raw, pairs, [(a - start, b - start) for a, b in bad], surface, grid, args.regularisation)
             if info is None:
                 print(f"  {recording['name']} from {start:.0f} s: nothing usable")
