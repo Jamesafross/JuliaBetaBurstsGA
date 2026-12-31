@@ -34,12 +34,12 @@ const burst_config = load_config(; args = burst_args)
 
 const network_config = load_network_config(; args = filter(arg -> !(arg in burst_args), ARGS))
 
-"""A path from config/network or the command line (see `path_in_project`)."""
-project_path(path::AbstractString) = path_in_project(project_root, path)
+"""A path from config/network or the command line to read (see `find_run`)."""
+project_path(path::AbstractString) = find_run(project_root, path)
 
 # a network fit that is carried on finds bursts as it did
 basename(PROGRAM_FILE) == "network_fit.jl" &&
-    keep_settings_of_run!(burst_config, project_path(network_config["fit"]["out_dir"]); args = ARGS, only = [("bursts", "method")])
+    keep_settings_of_run!(burst_config, path_in_project(project_root, network_config["fit"]["out_dir"]); args = ARGS, only = [("bursts", "method")])
 const burst_options = burst_options_from_config(burst_config)
 
 # A network's regions should differ like the MEG's, so their pooled burst statistics are compared with
@@ -69,7 +69,7 @@ let solver = burst_config["solver"],
     end
     solver["output_currents"], solver["output_band"] = fitted_with
     basename(PROGRAM_FILE) == "network_fit.jl" &&
-        keep_settings_of_run!(burst_config, project_path(network_config["fit"]["out_dir"]); args = ARGS,
+        keep_settings_of_run!(burst_config, path_in_project(project_root, network_config["fit"]["out_dir"]); args = ARGS,
                               only = [("solver", "output_band")])
     set_output_currents!(solver["output_currents"])
     set_output_band!(solver["output_band"])

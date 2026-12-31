@@ -80,4 +80,3 @@ min_loop_gain = 0.9        # that answer itself, as part of the same term: the s
                            # some coupling up to 10 (best_loop_gain, src/network/slow_loop.jl). Up to 1 is added below it.
                            # On test nodes connectivity like the MEG's only appeared near 0.95.
                            # 0: not asked for (every run before 31 Dec 2026)
-loop_gain_to_inhibitory = 0.5  # in that measure, how much of the input from other regions goes onto I, as a share of that onto E

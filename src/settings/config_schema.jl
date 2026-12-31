@@ -224,7 +224,6 @@ const CONFIG_SCHEMA = Dict{String,Vector{ConfigKey}}(
         ConfigKey("min_rate", Float64, 0.0; check = >=(0), rule = "≥ 0, Hz (0 = no floor)"),
         ConfigKey("min_rate_E", Float64, 0.0; check = >=(0), rule = "≥ 0, Hz (0 = no floor of its own)"),
         ConfigKey("min_loop_gain", Float64, 0.0; check = x -> 0 <= x < 1, rule = "in [0, 1) (0 = not asked for)"),
-        ConfigKey("loop_gain_to_inhibitory", Float64, 0.0; check = >=(0), rule = "≥ 0"),
     ],
     "output" => [
         ConfigKey("save_timeseries", Bool, false),
@@ -260,6 +259,7 @@ const CONFIG_SCHEMA = Dict{String,Vector{ConfigKey}}(
         ConfigKey("stop_spread", Float64, 1e-3; check = >=(0), rule = "≥ 0"),
         ConfigKey("stagnation_generations", Int, 10; check = >=(0), rule = "≥ 0 (0: no warning)"),
         ConfigKey("stop_after_flat", Int, 10; check = >=(0), rule = "≥ 0 (0: never)"),
+        ConfigKey("step_halvings", Int, 1; check = >=(0), rule = "≥ 0 (0: stop at once)"),
         ConfigKey("out_dir", String, "CMAES_from_ga"; check = !isempty, rule = "non-empty"),
     ],
     # parameter sweep (sweep.jl): no selection, for parameter/statistic associations

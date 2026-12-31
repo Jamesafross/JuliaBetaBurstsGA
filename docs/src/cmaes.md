@@ -59,6 +59,7 @@ save its state as a readable JSON file.
 | `stop_spread` | 0.001 | stop once the distribution spreads less than this in every gene |
 | `mean_trials_factor` | 4 | the distribution mean gets this many times a candidate's trials |
 | `stagnation_generations` | 10 | warn when the fitness has not improved for this long (see [Stuck?](@ref)); 0: never |
+| `step_halvings` | 1 | the first this many times that it is flat, halve the step size instead of stopping |
 | `stop_after_flat` | 10 | stop when the averaged fitness has not improved for this long (see [Stuck?](@ref)); 0: never |
 | `out_dir` | `"CMAES_from_ga"` | output folder |
 
@@ -139,7 +140,10 @@ The warning is at the end of the generation's report, in the log and in `summary
 `NOT IMPROVING` in `bfit progress` and `bfit jobs`. The warning alone does not stop the run.
 
 The run stops by itself when it stays flat for longer: once the fitness of the distribution mean, averaged over
-`[search] score_generations` (5), has gone `[cmaes] stop_after_flat` (10) generations without dropping by 3%. In a search this
+`[search] score_generations` (5), has gone `[cmaes] stop_after_flat` (10) generations without dropping by 3%. The first time, it
+halves its step size instead and gets another 10 generations (`step_halvings = 1`; 0 stops at once): with smaller steps it can
+settle closer to the best point. In four small fits to made-up MEG (16 candidates, few trials), the fitness 8 to 12 generations
+after the halving was 36, 26 and 12% lower than without it in three, and 3% higher in the fourth. In a search this
 holds for each start too, but the first average is at generation 5, so none stops before generation 15. A search on
 real data (Search_fresh, December 2026) was flat for 10 generations and then improved by another 13%, so fewer than 10 would have
 stopped it too early. To carry on a stopped run, rerun its command with `--cmaes.stop_after_flat=0`.

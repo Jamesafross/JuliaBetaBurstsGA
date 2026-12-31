@@ -129,9 +129,9 @@ end
 
 # --- which phenotype, how long, which noise ---------------------------------
 args = script_args()
-default_run = path_in_project(project_root, "GA_data_pooled")
+default_run = find_run(project_root, "GA_data_pooled")
 isdir(default_run) || (default_run = ga_data_dir)
-where   = path_in_project(project_root, get(args, 1, default_run))
+where   = find_run(project_root, get(args, 1, default_run))
 seconds = parse(Float64, get(args, 2, "5"))
 seed    = parse(Int, get(args, 3, "1"))
 

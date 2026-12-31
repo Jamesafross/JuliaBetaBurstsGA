@@ -1,5 +1,6 @@
 # output of the runs (bin/bfit), and the logs
 /runs/
+/archive/
 /logs/
 
 # whole data directory (the folders below: runs from before runs/, see scripts/runs/move_runs.py)

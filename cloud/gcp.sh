@@ -589,7 +589,7 @@ use_local_phenotype() {
     local arg path file folder staging
     for arg in "$@"; do
         path="${arg#--model.phenotype=}"
-        if [ "$path" = "$arg" ] || { [ ! -e "$repo_dir/$path" ] && [ ! -e "$repo_dir/runs/$path" ]; }; then
+        if [ "$path" = "$arg" ] || { [ ! -e "$repo_dir/$path" ] && [ ! -e "$repo_dir/runs/$path" ] && [ ! -e "$repo_dir/archive/$path" ]; }; then
             [ "$path" = "$arg" ] || echo "$path is not on this computer: using the VM's"
             job_args+=("$arg")
             continue

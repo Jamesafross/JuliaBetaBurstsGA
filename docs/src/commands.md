@@ -302,6 +302,9 @@ bfit move_runs --dry-run    # only show what would move
 bfit move_runs              # leaves out a run that is in use
 ```
 
+Runs you are done with can go in `archive/` (`mv runs/Search_old archive/`). They are still found by name for plots and as
+a starting node, after `runs/` and the top level. An `out_dir` never means an archived run: the same name starts a new one in `runs/`.
+
 Each run folder (GA_data, GA_data_rec1, CMAES_from_ga, Network_fit, ...) keeps
 its generations in a `generations/` subfolder, so the run's own files
 (progress.csv, ga_log.txt, configs, plots) are easy to see:
@@ -368,8 +371,7 @@ bfit plot_fitness GA_data_no_width
 # [fitness] rates_weight (1) asks for plausible firing rates (column fire): I at least as fast as E, E at most max_rate_E
 # (10 Hz), S at most max_rate_S (20 Hz) and every population at least min_rate (1 Hz), each counted in doublings
 # (src/model/firing_rates.jl). E has a higher floor of its own, min_rate_E, and the same term asks that input from other
-# regions can move E's rate: best_loop_gain (src/network/slow_loop.jl, the highest slow loop gain at couplings up to 10, with
-# loop_gain_to_inhibitory as much of that input onto I as onto E) of at least min_loop_gain adds nothing, no gain at all adds 1.
+# regions can move E's rate: best_loop_gain (src/network/slow_loop.jl, the highest slow loop gain at couplings up to 10) of at least min_loop_gain adds nothing, no gain at all adds 1.
 # Both are worked out from the equations, for every node the screen draws and every candidate of the fit. restart.jl keeps
 # the run's value (0 for older runs), so start a new run folder to use it.
 # ΔI now starts at 1 (was 0.02), so start a new run folder: old chromosomes decode to other ΔI values.

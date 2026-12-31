@@ -463,6 +463,19 @@ end
     run_cmaes!(merge(flat, (num_generations = 4, stop_after_flat = 0)); io = out)
     @test generations_done(flat.out_dir) == 4
 
+    # with a halving, the first time it is flat it goes on with half the step size, also when that is found on a rerun
+    halving = merge(flat, (step_halvings = 1, num_generations = 6))
+    sigma_before = first(load_cmaes_state(joinpath(flat.out_dir, "cmaes_state.json"))).sigma
+    run_cmaes!(halving; io = out)
+    @test step_halvings_done(flat.out_dir) == [4] && generations_done(flat.out_dir) == 5       # flat again one generation later
+    @test first(load_cmaes_state(joinpath(flat.out_dir, "cmaes_state.json"))).sigma < 0.8 * sigma_before
+    @test occursin("step size halved", String(take!(out)))
+    run_cmaes!(halving; io = out)
+    @test generations_done(flat.out_dir) == 5
+    # and within a run, where the saved state has the smaller step; running those generations again forgets it
+    run_cmaes!(merge(halving, (step_halvings = 1, num_generations = 6)); restart_gen = 4, io = out)
+    @test step_halvings_done(flat.out_dir) == [4] && generations_done(flat.out_dir) == 5
+
     # a search from two nodes: each gets 1 + 1 generations, then the best on average goes on to the third
     files = [joinpath(gen1, "Phenotype$i", "phenotype$i.json") for i in 1:2]
     search = (start = join(files, ","), n_starts = 4, min_distance = 0.0, first_generations = 1, extra_generations = 1,

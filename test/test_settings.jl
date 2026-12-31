@@ -213,7 +213,7 @@ end
                 e_beta_weight = 0.0, e_beta_band = (13.0, 30.0), beta_share_target = 0.0,
                 near_hopf_weight = 0.0, near_hopf_decay_rate = 3.0,
                 rates_weight = 0.0, max_rate_E = 10.0, max_rate_S = 20.0, min_rate = 0.0,
-                min_rate_E = 0.0, min_loop_gain = 0.0, loop_gain_to_inhibitory = 0.0)
+                min_rate_E = 0.0, min_loop_gain = 0.0)
     o = fitness_options_from_config(Dict("fitness" => Dict("stats" => ["duration", "interval"],
                                                             "scale" => "none", "weights" => [2, 1],
                                                             "recording" => 2, "width_weight" => 0.5)))
@@ -221,7 +221,7 @@ end
                 width_weight = 0.5, width_weights = (1.0, 1.0), e_beta_weight = 0.0, e_beta_band = (13.0, 30.0), beta_share_target = 0.0,
                 near_hopf_weight = 0.0, near_hopf_decay_rate = 3.0,
                 rates_weight = 0.0, max_rate_E = 10.0, max_rate_S = 20.0, min_rate = 0.0,
-                min_rate_E = 0.0, min_loop_gain = 0.0, loop_gain_to_inhibitory = 0.0)
+                min_rate_E = 0.0, min_loop_gain = 0.0)
     o = fitness_options_from_config(Dict("fitness" => Dict("width_weight" => 1.0, "width_weights" => [1, 0, 1])))
     @test o.width_weights == (1.0, 0.0, 1.0)
     # the typical region has no width terms, whatever width_weight says
@@ -365,6 +365,14 @@ end
     mkpath(in_runs)
     mv(joinpath(at_top, "Search_old"), joinpath(in_runs, "Search_old"))
     @test at("Search_old/CMAES_1") == joinpath(in_runs, "Search_old/CMAES_1")
+    # an archived run can be read by name, but a new run with its name is new; runs/ comes first
+    mkpath(joinpath(root, "archive", "Search_done", "CMAES_1"))
+    @test find_run(root, "Search_done/CMAES_1") == joinpath(root, "archive", "Search_done/CMAES_1") == find_run(root, "archive/Search_done/CMAES_1")
+    @test at("Search_done") == joinpath(in_runs, "Search_done")
+    @test find_run(root, "Search_old") == joinpath(in_runs, "Search_old")
+    @test find_run(root, "Search_none") == joinpath(in_runs, "Search_none")
+    mkpath(joinpath(in_runs, "Search_done"))
+    @test find_run(root, "Search_done") == joinpath(in_runs, "Search_done")
     # other things in the project folder
     write(joinpath(at_top, "node.json"), "{}")
     @test at("node.json") == joinpath(at_top, "node.json")

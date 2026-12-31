@@ -53,7 +53,7 @@ end
 
 args = script_args()
 isempty(args) && error("which phenotype? e.g. bfit power_spectra CMAES_three_slow/generations/Gen40/Phenotype10/phenotype10.json")
-params, phenotype_file = load_phenotype_parameters(path_in_project(project_root, args[1]))
+params, phenotype_file = load_phenotype_parameters(find_run(project_root, args[1]))
 raw_dir = abspath(get(args, 2, joinpath(project_root, "meg_data", "raw_data")))
 files = meg_files(raw_dir)
 isempty(files) && error("no .mat or .jld2 files in $raw_dir")

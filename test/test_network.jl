@@ -13,17 +13,15 @@
     slope = (rate(4.01) - rate(3.99)) / 0.02
     @test point.loop_gain ≈ 4 * slope / (rate(4.0) + 4 * slope) rtol = 1e-3
     @test 0 < point.fade_ms < 1000
+    # with a share onto I too: the same relation between the gain and the rates
+    onto_both(coupling) = only(slow_loop(node, coupling; to_inhibitory = 0.5))
+    slope = (onto_both(4.01).rate_E - onto_both(3.99).rate_E) / 0.02
+    @test onto_both(4.0).loop_gain ≈ 4 * slope / (onto_both(4.0).rate_E + 4 * slope) rtol = 1e-3
     @test strongest_slow_loop(node, [1.0, 4.0]) == 4.0
 
-    # with part of the input onto I the gain is still how much of a held rise comes back
-    rate_too(coupling) = only(slow_loop(node, coupling; to_inhibitory = 0.5)).rate_E
-    slope_too = (rate_too(4.01) - rate_too(3.99)) / 0.02
-    @test only(slow_loop(node, 4.0; to_inhibitory = 0.5)).loop_gain ≈ 4 * slope_too / (rate_too(4.0) + 4 * slope_too) rtol = 1e-3
     # following the resting point gives the same as looking for it at every coupling
     couplings = BEST_LOOP_GAIN_STEP:BEST_LOOP_GAIN_STEP:BEST_LOOP_GAIN_UP_TO
-    for to_inhibitory in (0.0, 0.5)
-        @test best_loop_gain(node; to_inhibitory) ≈ maximum(only(slow_loop(node, coupling; to_inhibitory)).loop_gain for coupling in couplings) rtol = 1e-4
-    end
+    @test best_loop_gain(node) ≈ maximum(only(slow_loop(node, coupling)).loop_gain for coupling in couplings) rtol = 1e-4
     # the fitness term: 0 when met, up to 1 when there is no gain
     @test loop_gain_penalty(0.6, 0.6) == 0 && loop_gain_penalty(0.0, 0.6) == 1 && loop_gain_penalty(0.3, 0.6) ≈ 0.5 && loop_gain_penalty(0.0, 0.0) == 0
     gain = best_loop_gain(node)
@@ -746,6 +744,18 @@ end
         @test_throws ConfigError load_network_config(NETWORK_CONFIG_DIR; args = bad, use_local = false)
     end
 
+    # the long-range E-to-I strength as one more gene, also at a fixed coupling
+    e_to_i = ["--fit.fit_to_inhibitory=true", "--coupling.to_inhibitory=1.0"]
+    e_to_i_settings = power_settings([fixed_args; e_to_i; "--fit.local_parameters=[]"])
+    e_to_i_genes = fit_genes(e_to_i_settings)
+    @test [g.name for g in e_to_i_genes] == ["to_inhibitory"]
+    @test starting_genes(e_to_i_genes, e_to_i_settings, params) ≈ [0.25]        # 1 of 0 to 4
+    e_to_i_candidate = decode_candidate([0.5], e_to_i_genes, params, e_to_i_settings)
+    @test e_to_i_candidate.to_inhibitory ≈ 2 && Dict(e_to_i_candidate.values)["to_inhibitory"] ≈ 2
+    @test fixed_candidate.to_inhibitory === nothing
+    @test_throws ConfigError load_network_config(NETWORK_CONFIG_DIR; use_local = false,
+                                                 args = ["--fit.fit_to_inhibitory=true", "--coupling.to_inhibitory=5"])
+
     # a region whose HMM collapsed (no bursts) counts as a rate of 0, not as missing
     stats = (duration = [200.0, NaN, NaN], num_bursts = [1.1, NaN, NaN],
              collapsed = [false, true, false])
@@ -967,7 +977,6 @@ end
     @test_throws ErrorException regional_parameters(params, 4, HeterogeneitySettings(region_file = region_file))
 
     # the long-range E-to-I strength fitted too: the last gene, one value for the network
-    @test_throws ConfigError load_network_config(NETWORK_CONFIG_DIR; args = ["--fit.fit_to_inhibitory=true"], use_local = false)
     @test_throws ConfigError load_network_config(NETWORK_CONFIG_DIR; use_local = false,
                                                  args = [args; "--fit.fit_to_inhibitory=true"; "--coupling.to_inhibitory=1.5"])
     config = load_network_config(NETWORK_CONFIG_DIR; use_local = false,

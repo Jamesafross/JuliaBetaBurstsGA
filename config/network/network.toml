@@ -23,7 +23,7 @@ homotopic_boost = 0.0             # strengthens left-right mirror connections, w
 global_coupling = 1.0      # gain of the long-range input, same scale as κSEE
 conduction_velocity = 10.0 # m/s; delays = tract length / velocity (inf = no delays)
 to_excitatory = 1.0        # share of the long-range input onto E (pEE)
-to_inhibitory = 0.0        # share onto I (pIE); > 0 adds feed-forward inhibition
+to_inhibitory = 0.0        # share onto I (pIE); > 0 adds feed-forward inhibition. [fit] fit_to_inhibitory fits it
 coupling_step_ms = 0.1     # how often the long-range input is updated
 
 [simulation]

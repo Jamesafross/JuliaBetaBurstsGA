@@ -36,7 +36,7 @@ resting_rates(params) = [1000 .* (length(z) == 4 ? (z[1], z[2]) : (z[1], z[2], z
 
 """
     rates_penalty(rates; max_rate_E = 10, max_rate_S = 20, min_rate = 0, min_rate_E = 0) -> Float64
-    rates_penalty(params; the same, min_loop_gain = 0, loop_gain_to_inhibitory = 0) -> Float64
+    rates_penalty(params; the same, min_loop_gain = 0) -> Float64
 
 How implausible the firing `rates` (Hz) of (E, I) or (E, I, S) are. The sum of
 
@@ -52,7 +52,7 @@ points the worst one counts, since the node can be at any of them, and without o
 is `worst_rates_penalty`.
 
 With `min_loop_gain > 0` a node that hardly answers input from other regions counts too: up to 1 more
-(`loop_gain_penalty` of its `best_loop_gain`, with `loop_gain_to_inhibitory` times as much of the input onto I).
+(`loop_gain_penalty` of its `best_loop_gain`).
 """
 function rates_penalty(rates::Tuple; max_rate_E::Real = 10.0, max_rate_S::Real = 20.0,
                        min_rate::Real = 0.0, min_rate_E::Real = 0.0)
@@ -63,10 +63,9 @@ function rates_penalty(rates::Tuple; max_rate_E::Real = 10.0, max_rate_S::Real =
     penalty += sum(floor > 0 ? too_high(floor, rate) : 0.0 for (floor, rate) in zip(floors, rates))
     return penalty
 end
-function rates_penalty(params; min_rate::Real = 0.0, min_rate_E::Real = 0.0, min_loop_gain::Real = 0.0,
-                       loop_gain_to_inhibitory::Real = 0.0, limits...)
+function rates_penalty(params; min_rate::Real = 0.0, min_rate_E::Real = 0.0, min_loop_gain::Real = 0.0, limits...)
     penalty = maximum((rates_penalty(rates; min_rate, min_rate_E, limits...) for rates in resting_rates(params)); init = -Inf)
     isfinite(penalty) || return worst_rates_penalty(has_third_population(params) ? 3 : 2, min_rate; min_rate_E, min_loop_gain)
     min_loop_gain > 0 || return penalty
-    return penalty + loop_gain_penalty(best_loop_gain(params; to_inhibitory = loop_gain_to_inhibitory), min_loop_gain)
+    return penalty + loop_gain_penalty(best_loop_gain(params), min_loop_gain)
 end
