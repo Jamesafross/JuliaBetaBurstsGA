@@ -44,6 +44,16 @@ Only `cT` is fitted. The other parameters (`THALAMIC_PAIR` in `src/model/thalami
 determine 18 more. They are one of 143 pairs, out of 3280 usable random ones, that made irregular bursts by themselves. So they are an example that works,
 not measured values.
 
+### A sweep first
+
+    bfit thalamus_sweep Search_groups
+
+takes the node of a fit to groups of people (see [Slow gate on the noise](gate.md)), removes its gate and simulates it with 10 strengths of the thalamic
+input times 5 dampings (a factor on `ΔE`). Each person gets the best of these 50, and the misfit is put next to the one with their gate from
+`bfit person_gates`. Both have two numbers per person (the column with the strength alone has one), and the same burst terms. The node was fitted with a gate, so a tie speaks for the
+thalamus, while a loss may only mean that the node has to be fitted again. The column with the best damping and no thalamic input shows how much of a gain is
+not the thalamus.
+
 ## What small tests showed
 
 - In 20 of those pairs, taking out the T-type current or GABA-B, or cutting the noise to 0.3 of its size, removed most of the bursting.

@@ -193,6 +193,7 @@ bfit subject_bursts ~/data/Vidaurre_NatComms2018_resting_state
 bfit subject_groups
 bfit bg search --search.start=Search_gate --fitness.reference=groups --gate.mode=per_recording --search.out_dir=Search_groups --cmaes.num_generations=30
 bfit person_gates Search_groups
+bfit thalamus_sweep Search_groups     # the same with thalamic input instead of the gate
 
 # burst amplitude off? which parameters change the share of beta in the node's 1-48 Hz power (seconds, no simulation)
 bfit beta_share Search_groups
