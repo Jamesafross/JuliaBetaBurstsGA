@@ -145,6 +145,10 @@ bfit thalamus_sweep Search_groups     # the same with thalamic input instead of 
 bfit bg search --search.settings_from=Search_fresh --gate.mode=off --thalamus.mode=per_recording --search.out_dir=Search_thalamus
 bfit thalamus_sweep Search_thalamus Search_fresh
 
+# the same with a loop: cortex also acts back on the thalamus, more strongly in some people
+bfit bg search --search.settings_from=Search_fresh --gate.mode=off --thalamus.mode=loop --search.out_dir=Search_loop
+bfit thalamus_sweep Search_loop Search_fresh
+
 # burst amplitude off? which parameters change the share of beta in the node&#39;s 1-48 Hz power (seconds, no simulation)
 bfit beta_share Search_groups
 
@@ -244,7 +248,9 @@ bfit plot_fitness GA_data_no_width
 # noise off, its beta should die away at no more than near_hopf_decay_rate (3) per second (src/model/near_hopf.jl).
 # [fitness] rates_weight (1) asks for plausible firing rates (column fire): I at least as fast as E, E at most max_rate_E
 # (10 Hz), S at most max_rate_S (20 Hz) and every population at least min_rate (1 Hz), each counted in doublings
-# (src/model/firing_rates.jl). restart.jl keeps
+# (src/model/firing_rates.jl). E has a higher floor of its own, min_rate_E, and the same term asks that input from other
+# regions can move E&#39;s rate: best_loop_gain (src/network/slow_loop.jl, the highest slow loop gain at couplings up to 10) of at least min_loop_gain adds nothing, no gain at all adds 1.
+# Both are worked out from the equations, for every node the screen draws and every candidate of the fit. restart.jl keeps
 # the run&#39;s value (0 for older runs), so start a new run folder to use it.
 # ΔI now starts at 1 (was 0.02), so start a new run folder: old chromosomes decode to other ΔI values.
 bfit main --output.out_dir=GA_data_e_beta
@@ -297,4 +303,4 @@ bfit plot_fc_tradeoff Network_fit_drives --pick 10 --pick-ssim 10         # the 
 bfit test model settings    # only these topics
 
 julia --project=docs -e &#39;using Pkg; Pkg.instantiate()&#39;   # docs, first time only
-julia --project=docs docs/make.jl                        # then open docs/build/index.html</code></pre></article><nav class="docs-footer"><a class="docs-footer-prevpage" href="../">« Home</a><a class="docs-footer-nextpage" href="../running/">Running the GA »</a><div class="flexbox-break"></div><p class="footer-message">Powered by <a href="https://github.com/JuliaDocs/Documenter.jl">Documenter.jl</a> and the <a href="https://julialang.org/">Julia Programming Language</a>.</p></nav></div><div class="modal" id="documenter-settings"><div class="modal-background"></div><div class="modal-card"><header class="modal-card-head"><p class="modal-card-title">Settings</p><button class="delete"></button></header><section class="modal-card-body"><p><label class="label">Theme</label><div class="select"><select id="documenter-themepicker"><option value="auto">Automatic (OS)</option><option value="documenter-light">documenter-light</option><option value="documenter-dark">documenter-dark</option><option value="catppuccin-latte">catppuccin-latte</option><option value="catppuccin-frappe">catppuccin-frappe</option><option value="catppuccin-macchiato">catppuccin-macchiato</option><option value="catppuccin-mocha">catppuccin-mocha</option></select></div></p><hr/><p>This document was generated with <a href="https://github.com/JuliaDocs/Documenter.jl">Documenter.jl</a> version 1.20.0 on <span class="colophon-date" title="Thursday 31 December 2026 20:43">Thursday 31 December 2026</span>. Using Julia version 1.13.6.</p></section><footer class="modal-card-foot"></footer></div></div></div></body></html>
+julia --project=docs docs/make.jl                        # then open docs/build/index.html</code></pre></article><nav class="docs-footer"><a class="docs-footer-prevpage" href="../">« Home</a><a class="docs-footer-nextpage" href="../running/">Running the GA »</a><div class="flexbox-break"></div><p class="footer-message">Powered by <a href="https://github.com/JuliaDocs/Documenter.jl">Documenter.jl</a> and the <a href="https://julialang.org/">Julia Programming Language</a>.</p></nav></div><div class="modal" id="documenter-settings"><div class="modal-background"></div><div class="modal-card"><header class="modal-card-head"><p class="modal-card-title">Settings</p><button class="delete"></button></header><section class="modal-card-body"><p><label class="label">Theme</label><div class="select"><select id="documenter-themepicker"><option value="auto">Automatic (OS)</option><option value="documenter-light">documenter-light</option><option value="documenter-dark">documenter-dark</option><option value="catppuccin-latte">catppuccin-latte</option><option value="catppuccin-frappe">catppuccin-frappe</option><option value="catppuccin-macchiato">catppuccin-macchiato</option><option value="catppuccin-mocha">catppuccin-mocha</option></select></div></p><hr/><p>This document was generated with <a href="https://github.com/JuliaDocs/Documenter.jl">Documenter.jl</a> version 1.20.0 on <span class="colophon-date" title="Thursday 31 December 2026 21:08">Thursday 31 December 2026</span>. Using Julia version 1.13.6.</p></section><footer class="modal-card-foot"></footer></div></div></div></body></html>
