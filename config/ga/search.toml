@@ -2,7 +2,7 @@
 
 [search]
 # 1. Screen: draw sweep.n_screen random nodes and rank them, without simulating, by the near-Hopf and firing-rate
-#    terms of the fitness, and if fitness.stats has beta_spread by how broad their beta is. 2. Sweep: simulate the best n_sweep of them briefly ([sweep] trials) and score them
+#    terms of the fitness, and if fitness.stats has beta_spread by how broad their beta is and how large their bursts. 2. Sweep: simulate the best n_sweep of them briefly ([sweep] trials) and score them
 #    against the MEG. 3. CMA-ES ([cmaes] settings) from the best n_starts that differ from each other: each runs
 #    for first_generations, then only the best one goes on to cmaes.num_generations. Rerun the same command to
 #    carry on a stopped search.

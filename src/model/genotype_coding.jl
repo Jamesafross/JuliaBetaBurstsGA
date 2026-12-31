@@ -102,6 +102,19 @@ function set_gap_junctions!(choice::AbstractString)
     return FIXED_PARAMS
 end
 
+"""
+    set_min_noise!(lowest) -> lowest
+
+Give the noise into every population (σE, σI and, with three, σS) this lower bound, so that a fit can't turn it off.
+Call `set_populations!` first.
+"""
+function set_min_noise!(lowest::Real)
+    for name in (:σE, :σI, :σS)
+        haskey(PARAM_BOUNDS, name) && (PARAM_BOUNDS[name] = (Float64(lowest), PARAM_BOUNDS[name][2]))
+    end
+    return lowest
+end
+
 """What the connections of the third population S are like, and the parameters each choice leaves without a gene."""
 const SLOW_INPUT_CHOICES = Dict("all" => Symbol[], "excitatory" => collect(SLOW_INPUT_PARAMS))
 

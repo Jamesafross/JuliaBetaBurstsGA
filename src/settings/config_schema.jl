@@ -68,6 +68,8 @@ const CONFIG_SCHEMA = Dict{String,Vector{ConfigKey}}(
         ConfigKey("populations", Int, 2; check = in((2, 3)), rule = "2 or 3"),
         # how S is connected: "all", or "excitatory" for runs started before 29 Dec 2026 (set_slow_inputs!)
         ConfigKey("slow_inputs", String, "all"; check = in(("all", "excitatory")), rule = "\"all\" or \"excitatory\""),
+        # the lower bound of the noise into each population (set_min_noise!)
+        ConfigKey("min_noise", Float64, 0.0001; check = x -> 0.0001 <= x < 0.1, rule = "at least 0.0001 and below 0.1"),
     ],
     # the slow gate on the noise and how a fit treats it (noise_gate.jl)
     "gate" => [

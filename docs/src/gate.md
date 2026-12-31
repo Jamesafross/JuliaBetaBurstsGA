@@ -71,6 +71,14 @@ the noise into S: its slow synapses turn that noise into power below 13 Hz. With
 from 0.12 to 0.38, the amplitude from 0.30 to 0.52 (0.53 in the MEG) and the spread from 13.6 to 15.4 Hz, with burst duration unchanged.
 Such a change can be the start of the next fit: `--search.start=RUN --search.change="σS=..."`.
 
+To search from scratch instead, with the settings of an earlier fit:
+
+    bfit bg search --search.settings_from=Search_groups --genotype.min_noise=0.02 --search.out_dir=Search_fresh
+
+The screen then also ranks the random nodes by burst amplitude, worked out from their spectra (threshold bursts and a 1-48 Hz output only).
+`[genotype] min_noise` is the least noise each population gets. Without it a fit can turn two of the three noise inputs off, as `Search_groups`
+did, which no population of neurons in cortex would have.
+
 ### What the fitness needs
 
 Depth shows in burst duration and in the excess over noise. The timescale hardly does: gates of 0.6 to 5 s gave the same burst

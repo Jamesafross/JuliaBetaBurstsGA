@@ -49,6 +49,7 @@ set_populations!(cfg["genotype"]["populations"])
 set_log_scaled!(cfg["genotype"]["log_scale"])
 set_gap_junctions!(cfg["genotype"]["gap_junctions"])
 set_slow_inputs!(cfg["genotype"]["slow_inputs"])
+set_min_noise!(cfg["genotype"]["min_noise"])
 set_noise_gate!(cfg["gate"]["mode"]; recordings = cfg["gate"]["recordings"], start_depth = cfg["gate"]["start_depth"],
                 start_timescale = cfg["gate"]["start_timescale"])
 set_thalamus!(cfg["thalamus"]["mode"]; start_strength = cfg["thalamus"]["start_strength"])
