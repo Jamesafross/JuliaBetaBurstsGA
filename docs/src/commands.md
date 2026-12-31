@@ -298,6 +298,9 @@ bfit move_runs --dry-run    # only show what would move
 bfit move_runs              # leaves out a run that is in use
 ```
 
+Runs you are done with can go in `archive/` (`mv runs/Search_old archive/`). They are still found by name for plots and as
+a starting node, after `runs/` and the top level. An `out_dir` never means an archived run: the same name starts a new one in `runs/`.
+
 Each run folder (GA_data, GA_data_rec1, CMAES_from_ga, Network_fit, ...) keeps
 its generations in a `generations/` subfolder, so the run's own files
 (progress.csv, ga_log.txt, configs, plots) are easy to see:

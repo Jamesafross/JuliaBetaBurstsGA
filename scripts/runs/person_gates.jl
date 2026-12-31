@@ -35,7 +35,7 @@ const N_DRAWS = 200
 
 args = script_args()
 isempty(args) && error("name a fit with a gate, e.g. bfit person_gates Search_groups")
-run_dir = best_run_in(path_in_project(project_root, args[1]))
+run_dir = best_run_in(find_run(project_root, args[1]))
 params, phenotype_file = load_phenotype_parameters(run_dir)
 source = subjects_dir(project_root, get(args, 2, ""))
 out_dir = mkpath(joinpath(run_dir, "person_gates"))

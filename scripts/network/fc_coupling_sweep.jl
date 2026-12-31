@@ -44,7 +44,7 @@ bold_tr_s = fmri_fc === nothing ? 0.0 : config["fc_fit"]["bold_tr_s"]
 network_settings = network_settings_from_config(config; duration_ms)
 fc_name = bold_tr_s > 0 ? "BOLD-like FC" : "beta AEC"
 
-out_dir = joinpath(project_path("FC_sweep"), Dates.format(now(), "yyyymmdd-HHMMSS"))
+out_dir = joinpath(path_in_project(project_root, "FC_sweep"), Dates.format(now(), "yyyymmdd-HHMMSS"))
 mkpath(out_dir)
 println("FC against G for $(join(couplings, ", ")): $n_regions regions, $(duration_ms / 1000) s runs, ",
         "$fc_name, parameters from $phenotype_file")

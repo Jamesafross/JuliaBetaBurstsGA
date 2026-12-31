@@ -36,7 +36,7 @@ end
 positional, options = read_arguments(ARGS)
 isempty(positional) && error("usage: dynamics/analyse_drive_plane.jl PHENOTYPE.json [OUT_DIR] [--grid=41]")
 const project_root = normpath(joinpath(@__DIR__, ".."))
-phenotype_path = isfile(positional[1]) ? positional[1] : path_in_project(project_root, positional[1])
+phenotype_path = isfile(positional[1]) ? positional[1] : find_run(project_root, positional[1])
 out_dir = length(positional) >= 2 ? positional[2] :
           joinpath(path_in_project(project_root, "dynamics_output"), splitext(basename(phenotype_path))[1])
 mkpath(out_dir)

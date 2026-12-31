@@ -363,6 +363,14 @@ end
     mkpath(in_runs)
     mv(joinpath(at_top, "Search_old"), joinpath(in_runs, "Search_old"))
     @test at("Search_old/CMAES_1") == joinpath(in_runs, "Search_old/CMAES_1")
+    # an archived run can be read by name, but a new run with its name is new; runs/ comes first
+    mkpath(joinpath(root, "archive", "Search_done", "CMAES_1"))
+    @test find_run(root, "Search_done/CMAES_1") == joinpath(root, "archive", "Search_done/CMAES_1") == find_run(root, "archive/Search_done/CMAES_1")
+    @test at("Search_done") == joinpath(in_runs, "Search_done")
+    @test find_run(root, "Search_old") == joinpath(in_runs, "Search_old")
+    @test find_run(root, "Search_none") == joinpath(in_runs, "Search_none")
+    mkpath(joinpath(in_runs, "Search_done"))
+    @test find_run(root, "Search_done") == joinpath(in_runs, "Search_done")
     # other things in the project folder
     write(joinpath(at_top, "node.json"), "{}")
     @test at("node.json") == joinpath(at_top, "node.json")

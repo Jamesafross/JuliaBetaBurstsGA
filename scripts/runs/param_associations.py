@@ -407,7 +407,7 @@ def main():
     args = ap.parse_args()
 
     data_dir = run_folders.run_path(os.path.normpath(args.data_dir))
-    out = args.out or os.path.join(run_folders.run_path("associations"), os.path.basename(data_dir))
+    out = args.out or os.path.join(run_folders.RUNS_FOLDER, "associations", os.path.basename(data_dir))
     os.makedirs(out, exist_ok=True)
 
     df, is_ga = load_data(data_dir, parse_gens(args.gens), dedupe=not args.no_dedupe)
