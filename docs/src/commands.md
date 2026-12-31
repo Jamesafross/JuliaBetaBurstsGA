@@ -193,6 +193,7 @@ bfit subject_bursts ~/data/Vidaurre_NatComms2018_resting_state
 bfit subject_groups
 bfit bg search --search.start=Search_gate --fitness.reference=groups --gate.mode=per_recording --search.out_dir=Search_groups --cmaes.num_generations=30
 bfit person_gates Search_groups
+bfit thalamus_sweep Search_groups     # the same with thalamic input instead of the gate
 
 # is the model's beta peak as wide as the MEG's? (spectra of the node and of the regions)
 bfit power_spectra CMAES_three_slow/generations/Gen40/Phenotype10/phenotype10.json

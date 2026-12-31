@@ -293,12 +293,12 @@ const SCRIPTS_ABOUT_A_RUN = ("generation_report.jl", "fitness_of_phenotype.jl", 
 """
     run_looked_at(cfg, program, project_root, args) -> run folder or nothing
 
-The run that a script reads nodes from: the one it is given (`fitness_floor.jl`, `person_gates.jl`, `trial_noise.jl`, `rescore_phenotypes.jl`:
+The run that a script reads nodes from: the one it is given (`fitness_floor.jl`, `person_gates.jl`, `thalamus_sweep.jl`, `trial_noise.jl`, `rescore_phenotypes.jl`:
 that of the first file), or the one in `[output] out_dir`.
 """
 function run_looked_at(cfg::AbstractDict, program::AbstractString, project_root::AbstractString, args)
     given = script_args(args)
-    program in ("fitness_floor.jl", "person_gates.jl") && !isempty(given) && return best_run_in(path_in_project(project_root, first(given)))
+    program in ("fitness_floor.jl", "person_gates.jl", "thalamus_sweep.jl") && !isempty(given) && return best_run_in(path_in_project(project_root, first(given)))
     if program in ("trial_noise.jl", "rescore_phenotypes.jl") && !isempty(given)
         return run_folder_of(path_in_project(project_root, first(given)))
     end

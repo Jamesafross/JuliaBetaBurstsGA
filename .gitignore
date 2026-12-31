@@ -103,3 +103,5 @@ scripts/.clean_runs_from_here.py
 /logs/
 person_gates_log.txt
 person_gates_log.txt.old
+thalamus_sweep_log.txt
+thalamus_sweep_log.txt.old
