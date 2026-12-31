@@ -3,6 +3,22 @@
 
 @testset "network" begin
 
+@testset "slow loop" begin
+    node = params_from_json(JSON3.read(read(joinpath(@__DIR__, "..", "config", "nodes", "three_populations.json"), String)))
+    set_populations!(3)
+    @test only(slow_loop(node, 0.0)).loop_gain == 0
+    point = only(slow_loop(node, 4.0))
+    # the same from the rates: r(G) follows dr = gain/G × d(G r), so gain = G r' / (r + G r')
+    rate(coupling) = only(slow_loop(node, coupling)).rate_E
+    slope = (rate(4.01) - rate(3.99)) / 0.02
+    @test point.loop_gain ≈ 4 * slope / (rate(4.0) + 4 * slope) rtol = 1e-3
+    @test 0 < point.fade_ms < 1000
+    @test strongest_slow_loop(node, [1.0, 4.0]) == 4.0
+    gated = with_gates(node, [(0.2, 500.0), (0.1, 300.0)])
+    @test without_gate(gated).dG == 0 && isempty(without_gate(gated).gates) && without_gate(gated).κSEE == node.κSEE
+    set_populations!(2)
+end
+
 @testset "connectome" begin
     for order in ("nottingham", "aal")
         labels = aal78_labels(order)

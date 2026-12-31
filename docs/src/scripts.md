@@ -99,5 +99,6 @@ What still differs from the recordings we have:
 | `bfit network_sweep` | sweep global coupling × conduction velocity (× homotopic boost) |
 | `bfit node_differences` | FC at one coupling and velocity with slightly different regions |
 | `bfit regional_parameter_check` | which parameters can differ between regions without losing the FC |
+| `bfit slow_loop` | does the coupling make beta wax and wane slowly by itself? Takes a node without its gate, works out its slow loop gain at every coupling, and simulates the network where that is highest |
 | `bfit synchrony_check [MEG_DIR]` | does the network lock into one rhythm? Phase and amplitude synchrony of the model at each coupling, and of the MEG |
 | `bfit redraw_sweep [SWEEP_DIR \| all]` | score a finished sweep against each MEG recording and draw it again, and put older sweeps in the current folder layout (default: the latest) |
