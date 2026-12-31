@@ -39,6 +39,7 @@ The dataset has traps that are taken care of here: "run-2" is the end of run-1 a
 
 import argparse
 import csv
+import http.client
 import io
 import os
 import re
@@ -84,18 +85,21 @@ FIFF_BLOCK, FIFF_CHANNELS, FIFF_FIRST = 300, 200, 208
 # Download
 # ----------------------------------------------------------------------------
 
-def fetch(key, first=None, last=None, tries=5):
-    """A file of the bucket, or its bytes first to last."""
-    headers = {} if first is None else {"Range": f"bytes={first}-{last}"}
-    url = f"{BUCKET}/{urllib.parse.quote(key)}"
+def get(url, headers=None, tries=6):
+    """What is at an address. Connections do break in the middle of 60 GB, so it tries again."""
     for attempt in range(tries):
         try:
-            with urllib.request.urlopen(urllib.request.Request(url, headers=headers), timeout=60) as reply:
+            with urllib.request.urlopen(urllib.request.Request(url, headers=headers or {}), timeout=60) as reply:
                 return reply.read()
-        except OSError:
+        except (OSError, http.client.HTTPException):     # a reply cut short is an HTTPException, not an OSError
             if attempt == tries - 1:
                 raise
             time.sleep(2 ** attempt)
+
+
+def fetch(key, first=None, last=None):
+    """A file of the bucket, or its bytes first to last."""
+    return get(f"{BUCKET}/{urllib.parse.quote(key)}", {} if first is None else {"Range": f"bytes={first}-{last}"})
 
 
 def list_files(prefix):
@@ -103,8 +107,7 @@ def list_files(prefix):
     sizes, more, space = {}, "", "{http://s3.amazonaws.com/doc/2006-03-01/}"
     while True:
         url = f"{BUCKET}?list-type=2&prefix={urllib.parse.quote(prefix)}{more}"
-        with urllib.request.urlopen(url, timeout=60) as reply:
-            page = ElementTree.fromstring(reply.read())
+        page = ElementTree.fromstring(get(url))
         for item in page.iter(space + "Contents"):
             sizes[item.findtext(space + "Key")] = int(item.findtext(space + "Size"))
         token = page.findtext(space + "NextContinuationToken")

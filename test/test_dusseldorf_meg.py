@@ -1,5 +1,6 @@
 """Tests for the Düsseldorf MEG pipeline (scripts/meg/dusseldorf_meg.py). Run by `bfit test hcp`; needs numpy and scipy, not mne."""
 
+import http.client
 import struct
 import sys
 import unittest
@@ -55,6 +56,16 @@ class Download(unittest.TestCase):
     def test_files_that_do_not_follow(self):
         with self.assertRaises(ValueError):
             pd.read_rest([self.parts["a"], self.parts["late"]], 0, 5)
+
+
+class BrokenConnection(unittest.TestCase):
+    def test_tries_again(self):
+        """A reply that is cut short, or refused, is asked for again."""
+        reply = mock.MagicMock()
+        reply.__enter__.return_value.read.side_effect = [http.client.IncompleteRead(b"ab", 2), b"abcd"]
+        with mock.patch.object(pd.urllib.request, "urlopen", side_effect=[OSError("reset"), reply, reply]), \
+                mock.patch.object(pd.time, "sleep"):
+            self.assertEqual(pd.get("https://example.org"), b"abcd")
 
 
 class Dataset(unittest.TestCase):
