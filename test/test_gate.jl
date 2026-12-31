@@ -253,6 +253,69 @@ end
     @test_throws ConfigError load("--thalamus.start_strength=0")
 end
 
+@testset "thalamic input per recording" begin
+    p = with_gate_mode(() -> random_mass_model_parameters(MersenneTwister(4)), "off")
+    driven = with_strengths(p, [0.05, 0.2, 0.8])
+    @test driven.cT ≈ 0.35 && params_of_trial(driven, 5) == MassModelParameters(p; cT = 0.2)
+    at(q, trials) = monte_carlo_loop((; params = q), 0.01, 100.0:1.0:400.0, (0.0, 400.0), trials; seed = 1)
+    @test at(driven, 3)[3, :] == at(MassModelParameters(p; cT = 0.8), 3)[3, :]
+    @test fmt_slow_input(driven) == "strength 0.05, 0.2, 0.8" && fmt_slow_input(p) == "none"
+
+    # a gene for each, alone and next to a gate per recording
+    n = with_gate_mode(() -> length(fitted_params()), "off")
+    for (mode, n_gate) in (("off", 0), ("per_recording", 6))
+        with_gate_mode(mode) do
+            set_thalamus!("per_recording"; start_strengths = [0.05, 0.1, 0.2])
+            @test length(fitted_params()) == n + n_gate + 3 && last(fitted_params()) == :cT_3
+            @test decode_param(:cT_1, 0.0) ≈ 0.01 && decode_param(:cT_1, 0.5) ≈ sqrt(0.01 * 1.5)
+            phenotype = from_chromosome_phenotype(rand(Xoshiro(1), n + n_gate + 3), 0)
+            path = joinpath(mktempdir(), "phenotype1.json")
+            save_phenotype_json(phenotype, path)
+            @test chromosome_from_json(path, "") ≈ phenotype.chromosome && first(load_phenotype_parameters(path)) == phenotype.params
+            @test vector_to_params(phenotype.param_vec) == phenotype.params && length(phenotype.params.cTs) == 3
+            # an older node gets the start values, one with a single strength that for all
+            @test vector_to_params([getfield(p, name) for name in ALL_PARAMS]).cTs == (0.05, 0.1, 0.2)
+            @test with_thalamus_of_fit(MassModelParameters(p; cT = 0.3)).cTs == (0.3, 0.3, 0.3)
+            set_thalamus!("pair")
+            @test thalamus_params() == (:cT,) && !haskey(PARAM_BOUNDS, :cT_1)
+            single = decode_params(chromosome_from_json(path, ""))
+            @test single.cT ≈ phenotype.params.cT && single.cTs == ()
+            set_thalamus!("off")
+            @test decode_params(chromosome_from_json(path, "")).cT == 0 && thalamus_params() == ()
+        end
+    end
+
+    load(args...) = load_config(; use_local = false, args = collect(String, args))
+    cfg = load("--thalamus.mode=per_recording", "--fitness.reference=groups")
+    @test fitness_options_from_config(cfg).recordings == 3
+    fitness = use_gate_fitness!(cfg)["fitness"]
+    @test "similarity_1000" in fitness["stats"] && fitness["match"] == "typical" && fitness["regions"] == "all"
+    @test_throws ConfigError load("--thalamus.mode=per_recording", "--fitness.recording=2")
+    @test_throws ConfigError load("--thalamus.mode=per_recording", "--thalamus.start_strengths=[0.1, 0.2]")
+    @test_throws ConfigError load("--thalamus.mode=per_recording", "--gate.mode=per_recording", "--gate.recordings=4")
+end
+
+@testset "a search as large as another one" begin
+    load(args...) = load_config(; use_local = false, args = collect(String, args))
+    root = mktempdir()
+    mkpath(joinpath(root, "Old", "Sweep"))
+    old = load("--search.n_sweep=77", "--sweep.num_trials=30", "--cmaes.num_generations=45", "--gate.mode=per_recording")
+    foreach(folder -> save_config_used(old, joinpath(root, folder)), ("Old", "Old/CMAES_1", "Alone"))
+    size_of(cfg) = (cfg["search"]["n_sweep"], cfg["sweep"]["num_trials"], cfg["cmaes"]["num_generations"])
+    args = ["--search.settings_from=Old/CMAES_1", "--cmaes.num_generations=50", "--gate.mode=off", "--thalamus.mode=per_recording", "--search.out_dir=New"]
+    new = carry_on_settings!(load(args...), "search.jl", root; args)
+    @test size_of(new) == (77, 30, 50)
+    @test new["gate"]["mode"] == "off" && new["thalamus"]["mode"] == "per_recording"
+    # carried on it stays as large, also with a shorter command
+    save_config_used(new, joinpath(root, "New")); mkpath(joinpath(root, "New", "Sweep"))
+    again = ["--search.out_dir=New"]
+    carried_on = carry_on_settings!(load(again...), "search.jl", root; args = again)
+    @test size_of(carried_on) == (77, 30, 50) && carried_on["thalamus"]["mode"] == "per_recording"
+    # settings from a CMA-ES run that is not part of a search say nothing about the size
+    alone = ["--search.settings_from=Alone", "--search.out_dir=Other"]
+    @test size_of(carry_on_settings!(load(alone...), "search.jl", root; args = alone)) == size_of(load())
+end
+
 @testset "least noise into each population" begin
     before = copy(PARAM_BOUNDS)
     @test set_min_noise!(0.02) == 0.02

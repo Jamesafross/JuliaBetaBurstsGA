@@ -85,7 +85,12 @@ const CONFIG_SCHEMA = Dict{String,Vector{ConfigKey}}(
     ],
     # input from a thalamic pair (thalamic_pair.jl)
     "thalamus" => [
-        ConfigKey("mode", String, "off"; check = in(("off", "pair")), rule = "\"off\" or \"pair\""),
+        ConfigKey("mode", String, "off"; check = in(("off", "pair", "per_recording")),
+                  rule = "\"off\", \"pair\" or \"per_recording\""),
+        ConfigKey("recordings", Int, 3; check = >=(2), rule = "≥ 2"),
+        ConfigKey("start_strengths", Vector{Float64}, [0.1];
+                  check = v -> !isempty(v) && all(s -> RECORDING_STRENGTH_BOUNDS[1] <= s <= RECORDING_STRENGTH_BOUNDS[2], v),
+                  rule = "one or more values from $(RECORDING_STRENGTH_BOUNDS[1]) to $(RECORDING_STRENGTH_BOUNDS[2])"),
         ConfigKey("start_strength", Float64, 0.4; check = x -> 0 < x <= THALAMIC_STRENGTH_BOUNDS[2],
                   rule = "above 0, at most $(THALAMIC_STRENGTH_BOUNDS[2])"),
     ],
@@ -471,7 +476,7 @@ function cross_checks(cfg)
         "sweep.trial_duration_ms is shorter than two HMM dummy trials " *
         "(hmm.trial_length = $(hmm["trial_length"]) s)")
     for name in sweep["vary"]
-        name in string.(ALL_PARAMS) || is_gate_param(Symbol(name)) || name == "cT" || push!(problems, "sweep.vary: unknown parameter \"$name\"")
+        name in string.(ALL_PARAMS) || is_gate_param(Symbol(name)) || is_thalamus_param(Symbol(name)) || push!(problems, "sweep.vary: unknown parameter \"$name\"")
         # around a phenotype of a run, these settings come from that run (init.jl): sweep_settings_from_config checks then
         isempty(sweep["center"]) || continue
         Symbol(name) in THIRD_POPULATION_PARAMS && cfg["genotype"]["populations"] == 2 && push!(problems,
@@ -482,20 +487,24 @@ function cross_checks(cfg)
             "sweep.vary: \"$name\" is not free with genotype.slow_inputs = \"$(cfg["genotype"]["slow_inputs"])\"")
     end
 
-    gate = cfg["gate"]
-    if gate["mode"] == "per_recording"
-        n = gate["recordings"]
+    gate, thalamus = cfg["gate"], cfg["thalamus"]
+    for (section, single) in ("gate" => "shared", "thalamus" => "pair")
+        cfg[section]["mode"] == "per_recording" || continue
+        n = cfg[section]["recordings"]
         fitness["recording"] == 0 || push!(problems,
-            "gate.mode = \"per_recording\" fits all recordings at once: leave fitness.recording at 0, or use gate.mode = \"shared\"")
+            "$section.mode = \"per_recording\" fits all recordings at once: leave fitness.recording at 0, or use $section.mode = \"$single\"")
         for (name, trials) in ("ga.num_trials" => ga["num_trials"], "cmaes.num_trials" => cfg["cmaes"]["num_trials"],
                                "sweep.num_trials" => sweep["num_trials"],
                                "early_stop.first_trials" => early_stop["enabled"] ? early_stop["first_trials"] : 0)
-            0 < trials < n && push!(problems, "$name ($trials) must be at least gate.recordings ($n): each recording needs trials of its own")
+            0 < trials < n && push!(problems, "$name ($trials) must be at least $section.recordings ($n): each recording needs trials of its own")
         end
-        for key in ("start_depth", "start_timescale")
-            length(gate[key]) in (1, n) || push!(problems, "gate.$key has $(length(gate[key])) values for $n recordings")
+        for key in (section == "gate" ? ("start_depth", "start_timescale") : ("start_strengths",))
+            values = cfg[section][key]
+            length(values) in (1, n) || push!(problems, "$section.$key has $(length(values)) values for $n recordings")
         end
     end
+    gate["mode"] == thalamus["mode"] == "per_recording" && gate["recordings"] != thalamus["recordings"] && push!(problems,
+        "gate.recordings ($(gate["recordings"])) and thalamus.recordings ($(thalamus["recordings"])) must be the same")
     search = cfg["search"]
     if !isempty(search["change"])
         isempty(search["start"]) && push!(problems, "search.change changes the starting node: it needs search.start")

@@ -44,8 +44,8 @@ function set_log_scaled!(names)
     return LOG_SCALED
 end
 
-"""True if parameter `name` is coded on a log10 scale (one of S's: if its counterpart in E or I is)."""
-is_log_scaled(name::Symbol) = is_gate_timescale(name) || get(THIRD_POPULATION_LOG_SCALED, name, name) in LOG_SCALED
+"""True if parameter `name` is coded on a log10 scale (one of S's: if its counterpart in E or I is; a strength per recording always is)."""
+is_log_scaled(name::Symbol) = is_gate_timescale(name) || is_thalamus_param(name) && name != :cT || get(THIRD_POPULATION_LOG_SCALED, name, name) in LOG_SCALED
 
 """The parameters held at a fixed value, which have no gene (set with `set_gap_junctions!` and `set_slow_inputs!`)."""
 const FIXED_PARAMS = Dict{Symbol,Float64}()

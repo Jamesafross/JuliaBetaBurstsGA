@@ -119,9 +119,10 @@ is_gate_param(name::Symbol) = occursin(r"^(dG|τG)(_\d+)?$", string(name))
 """Whether `name` is the timescale of a gate, which is coded on a log scale."""
 is_gate_timescale(name::Symbol) = is_gate_param(name) && startswith(string(name), "τG")
 
-"""The value of parameter `name`, also one of a recording's gate (`dG_2`)."""
+"""The value of parameter `name`, also one of a recording's gate (`dG_2`) or thalamic input (`cT_2`)."""
 function param_value(params, name::Symbol)
     hasfield(typeof(params), name) && return getfield(params, name)
+    is_thalamus_param(name) && return params.cTs[parse(Int, chopprefix(string(name), "cT_"))]
     kind, k = match(r"^(dG|τG)_(\d+)$", string(name)).captures
     return params.gates[parse(Int, k)][kind == "dG" ? 1 : 2]
 end
@@ -157,15 +158,27 @@ end
 """The recording (1 to `n_recordings`) that trial number `trial` stands for: they take turns."""
 recording_of_trial(trial::Integer, n_recordings::Integer) = mod1(trial, n_recordings)
 
-"""The node as it is in trial number `trial`: with the gate of that trial's recording, if it has one per recording."""
+"""The node as it is in trial number `trial`: with the gate and the thalamic input of that trial's recording, if it has one per recording."""
 function params_of_trial(params, trial::Integer)
-    isempty(params.gates) && return params
-    depth, timescale = params.gates[recording_of_trial(trial, length(params.gates))]
-    return MassModelParameters(params; dG = depth, τG = timescale, gates = ())
+    of_recording(values) = values[recording_of_trial(trial, length(values))]
+    if !isempty(params.gates)
+        depth, timescale = of_recording(params.gates)
+        params = MassModelParameters(params; dG = depth, τG = timescale, gates = ())
+    end
+    isempty(params.cTs) && return params
+    return MassModelParameters(params; cT = of_recording(params.cTs), cTs = ())
 end
 
 """The gates of a node in words, e.g. "depth 0.21, 480 ms", one per recording with commas between."""
 function fmt_gates(params)
     gates = isempty(params.gates) ? [(params.dG, params.τG)] : params.gates
     return join(("depth $(fmt(depth)), $(fmt(timescale)) ms" for (depth, timescale) in gates), "; ")
+end
+
+"""The gate and the thalamic input of a node in words, for a report: "none" if it has neither."""
+function fmt_slow_input(params)
+    parts = [params.dG == 0 ? "" : fmt_gates(params),
+             params.cT == 0 ? "" : "strength " * join(fmt.(isempty(params.cTs) ? (params.cT,) : params.cTs), ", ")]
+    filter!(!isempty, parts)
+    return isempty(parts) ? "none" : join(parts, "; ")
 end
