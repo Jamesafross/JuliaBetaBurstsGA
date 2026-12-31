@@ -20,6 +20,7 @@
 #   E rate              Hz
 # The network does the gate's work if the excess, similarity and within beta rise from the row at coupling 0 to the MEG's.
 #
+# The long-range input goes to E only, unless --coupling.to_inhibitory=0.5 (or another share) sends it to I as well.
 # Every region gets the same total input here ([connectome] weight_normalisation = "region_input").
 # Writes Network_data/slow_loop_<timestamp>/: loop_gain.csv, results.csv, network.toml and start_phenotype.txt.
 
@@ -39,8 +40,7 @@ params = without_gate(saved_params)
 params.cT == 0 || error("this node has thalamic input (cT), which the network does not have")
 connectome, weights = load_network_connectome(config)
 settings = network_settings_from_config(config; duration_ms = sweep["duration_ms"])
-settings.coupling_to_inhibitory == 0 && settings.coupling_to_excitatory == 1 ||
-    error("slow_loop is for a long-range input onto E only ([coupling] to_excitatory = 1, to_inhibitory = 0)")
+shares = (to_excitatory = settings.coupling_to_excitatory, to_inhibitory = settings.coupling_to_inhibitory)
 out_dir = mkpath(joinpath(network_data_dir, "slow_loop_" * Dates.format(now(), "yyyymmdd-HHMMSS")))
 save_start_phenotype(out_dir, phenotype_file)
 open(io -> TOML.print(io, config; sorted = true), joinpath(out_dir, "network.toml"), "w")
@@ -48,13 +48,14 @@ println("Node $phenotype_file", saved_params.dG == 0 ? "" : " (its gate, $(fmt_g
 
 # --- 1. the loop gain ---
 couplings = 0.0:0.1:MAX_COUPLING
-points = [(; coupling, point...) for coupling in couplings for point in slow_loop(params, coupling)]
+points = [(; coupling, point...) for coupling in couplings for point in slow_loop(params, coupling; shares...)]
 open(joinpath(out_dir, "loop_gain.csv"), "w") do io
     println(io, "global_coupling,loop_gain,fade_ms,rate_E_hz")
     foreach(point -> println(io, join(point, ",")), points)
 end
+println("\nThe long-range input goes to E at $(shares.to_excitatory) and to I at $(shares.to_inhibitory) ([coupling] to_excitatory, to_inhibitory)")
 println("\nWithout simulating (all resting points):\n", lpad("G", 6), lpad("loop gain", 11), lpad("fades in ms", 13), lpad("E rate", 8))
-strongest = strongest_slow_loop(params, couplings)
+strongest = strongest_slow_loop(params, couplings; shares...)
 for point in points
     (isinteger(point.coupling) || point.coupling == strongest) || continue
     println(lpad(point.coupling, 6), lpad(round(point.loop_gain; digits = 2), 11),

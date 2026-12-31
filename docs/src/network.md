@@ -162,8 +162,10 @@ on, takes over a minute more.
 - `coupling.conduction_velocity` (v): sets the delays (median tract 162 mm,
   so 16 ms at 10 m/s). Delays comparable to the beta period change which
   regions synchronise; try 2-20 m/s, and `inf` for no delays.
-- `coupling.to_inhibitory`: a share of the long-range input onto the
-  inhibitory population (feed-forward inhibition), 0 by default.
+- `coupling.to_inhibitory`: how much of the long-range input the
+  inhibitory population gets, as a multiple of E's (feed-forward inhibition), 0 by default.
+  `--fit.fit_to_inhibitory=true` fits it, one value for the network, within `[fit] to_inhibitory_range`. A single
+  node does not have this input, so it can only be fitted with the network, and mostly by its FC.
 - `connectome.weight_transform` / `weight_normalisation`: how the streamline
   counts become weights (log and average total input 1 by default). With
   `weight_normalisation = "region_input"` every region's total input is 1, so
