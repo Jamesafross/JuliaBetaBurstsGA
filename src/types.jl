@@ -59,6 +59,11 @@ The input from a thalamic pair (src/model/thalamic_pair.jl), absent while `cT` i
 
 - `cT`: its strength, what one SD of the relay cells' rate adds to the drive of E (I gets half)
 
+A loop through the basal ganglia (src/model/basal_ganglia.jl), absent while `cB` is 0, the default:
+
+- `cB`: its strength, what 1 spike/s of STN above its healthy rate takes off the drive of E
+- `kD`: how much dopamine is lost, from 0 (health) to 1 (the parkinsonian monkeys of Holgado et al. 2010)
+
 There are no synapses from S onto S and no gap junctions between I and S: neither is
 found in cortex, or hardly (see `THREE_POPULATION_BOUNDS`).
 """
@@ -106,6 +111,8 @@ found in cortex, or hardly (see `THREE_POPULATION_BOUNDS`).
     τG::Float64 = DEFAULT_GATE_TIMESCALE
     gates::Tuple = ()
     cT::Float64 = 0.0
+    cB::Float64 = 0.0
+    kD::Float64 = 0.0
 end
 
 """Whether the node has the third population S: whether S is connected to anything."""

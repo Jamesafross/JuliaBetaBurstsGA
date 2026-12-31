@@ -153,7 +153,7 @@ end
 end
 
 """
-    run_mass_model(u0, dt, time_range, p, time_span; rng, rate_E = nothing) -> Vector{Float64}
+    run_mass_model(u0, dt, time_range, p, time_span; rng, rate_E = nothing, rate_STN = nothing) -> Vector{Float64}
 
 Euler-Maruyama integration of the neural mass model from `time_span[1]`
 with step `dt` (ms), returning the output signal (`mass_model_current`) at
@@ -161,13 +161,16 @@ the times in `time_range` (which must lie on the step grid). Returns NaNs if
 the state becomes non-finite. `u0` has `number_of_states(p)` values.
 
 If `rate_E` is a vector (as long as `time_range`), it is filled with the E
-firing rate rE at the same times, for `e_beta_ratio`.
+firing rate rE at the same times, for `e_beta_ratio`. `rate_STN` is filled in the same way
+with the rate of STN (spikes/s) if the node is in a loop with the basal ganglia. Other keywords go to `basal_ganglia_loop`.
 """
 function run_mass_model(u0, dt::Real, time_range::AbstractVector, p, time_span;
                            rng::AbstractRNG = Random.default_rng(),
-                           rate_E::Union{Nothing,AbstractVector} = nothing)
+                           rate_E::Union{Nothing,AbstractVector} = nothing,
+                           rate_STN::Union{Nothing,AbstractVector} = nothing, usual_rate_E...)
+    rate_STN === nothing || has_basal_ganglia(p) || throw(ArgumentError("this node has no basal ganglia (cB is 0), so there is no STN rate"))
     check_state_length(u0, p)
-    return run_mass_model(SVector{length(u0),Float64}(u0), dt, time_range, p, time_span, rng, rate_E)
+    return run_mass_model(SVector{length(u0),Float64}(u0), dt, time_range, p, time_span, rng, rate_E, rate_STN, usual_rate_E)
 end
 
 """Stop if a state does not have as many variables as a node with parameters `p`."""
@@ -176,7 +179,8 @@ check_state_length(u0, p) = length(u0) == number_of_states(p) ||
 
 # the integration itself, compiled for each length of the state
 function run_mass_model(u::State, dt::Real, time_range::AbstractVector, p, time_span, rng::AbstractRNG,
-                        rate_E::Union{Nothing,AbstractVector}) where {State<:SVector}
+                        rate_E::Union{Nothing,AbstractVector}, rate_STN::Union{Nothing,AbstractVector},
+                        usual_rate_E) where {State<:SVector}
     start_time = Float64(time_span[1])
     # The step number at which each output time is reached.
     output_steps = round.(Int, (time_range .- start_time) ./ dt)
@@ -188,15 +192,19 @@ function run_mass_model(u::State, dt::Real, time_range::AbstractVector, p, time_
     sqrt_dt = sqrt(dt)
     gate = noise_gate(p, dt, rng)
     thalamus = thalamic_input(p, dt, rng)
+    loop = basal_ganglia_loop(p, dt; usual_rate_E...)
     next_output = 1
     if output_steps[1] == 0
         current[1] = mass_model_current(u, p)
         rate_E === nothing || (rate_E[1] = u[1])
+        rate_STN === nothing || (rate_STN[1] = loop.S)
         next_output = 2
     end
     for step in 1:output_steps[end]
+        rE = u[1]
         u = u + dt * mass_model_drift(u, p) + next_factor!(gate) * noise_step(State, p, sqrt_dt, rng)
         p.cT == 0 || (u = add_thalamic_input(u, next_input!(thalamus), p, dt))
+        p.cB == 0 || (u = subtract_loop_input(u, next_input!(loop, rE), p, dt))
         if step == output_steps[next_output]
             value = mass_model_current(u, p)
             if !isfinite(value)
@@ -205,6 +213,7 @@ function run_mass_model(u::State, dt::Real, time_range::AbstractVector, p, time_
             end
             current[next_output] = value
             rate_E === nothing || (rate_E[next_output] = u[1])
+            rate_STN === nothing || (rate_STN[next_output] = loop.S)
             next_output += 1
             next_output > length(output_steps) && break
         end
@@ -251,10 +260,13 @@ function fill_states!(states, u::State, dt::Real, steps_per_sample::Integer, p, 
     sqrt_dt = sqrt(dt)
     gate = noise_gate(p, dt, rng)
     thalamus = thalamic_input(p, dt, rng)
+    loop = basal_ganglia_loop(p, dt)
     for sample in 2:size(states, 1)
         for _ in 1:steps_per_sample
+            rE = u[1]
             u = u + dt * mass_model_drift(u, p) + next_factor!(gate) * noise_step(State, p, sqrt_dt, rng)
             p.cT == 0 || (u = add_thalamic_input(u, next_input!(thalamus), p, dt))
+            p.cB == 0 || (u = subtract_loop_input(u, next_input!(loop, rE), p, dt))
         end
         all(isfinite, u) || break       # blew up: the rest stays NaN
         states[sample, :] .= u
