@@ -220,7 +220,7 @@ end
 
     # the input has mean 0 and SD cT, up to the spread between runs, and comes in brief bursts
     inputs = map(1:12) do seed
-        thalamus = thalamic_input((cT = 0.5,), 0.04, Xoshiro(seed))
+        thalamus = thalamic_input(MassModelParameters(p; cT = 0.5), 0.04, Xoshiro(seed))
         [next_input!(thalamus) for _ in 1:(63_000 * 25)][75_001:25:end]
     end
     @test abs(mean(mean.(inputs))) < 0.05
@@ -243,7 +243,7 @@ end
             @test decode_params(chromosome_from_json(path, "")).cT == 0
         end
     end
-    @test_throws ArgumentError set_thalamus!("loop")
+    @test_throws ArgumentError set_thalamus!("closed")
     three = Connectome(["a", "b", "c"], [0 1 1; 1 0 1; 1 1 0.0], fill(50.0, 3, 3) - 50I)
     @test_throws ArgumentError start_network(driven, three, NetworkSettings())
     load(args...) = load_config(; use_local = false, args = collect(String, args))
@@ -293,6 +293,81 @@ end
     @test_throws ConfigError load("--thalamus.mode=per_recording", "--fitness.recording=2")
     @test_throws ConfigError load("--thalamus.mode=per_recording", "--thalamus.start_strengths=[0.1, 0.2]")
     @test_throws ConfigError load("--thalamus.mode=per_recording", "--gate.mode=per_recording", "--gate.recordings=4")
+end
+
+@testset "loop from E back to the thalamus" begin
+    p = with_gate_mode(() -> params_from_json(JSON3.read(read(joinpath(@__DIR__, "..", "config", "nodes", "three_populations.json"), String))), "off")
+    one_way = MassModelParameters(p; ΔE = 1.0, cT = 0.2)
+    closed = MassModelParameters(one_way; cL = 3.0)
+    times = 1.0:1.0:400.0
+    run(q) = run_mass_model(noisy_rest_state(q, Xoshiro(1)), 0.01, times, q, (0.0, 400.0); rng = Xoshiro(2))
+    # strength 0 is the one-way pair, whatever the loop's other values; without thalamic input there is no loop
+    @test run(MassModelParameters(one_way; rL = 1.0, dL = 20.0)) == run(one_way) != run(closed)
+    @test run(MassModelParameters(closed; cT = 0.0)) == run(MassModelParameters(one_way; cT = 0.0))
+    _, states = run_mass_model_states(noisy_rest_state(closed, Xoshiro(1)), 0.01, 400.0, closed; rng = Xoshiro(2))
+    @test [mass_model_current(SVector{25,Float64}(states[k, :]), closed) for k in 2:401] == run(closed)
+
+    # E's usual rate is that of the fixed point, and at it nothing goes back
+    @test usual_rate_E(closed) ≈ only(find_fixed_points(closed))[1] rtol = 1e-3
+    path = return_path(closed, 0.04)
+    @test all(_ -> abs(returned_current!(path, path.usual_rate, 0.04)) < 1e-12, 1:2000)
+    # twice the usual rate arrives after the delay, and settles at the loop's strength
+    currents = [returned_current!(path, 2path.usual_rate, 0.04) for _ in 1:2000]
+    @test findfirst(>(0), currents) * 0.04 ≈ closed.dL atol = 0.1
+    @test last(currents) ≈ closed.cL rtol = 1e-3
+
+    # a beta rhythm in E's rate with an unchanged mean makes the relay cells fire more, the more the stronger it is
+    relay_rate(amplitude) = begin
+        thalamus = thalamic_input(closed, 0.04, Xoshiro(3))
+        usual = usual_rate_E(closed)
+        mean(1:750_000) do step
+            next_input!(thalamus, usual * (1 + amplitude * sin(2π * 18 * step * 0.04e-3)))
+            thalamus.state[1]
+        end
+    end
+    @test relay_rate(0.0) < relay_rate(0.15) < relay_rate(0.3)
+
+    # other time constants have a mean and SD of their own, so that the input is still in SDs from its mean
+    slower = MassModelParameters(one_way; τsT = 10.0)
+    @test relay_rate_of(one_way) == THALAMIC_RATE && relay_rate_of(slower) === relay_rate_of(slower)
+    @test relay_rate_of(slower).mean ≈ THALAMIC_RATE.mean rtol = 0.1
+    @test relay_rate_of(slower).sd < 0.9 * THALAMIC_RATE.sd
+
+    # the genes of a fit, saved and read back
+    n = with_gate_mode(() -> length(fitted_params()), "off")
+    for (mode, n_gate) in (("off", 0), ("per_recording", 6))
+        with_gate_mode(mode) do
+            set_thalamus!("loop"; start_strengths = [0.2], start_loops = [0.0, 1.0, 2.0])
+            @test fitted_params()[(end - 8):end] == [:cT, :rL, :dL, :τsT, :τhT, :τAT, :cL_1, :cL_2, :cL_3]
+            @test length(fitted_params()) == n + n_gate + 9
+            @test decode_param(:cL_1, 0.0) == 0 && decode_param(:cL_3, 1.0) == 8       # none at all is possible
+            @test decode_param(:cT, 0.0) ≈ 0.01 && decode_param(:τhT, 0.5) ≈ sqrt(80 * 350)
+            @test all(name -> decode_param(name, encode_param(name, start_strength(name))) ≈ start_strength(name), thalamus_params())
+            phenotype = from_chromosome_phenotype(rand(Xoshiro(1), n + n_gate + 9), 0)
+            file = joinpath(mktempdir(), "phenotype1.json")
+            save_phenotype_json(phenotype, file)
+            @test chromosome_from_json(file, "") ≈ phenotype.chromosome && first(load_phenotype_parameters(file)) == phenotype.params
+            @test vector_to_params(phenotype.param_vec) == phenotype.params && length(phenotype.params.cLs) == 3
+            @test params_of_trial(phenotype.params, 2).cL == phenotype.params.cLs[2]
+            # nodes from other fits: the start values, but their own strength of the input
+            old = with_thalamus_of_fit(with_strengths(p, [0.1, 0.3]))
+            @test old.cT ≈ 0.2 && old.cTs == () && old.cLs == (0.0, 1.0, 2.0) && old.τsT == LOOP_START.τsT
+            # and back
+            set_thalamus!("per_recording")
+            back = decode_params(chromosome_from_json(file, ""))
+            @test back.cL == 0 && back.cLs == () && back.τsT == DEFAULT_LOOP.τsT && all(≈(phenotype.params.cT), back.cTs)
+        end
+    end
+    @test occursin("loop 1.0, 2.0 (", fmt_slow_input(with_loops(one_way, [1.0, 2.0])))
+
+    load(args...) = load_config(; use_local = false, args = collect(String, args))
+    cfg = load("--thalamus.mode=loop", "--fitness.reference=groups", "--thalamus.start_loops=[1, 2, 3]")
+    @test fitness_options_from_config(cfg).recordings == 3
+    @test "beta_spread" in use_gate_fitness!(cfg)["fitness"]["stats"]
+    @test_throws ConfigError load("--thalamus.mode=loop", "--thalamus.start_loops=[1, 2]")
+    @test_throws ConfigError load("--thalamus.mode=loop", "--thalamus.start_loops=[9]")
+    @test_throws ConfigError load("--thalamus.mode=loop", "--thalamus.start_strengths=[0.1, 0.1, 0.1]")
+    @test_throws ConfigError load("--thalamus.mode=loop", "--gate.mode=per_recording", "--gate.recordings=4")
 end
 
 @testset "a search as large as another one" begin

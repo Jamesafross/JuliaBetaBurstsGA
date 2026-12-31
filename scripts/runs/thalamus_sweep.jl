@@ -17,6 +17,8 @@
 #   both        with the best strength and the best damping
 #   gate        GATE_RUN's node with the best gate, from the grid in its person_gates/grid.csv
 #   chance      of a perfect node, only because a person has few regions
+# With a loop back to the thalamus ([thalamus] mode = "loop") "strength" is that of the loop, from 0 (one-way), while the strength of the
+# thalamic input and the rest stay as fitted.
 # "both" and "gate" each have two numbers per person, "strength" has one. A node that was fitted with a gate
 # gives the gate a head start. How large the noise is does not matter much: signals are scaled to SD 1 before bursts are looked for.
 #
@@ -27,6 +29,7 @@ include(joinpath(@__DIR__, "..", "..", "src", "setup", "init.jl"))
 using CairoMakie
 
 const STRENGTHS = [0.0, 0.02, 0.05, 0.08, 0.12, 0.18, 0.25, 0.4, 0.6, 0.9, 1.5]
+const LOOPS = [0.0, 0.7, 1.4, 2.1, 2.8, 3.5, 4.2, 5.0, 6.0, 8.0]
 const DAMPINGS = [0.7, 0.85, 1.0, 1.15, 1.3]
 const N_TRIALS = 32
 const N_DRAWS = 200
@@ -37,6 +40,7 @@ run_dir = best_run_in(path_in_project(project_root, args[1]))
 params, phenotype_file = load_phenotype_parameters(run_dir)
 gate_dir = best_run_in(path_in_project(project_root, get(args, 2, args[1])))
 length(args) < 2 || isdir(gate_dir) || error("there is no run $(args[2]) to compare with")
+const HAS_LOOP = THALAMUS_MODE[] == "loop"
 source = subjects_dir(project_root, get(args, 3, ""))
 out_dir = mkpath(joinpath(run_dir, "thalamus_sweep"))
 const STATS = fitness_options.stats
@@ -76,14 +80,22 @@ gate_grid = gate_grid_of(gate_dir)
 gate_grid === nothing && println("No bfit person_gates of $gate_dir yet: the gate column stays empty.")
 
 # --- the node at every grid point ---
-grid_points = [(; strength, damping) for damping in DAMPINGS for strength in STRENGTHS]
+# `input`: whether there is thalamic input at all. With a loop, strength 0 still has it, so the node without it comes as extra points
+grid_points = [(; strength, damping, input = HAS_LOOP || strength > 0) for damping in DAMPINGS for strength in (HAS_LOOP ? LOOPS : STRENGTHS)]
+HAS_LOOP && append!(grid_points, [(; strength = 0.0, damping, input = false) for damping in DAMPINGS])
+"""The node at a grid point, without a gate."""
+function node_at((; strength, damping, input))
+    node = MassModelParameters(params; dG = 0.0, gates = (), cTs = (), cLs = (), ΔE = damping * params.ΔE)
+    input || return MassModelParameters(node; cT = 0.0)
+    return HAS_LOOP ? MassModelParameters(node; cL = strength) : MassModelParameters(node; cT = strength)
+end
 buffer, trial_ms = cfg["solver"]["buffer_period"], cfg["solver"]["trial_duration_ms"]
-println("Node $phenotype_file $(length(STRENGTHS)) strengths × $(length(DAMPINGS)) dampings (ΔE $(join(round.(DAMPINGS .* params.ΔE; digits = 2), ", "))) × ",
+println("Node $phenotype_file $(length(HAS_LOOP ? LOOPS : STRENGTHS)) $(HAS_LOOP ? "loop " : "")strengths × $(length(DAMPINGS)) dampings (ΔE $(join(round.(DAMPINGS .* params.ΔE; digits = 2), ", "))) × ",
         "$N_TRIALS trials of $(round(Int, trial_ms / 1000)) s"); flush(stdout)
 grid = fill(NaN, length(STATS), length(grid_points))
 started = time()
-for (g, (strength, damping)) in enumerate(grid_points)
-    node = MassModelParameters(params; dG = 0.0, gates = (), cT = strength, cTs = (), ΔE = damping * params.ΔE)
+for (g, point) in enumerate(grid_points)
+    node = node_at(point)
     # the same random numbers everywhere, so that grid points differ only by their two values
     signals = monte_carlo_loop((; params = node), cfg["solver"]["dt"], buffer:(1000 / sampling_rate):(buffer + trial_ms),
                                (0.0, buffer + trial_ms), N_TRIALS; seed = 1)
@@ -91,7 +103,7 @@ for (g, (strength, damping)) in enumerate(grid_points)
         stats = burst_stats(filter_output!(signals, sampling_rate), sampling_rate, burst_options)
         grid[:, g] = [middle(getproperty(stats, name)) for name in STATS]
     else
-        println("  the simulation blew up at strength $strength, ΔE × $damping: left out")
+        println("  the simulation blew up at strength $(point.strength), ΔE × $(point.damping): left out")
     end
     if g == 1 || g % 10 == 0
         println("  $g of $(length(grid_points)), about $(ceil(Int, (time() - started) / g * (length(grid_points) - g) / 60)) min left"); flush(stdout)
@@ -104,7 +116,7 @@ terms_at(grid, target, scale) = WEIGHTS .* abs.(grid .- target) ./ scale
 """Their sums, `Inf` where a statistic is missing."""
 misfits(terms) = (sums = vec(sum(terms; dims = 1)); ifelse.(isfinite.(sums), sums, Inf))
 as_fitted = findall(point -> point.damping == 1, grid_points)
-no_input = findall(point -> point.strength == 0, grid_points)
+no_input = findall(point -> !point.input, grid_points)
 plain = only(intersect(as_fitted, no_input))
 best_of(misfit, points) = points[argmin(misfit[points])]
 
@@ -149,11 +161,11 @@ for (k, name) in enumerate(STATS)
     println(rpad(short_stat(name), 9), lpad(average([result.terms[k] for result in mine]), 8), lpad("$(round(Int, 100 * mean(result.above[k] for result in mine)))%", 13),
             lpad(average([result.gate_terms[k] for result in mine]), 8))
 end
-println("\nStrength over the people: ", join(round.(quantile(getproperty.(mine, :strength), (0.1, 0.5, 0.9)); digits = 2), " / "), " (10%, median, 90%), as fitted ",
-        params.cT == 0 ? "none" : join(fmt.(isempty(params.cTs) ? (params.cT,) : params.cTs), ", "))
+println("\n$(HAS_LOOP ? "Loop strength" : "Strength") over the people: ", join(round.(quantile(getproperty.(mine, :strength), (0.1, 0.5, 0.9)); digits = 2), " / "), " (10%, median, 90%), as fitted ",
+        params.cT == 0 ? "none" : HAS_LOOP ? fmt_slow_input(params) : join(fmt.(isempty(params.cTs) ? (params.cT,) : params.cTs), ", "))
 println("Rank correlation of strength with burst duration: $(fmt(region_correlation(getproperty.(mine, :strength), getproperty.(mine, :duration)); d = 2))")
-at_edge = count(result -> result.strength == last(STRENGTHS) || result.damping in extrema(DAMPINGS), mine)
-at_edge > 0 && println("$at_edge of them are at the edge of the grid (strength $(last(STRENGTHS)), or ΔE × $(join(extrema(DAMPINGS), " or "))): theirs may lie beyond it")
+at_edge = count(result -> result.strength == maximum(point.strength for point in grid_points) || result.damping in extrema(DAMPINGS), mine)
+at_edge > 0 && println("$at_edge of them are at the edge of the grid (strength $(maximum(point.strength for point in grid_points)), or ΔE × $(join(extrema(DAMPINGS), " or "))): theirs may lie beyond it")
 
 # --- files ---
 open(joinpath(out_dir, "people.csv"), "w") do io
@@ -164,7 +176,7 @@ open(joinpath(out_dir, "people.csv"), "w") do io
     end
 end
 open(joinpath(out_dir, "grid.csv"), "w") do io
-    println(io, join(["strength"; "damping"; string.(STATS)...], ","))
+    println(io, join(["strength"; "damping"; "input"; string.(STATS)...], ","))
     foreach(g -> println(io, join([grid_points[g]...; grid[:, g]], ",")), eachindex(grid_points))
 end
 
@@ -173,14 +185,14 @@ n_columns = 4
 figure = Figure(size = (1400, 60 + 290 * cld(length(STATS), n_columns)), fontsize = 14)
 colors = cgrad(:viridis, [0.0, 0.85])
 for (k, name) in enumerate(STATS)
-    axis = Axis(figure[fldmod1(k, n_columns)...]; title = short_stat(name), titlealign = :left, titlefont = :regular, xlabel = "strength of the thalamic input",
+    axis = Axis(figure[fldmod1(k, n_columns)...]; title = short_stat(name), titlealign = :left, titlefont = :regular, xlabel = HAS_LOOP ? "strength of the loop" : "strength of the thalamic input",
                 topspinevisible = false, rightspinevisible = false, xgridcolor = (:black, 0.06), ygridcolor = (:black, 0.06))
     per_person = filter(isfinite, [middle(person.regions[k, :]) for person in people])
     hspan!(axis, quantile(per_person, (0.1, 0.9))...; color = (:black, 0.1), label = "middle 80% of people")
     hlines!(axis, median(per_person); color = (:black, 0.5), linestyle = :dash, label = "median person")
     for (s, damping) in enumerate(DAMPINGS)
-        points = findall(point -> point.damping == damping, grid_points)
-        lines!(axis, STRENGTHS, grid[k, points]; color = colors[(s - 1) / (length(DAMPINGS) - 1)], linewidth = 2, label = "ΔE × $damping")
+        points = findall(point -> point.damping == damping && (point.input || !HAS_LOOP), grid_points)
+        lines!(axis, getproperty.(grid_points[points], :strength), grid[k, points]; color = colors[(s - 1) / (length(DAMPINGS) - 1)], linewidth = 2, label = "ΔE × $damping")
     end
     k == 1 && Legend(figure[cld(length(STATS), n_columns) + 1, 1:n_columns], axis; orientation = :horizontal, framevisible = false)
 end

@@ -199,6 +199,10 @@ bfit thalamus_sweep Search_groups     # the same with thalamic input instead of 
 bfit bg search --search.settings_from=Search_fresh --gate.mode=off --thalamus.mode=per_recording --search.out_dir=Search_thalamus
 bfit thalamus_sweep Search_thalamus Search_fresh
 
+# the same with a loop: cortex also acts back on the thalamus, more strongly in some people
+bfit bg search --search.settings_from=Search_fresh --gate.mode=off --thalamus.mode=loop --search.out_dir=Search_loop
+bfit thalamus_sweep Search_loop Search_fresh
+
 # burst amplitude off? which parameters change the share of beta in the node's 1-48 Hz power (seconds, no simulation)
 bfit beta_share Search_groups
 

@@ -26,6 +26,33 @@ effect comes between 0 and 0.1. At 0.01 there is next to none.
 const RECORDING_STRENGTH_BOUNDS = (0.01, 1.5)
 
 """
+Bounds of what a fit with the loop from E back to the thalamus adds.
+
+The loop's strength `cL`, the ratio `rL` of what reaches the reticular and the relay cells, and its
+round trip `dL` (ms): at strength 0 the thalamus only drives the node. By hand, 1.4-4 gave a damped node the burst durations of 55 people, and
+at 8 it became a clock. A synapse on a reticular cell is about 2.5 times as strong as one on a relay cell (Golshani et al. 2001, PNAS 98:4172).
+Published round trips are about 14 ms (macaque visual cortex, Briggs & Usrey 2007, J Neurosci 27:5431) to 80-85 ms (models of human alpha, Freyer et al. 2011).
+
+Three time constants of the pair (ms), genes on a log scale:
+
+| parameter | what | measured | range here |
+| --- | --- | --- | --- |
+| `τsT` | relay cells onto the node, two stages, so it falls to 1/e of its peak in 2.15 `τsT` | onto excitatory cells AMPA 1.8 ms, NMDA half gone in 17 ms, so about 24 ms to 1/e, 31-34 °C (Hull, Isaacson & Scanziani 2009, J Neurosci 29:9127) | 1-12 (2-26 ms to 1/e) |
+| `τhT` | recovery of the T-type current in both populations | 340-353 ms at 25 °C in relay cells (Kuo & Yang 2001, J Neurosci 21:1884); 100-160 ms at 36 °C if it speeds up 2-3 times per 10 °C, which is an assumption | 80-350 |
+| `τAT` | GABA-A from the reticular onto the relay cells | fast part 12, slow 39, weighted mean 20 ms at 22-24 °C (Schofield & Huguenard 2007, J Neurosci 27:7954), so 5, 16 and 8 ms at 36 °C with the Q10 of 2 used there | 4-16 |
+
+Left as they are: GABA-B's (40-200 ms per stage made no difference) and the membranes' (the pair was picked with its
+own, and falls silent or fires as a clock with others).
+"""
+const LOOP_BOUNDS = (cL = (0.0, 8.0), rL = (0.0, 8.0), dL = (10.0, 90.0), τsT = (1.0, 12.0), τhT = (80.0, 350.0), τAT = (4.0, 16.0))
+
+"""What a node has if it says nothing else: the pair's own time constants, as in every fit without a loop. The ratio and round trip matter only with one."""
+const DEFAULT_LOOP = (rL = 4.0, dL = 40.0, τsT = 5.0, τhT = 149.67, τAT = 5.0)
+
+"""Where a fit with a loop starts. A slower synapse onto the node than the pair's own makes bursts less tall for their duration."""
+const LOOP_START = (rL = 4.0, dL = 40.0, τsT = 10.0, τhT = 150.0, τAT = 5.0)
+
+"""
 Parameters of the neural mass model (E = excitatory, I = inhibitory; XY =
 from population Y onto X, e.g. κSEI is the synaptic coupling from I to E).
 
@@ -66,6 +93,12 @@ The input from a thalamic pair (src/model/thalamic_pair.jl), absent while `cT` i
 - `cT`: its strength, what one SD of the relay cells' rate adds to the drive of E (I gets half)
 - `cTs`: a strength for each MEG recording, if the node was fitted to several at once with a strength
   for each. `cT` is then their mean
+- `cL`: the strength of the loop from E back to the pair, 0 (the default) for none: the current onto the relay cells when
+  E fires at twice its usual rate
+- `rL`: the current onto the reticular cells, as a multiple of that onto the relay cells
+- `dL`: the conduction time round the loop (ms)
+- `τsT`, `τhT`, `τAT`: time constants of the pair (ms; see `LOOP_BOUNDS`)
+- `cLs`: a loop strength for each MEG recording, as `cTs`
 
 There are no synapses from S onto S and no gap junctions between I and S: neither is
 found in cortex, or hardly (see `THREE_POPULATION_BOUNDS`).
@@ -115,6 +148,13 @@ found in cortex, or hardly (see `THREE_POPULATION_BOUNDS`).
     gates::Tuple = ()
     cT::Float64 = 0.0
     cTs::Tuple = ()
+    cL::Float64 = 0.0
+    rL::Float64 = DEFAULT_LOOP.rL
+    dL::Float64 = DEFAULT_LOOP.dL
+    τsT::Float64 = DEFAULT_LOOP.τsT
+    τhT::Float64 = DEFAULT_LOOP.τhT
+    τAT::Float64 = DEFAULT_LOOP.τAT
+    cLs::Tuple = ()
 end
 
 """Whether the node has the third population S: whether S is connected to anything."""

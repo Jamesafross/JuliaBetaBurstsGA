@@ -119,10 +119,13 @@ is_gate_param(name::Symbol) = occursin(r"^(dG|τG)(_\d+)?$", string(name))
 """Whether `name` is the timescale of a gate, which is coded on a log scale."""
 is_gate_timescale(name::Symbol) = is_gate_param(name) && startswith(string(name), "τG")
 
-"""The value of parameter `name`, also one of a recording's gate (`dG_2`) or thalamic input (`cT_2`)."""
+"""The value of parameter `name`, also one of a recording's gate (`dG_2`) or thalamic input (`cT_2`, `cL_2`)."""
 function param_value(params, name::Symbol)
     hasfield(typeof(params), name) && return getfield(params, name)
-    is_thalamus_param(name) && return params.cTs[parse(Int, chopprefix(string(name), "cT_"))]
+    if is_thalamus_param(name)
+        kind, k = thalamus_kind(name)
+        return (kind == :cT ? params.cTs : params.cLs)[k]
+    end
     kind, k = match(r"^(dG|τG)_(\d+)$", string(name)).captures
     return params.gates[parse(Int, k)][kind == "dG" ? 1 : 2]
 end
@@ -165,6 +168,7 @@ function params_of_trial(params, trial::Integer)
         depth, timescale = of_recording(params.gates)
         params = MassModelParameters(params; dG = depth, τG = timescale, gates = ())
     end
+    isempty(params.cLs) || (params = MassModelParameters(params; cL = of_recording(params.cLs), cLs = ()))
     isempty(params.cTs) && return params
     return MassModelParameters(params; cT = of_recording(params.cTs), cTs = ())
 end
@@ -178,7 +182,9 @@ end
 """The gate and the thalamic input of a node in words, for a report: "none" if it has neither."""
 function fmt_slow_input(params)
     parts = [params.dG == 0 ? "" : fmt_gates(params),
-             params.cT == 0 ? "" : "strength " * join(fmt.(isempty(params.cTs) ? (params.cT,) : params.cTs), ", ")]
+             params.cT == 0 ? "" : "strength " * join(fmt.(isempty(params.cTs) ? (params.cT,) : params.cTs), ", "),
+             params.cT == 0 || params.cL == 0 ? "" : "loop " * join(fmt.(isempty(params.cLs) ? (params.cL,) : params.cLs), ", ") *
+                                                     " (reticular × $(fmt(params.rL)), $(fmt(params.dL)) ms), time constants $(fmt(params.τsT)), $(fmt(params.τhT)), $(fmt(params.τAT)) ms"]
     filter!(!isempty, parts)
     return isempty(parts) ? "none" : join(parts, "; ")
 end

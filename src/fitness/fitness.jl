@@ -113,7 +113,7 @@ Fitness settings from the optional `[fitness]` section in config/ga/fitness.toml
 - `regions`: `"all"` (default) compares with every region, `"long"` only with those whose bursts last longer than
   `long_burst_ms`. The scale is still that of all regions.
 - `recordings`: how many recordings one node is fitted to at once, each with a gate or thalamic input of its own
-  (`[gate]` or `[thalamus] mode = "per_recording"`), otherwise 1. Every trial is compared with its own recording
+  (`[gate]` or `[thalamus] mode = "per_recording"`, or `"loop"`), otherwise 1. Every trial is compared with its own recording
   (`recording_of_trial`), and each term is the mean over the recordings.
 - `width_weight`: the weight of an extra width term per
   statistic, `|IQR(model) - IQR(MEG)| / IQR(MEG)` (`width_term`), times the
@@ -155,7 +155,7 @@ function fitness_options_from_config(cfg::AbstractDict)
     recordings = 1
     for name in ("gate", "thalamus")
         input = get(cfg, name, Dict{String,Any}())
-        get(input, "mode", "off") == "per_recording" && (recordings = Int(input["recordings"]))
+        (get(input, "mode", "off") == "per_recording" || name == "thalamus" && thalamus_per_recording(get(input, "mode", "off"))) && (recordings = Int(input["recordings"]))
     end
     width_weight = match === :typical ? 0.0 : Float64(get(section, "width_weight", 0.0))
     width_weights = Tuple(Float64.(get(section, "width_weights", Float64[])))
