@@ -10,12 +10,13 @@
 #
 #   no change      OFF is the same as ON
 #   dopamine       OFF differs from ON by more loss of dopamine
-#   cortex         OFF differs from ON by the drive to E and I, up or down (a lower one: Ross et al. 2026, bioRxiv 10.64898/2026.08.10.743870)
+#   less drive     OFF differs from ON by a lower drive to E and I (Ross et al. 2026, bioRxiv 10.64898/2026.08.10.743870)
+#   more drive     ... by a higher one
 #
 # The strength of the loop is one number for all hemispheres, chosen for each explanation. Damping, the loss of dopamine ON and the
-# background of the STN signal are chosen per hemisphere. "dopamine" and "cortex" have one number more, the change.
+# background of the STN signal are chosen per hemisphere. The last three have one number more, the change.
 # The misfit is the root mean square log ratio of 12 statistics: burst duration, bursts per second and spread of beta at each site and
-# state (`on_off_stats`). "swapped" is the misfit of "dopamine" to the same recordings with ON and OFF exchanged. If that is as
+# state (`on_off_stats`). A table of the mean misfit for every strength of the loop says whether the return to cortex is needed. "swapped" is the misfit of "dopamine" to the same recordings with ON and OFF exchanged. If that is as
 # good, the recordings do not say which way dopamine works in the model. "halves" is how far a recording's two halves are apart.
 #
 # Saves RECORDINGS/basal_ganglia_fit/: hemispheres.csv and basal_ganglia_fit.png.
@@ -27,7 +28,7 @@ using CairoMakie
 const STRENGTHS = [1e-6, 0.03, 0.06, 0.08, 0.1, 0.15]      # the first is a loop that does not reach cortex
 const LOSSES = [0.0, 0.05, 0.1, 0.15, 0.2, 0.25, 0.3, 0.4]
 const DAMPINGS = [0.7, 1.0, 1.4]
-const DROPS = [0.0, -2.0, -1.0, 1.0, 2.0, 3.0]             # off η_0E and η_0I; below 0: a rise
+const DROPS = [0.0, -3.0, -2.0, -1.0, 1.0, 2.0, 3.0]       # off η_0E and η_0I; below 0: a rise
 const BACKGROUNDS = [0.0, 1.0, 2.0]                        # SD of the rest of the STN signal, 1-48 Hz (spikes/s)
 const TRIALS, TRIAL_S, WARM_UP_MS, STEP_MS = 5, 60, 4000.0, 0.02
 const MODEL_FS = 500
@@ -43,32 +44,28 @@ const NODE = MassModelParameters(saved_node; dG = 0.0, gates = (), cT = 0.0, cB 
 out_dir = mkpath(joinpath(data_dir, "basal_ganglia_fit"))
 
 # --- the recordings ---
-"""The pieces of `signal` that NaNs separate, cut to equal lengths of up to 60 s: pieces × time."""
-function pieces_of(signal::AbstractVector, fs::Real)
-    n = min(round(Int, 60fs), length(signal))
-    good = isfinite.(signal)
-    starts, start = Int[], 1
-    while start + n - 1 <= length(signal)
-        bad = findlast(!, view(good, start:(start + n - 1)))
-        bad === nothing ? (push!(starts, start); start += n) : (start += bad)
-    end
-    if isempty(starts)          # no whole minute without a gap: use quarter minutes
-        n = min(round(Int, 15fs), length(signal))
-        starts = [s for s in 1:n:(length(signal) - n + 1) if all(view(good, s:(s + n - 1)))]
-    end
-    isempty(starts) && error("no 15 s without a gap")
-    return reduce(vcat, [permutedims(Float64.(signal[s:(s + n - 1)])) for s in starts])
+"""The pieces of `signal` between its NaNs that last at least `shortest_s` seconds, filtered like the model's output."""
+function pieces_of(signal::AbstractVector, fs::Real; shortest_s = 10)
+    edges = findall(!=(0), diff([false; isfinite.(signal); false]))
+    pieces = [Float64.(signal[first:(last - 1)]) for (first, last) in Iterators.partition(edges, 2) if last - first >= shortest_s * fs]
+    return [vec(filter_output!(permutedims(piece), fs)) for piece in pieces]
 end
-state_of(signals, fs) = beta_of_state(filter_output!(copy(signals), fs), fs)
+
+"""`pieces` scaled to SD 1 over all of them. For cortex: the beamformer's unit is not the same ON and OFF."""
+scaled(pieces) = (size = sqrt(sum(sum(abs2, piece) for piece in pieces) / sum(length, pieces)); [piece ./ size for piece in pieces])
 
 hemispheres = map(files) do file
     saved = matread(file)
     fs = Float64(saved["fs"])
     signals = Dict(name => pieces_of(vec(saved[name]), fs) for name in ("stn_on", "stn_off", "ctx_on", "ctx_off"))
-    states = Dict(name => state_of(signal, fs) for (name, signal) in signals)
-    half(name, k) = (x = signals[name]; n = size(x, 2) ÷ 2; state_of(x[:, (k - 1) * n + 1:k * n], fs))
-    stats(state) = [on_off_stats(state("stn_on"), state("stn_off")); on_off_stats(state("ctx_on"), state("ctx_off"))]
-    seconds = [round(Int, length(signals[name]) / fs) for name in ("stn_on", "stn_off")]
+    isempty(signals["stn_on"]) || isempty(signals["stn_off"]) ? error("$file has no 10 s of STN without a gap") : nothing
+    has_cortex = !isempty(signals["ctx_on"]) && !isempty(signals["ctx_off"])
+    state_of(name, pieces) = beta_of_state(startswith(name, "ctx") ? scaled(pieces) : pieces, fs)
+    states = Dict(name => state_of(name, pieces) for (name, pieces) in signals if has_cortex || startswith(name, "stn"))
+    # the first or second half of every piece
+    half(name, k) = state_of(name, [piece[((k - 1) * (length(piece) ÷ 2) + 1):(k * (length(piece) ÷ 2))] for piece in signals[name]])
+    stats(state) = [on_off_stats(state("stn_on"), state("stn_off")); has_cortex ? on_off_stats(state("ctx_on"), state("ctx_off")) : fill(NaN, 6)]
+    seconds = [round(Int, sum(length, signals[name]) / fs) for name in ("stn_on", "stn_off")]
     (; name = first(splitext(basename(file))), target = stats(name -> states[name]),
        swapped = stats(name -> states[endswith(name, "_on") ? replace(name, "_on" => "_off") : replace(name, "_off" => "_on")]),
        halves = on_off_misfit(stats(name -> half(name, 1)), stats(name -> half(name, 2))), seconds)
@@ -96,8 +93,9 @@ function simulate(point, usual_rates)
                                           rate_STN = view(stn, trial, :), usual_rate_E = usual_rates[point.damping])
     end
     all(isfinite, cortex) && all(isfinite, stn) || return nothing
-    return (; cortex = beta_of_state(filtered(cortex), MODEL_FS),
-              stn = [beta_of_state(filtered(stn) .+ background .* BACKGROUND, MODEL_FS) for background in BACKGROUNDS])
+    rows(signals) = collect.(eachrow(signals))
+    return (; cortex = beta_of_state(scaled(rows(filtered(cortex))), MODEL_FS),
+              stn = [beta_of_state(rows(filtered(stn) .+ background .* BACKGROUND), MODEL_FS) for background in BACKGROUNDS])
 end
 const OUTPUT_FILTER = digitalfilter(Bandpass(OUTPUT_BAND[]...), Butterworth(3); fs = MODEL_FS)
 filtered(signals) = reduce(vcat, [permutedims(filtfilt(OUTPUT_FILTER, row .- mean(row))) for row in eachrow(signals)])
@@ -128,8 +126,10 @@ model = Dict(zip(grid, simulated))
 """The OFF nodes that go with an ON node for each explanation."""
 partners(on, explanation) =
     explanation == :no_change ? [on] :
-    explanation == :dopamine  ? [(; on..., kD) for kD in LOSSES if kD > on.kD] : [(; on..., drop) for drop in DROPS if drop != 0]
-const EXPLANATIONS = (:no_change, :dopamine, :cortex)
+    explanation == :dopamine  ? [(; on..., kD) for kD in LOSSES if kD > on.kD] :
+    [(; on..., drop) for drop in DROPS if (explanation == :less_drive ? drop > 0 : drop < 0)]
+const EXPLANATIONS = (:no_change, :dopamine, :less_drive, :more_drive)
+const TITLES = ("no change", "dopamine", "less drive", "more drive")
 
 pairs_of(explanation) = [(; on, off, background) for on in grid if on.drop == 0 for off in partners(on, explanation) for background in eachindex(BACKGROUNDS)
                          if model[on] !== nothing && model[off] !== nothing]
@@ -146,7 +146,7 @@ statistics = Dict(map(EXPLANATIONS) do explanation
     explanation => values
 end)
 
-"""The best pair for each target with one strength of the loop for all of them: (; strength, misfits, pairs, stats)."""
+"""The best pair for each target with one strength of the loop for all of them: (; strength, misfits, pairs, stats, by_strength)."""
 function fit(explanation, targets)
     pairs, stats = candidates[explanation], statistics[explanation]
     per_strength = map(STRENGTHS) do strength
@@ -154,7 +154,8 @@ function fit(explanation, targets)
         best = [usable[argmin([on_off_misfit(stats[k], target) for k in usable])] for target in targets]
         (; strength, misfits = [on_off_misfit(stats[k], target) for (k, target) in zip(best, targets)], pairs = pairs[best], stats = stats[best])
     end
-    return per_strength[argmin([sum(result.misfits) for result in per_strength])]
+    by_strength = [mean(result.misfits) for result in per_strength]
+    return (; per_strength[argmin(by_strength)]..., by_strength)
 end
 targets = [h.target for h in hemispheres]
 fits = Dict(explanation => fit(explanation, targets) for explanation in EXPLANATIONS)
@@ -162,17 +163,19 @@ swapped = fit(:dopamine, [h.swapped for h in hemispheres])
 
 three(x) = lpad(round(x; digits = 3), 9)
 println("\nMisfit (0.1 is about 10% off on average):")
-println(rpad("", 16), join(lpad.(["no change", "dopamine", "cortex", "swapped", "halves"], 11)), "   kD ON, OFF   drop OFF")
+println(rpad("", 16), join(lpad.([TITLES..., "swapped", "halves"], 11)), "   kD ON, OFF")
 for (k, h) in enumerate(hemispheres)
-    d, c = fits[:dopamine].pairs[k], fits[:cortex].pairs[k]
-    println(rpad(h.name, 16), join("  " * three(value) for value in (fits[:no_change].misfits[k], fits[:dopamine].misfits[k], fits[:cortex].misfits[k], swapped.misfits[k], h.halves)),
-            "   $(d.on.kD), $(d.off.kD)   $(c.off.drop)")
+    d = fits[:dopamine].pairs[k]
+    println(rpad(h.name, 16), join("  " * three(value) for value in (map(explanation -> fits[explanation].misfits[k], EXPLANATIONS)..., swapped.misfits[k], h.halves)), "   $(d.on.kD), $(d.off.kD)")
 end
-means = (mean(fits[:no_change].misfits), mean(fits[:dopamine].misfits), mean(fits[:cortex].misfits), mean(swapped.misfits), mean(filter(isfinite, [h.halves for h in hemispheres])))
+means = (map(explanation -> mean(fits[explanation].misfits), EXPLANATIONS)..., mean(swapped.misfits), mean(filter(isfinite, [h.halves for h in hemispheres])))
 println(rpad("mean", 16), join("  " * three(value) for value in means))
-println("Loop strength cB: no change $(fits[:no_change].strength), dopamine $(fits[:dopamine].strength), cortex $(fits[:cortex].strength)")
-println("Dopamine is nearer than cortex in $(count(fits[:dopamine].misfits .< fits[:cortex].misfits)) of $(length(hemispheres)) hemispheres, ",
-        "and nearer than its own swapped fit in $(count(fits[:dopamine].misfits .< swapped.misfits))")
+nearer(other) = count(fits[:dopamine].misfits .< other)
+println("Of $(length(hemispheres)) hemispheres, dopamine is nearer than less drive in $(nearer(fits[:less_drive].misfits)), than more drive in ",
+        "$(nearer(fits[:more_drive].misfits)), and than its own swapped fit in $(nearer(swapped.misfits))")
+println("\nMean misfit by strength of the loop, cB (the first does not reach cortex):")
+println(rpad("", 16), join(lpad.(STRENGTHS, 11)))
+foreach((explanation, title) -> println(rpad(title, 16), join("  " * three(value) for value in fits[explanation].by_strength)), EXPLANATIONS, TITLES)
 
 # --- files ---
 open(joinpath(out_dir, "hemispheres.csv"), "w") do io
@@ -189,18 +192,21 @@ open(joinpath(out_dir, "hemispheres.csv"), "w") do io
 end
 
 # --- figure: the change from ON to OFF of burst duration, recorded and in each fit ---
-figure = Figure(size = (1000, 460), fontsize = 14)
-columns = [("recorded", targets), ("dopamine", fits[:dopamine].stats), ("cortex", fits[:cortex].stats)]
+figure = Figure(size = (1200, 460), fontsize = 14)
+columns = [("recorded", targets), ("dopamine", fits[:dopamine].stats), ("less drive", fits[:less_drive].stats), ("more drive", fits[:more_drive].stats)]
 for (panel, (site, offset)) in enumerate((("STN", 0), ("motor cortex", 6)))
     axis = Axis(figure[1, panel]; title = site, titlealign = :left, titlefont = :regular, ylabel = panel == 1 ? "mean burst duration (ms)" : "",
-                xticks = ([3c - 1.5 for c in 1:3], ["$title\nON     OFF" for (title, _) in columns]),
+                xticks = ([3c - 1.5 for c in 1:4], ["$title\nON     OFF" for (title, _) in columns]),
                 topspinevisible = false, rightspinevisible = false, xgridvisible = false, ygridcolor = (:black, 0.06))
     for (c, (_, values)) in enumerate(columns)
         color = Makie.wong_colors()[c]
-        for value in values
+        for (value, target) in zip(values, targets)
+            all(isfinite, target[offset .+ [1, 4]]) || continue
             lines!(axis, [3c - 2, 3c - 1], value[offset .+ [1, 4]]; color = (color, 0.45))
         end
-        scatterlines!(axis, [3c - 2, 3c - 1], [median(filter(isfinite, [value[offset + k] for value in values])) for k in (1, 4)]; color, linewidth = 4, markersize = 12)
+        # only hemispheres recorded at this site, in every column
+        shown = [k for k in eachindex(targets) if isfinite(targets[k][offset + 1]) && isfinite(targets[k][offset + 4])]
+        isempty(shown) || scatterlines!(axis, [3c - 2, 3c - 1], [median([values[h][offset + k] for h in shown]) for k in (1, 4)]; color, linewidth = 4, markersize = 12)
     end
 end
 Label(figure[2, 1:2], "thin lines: hemispheres, thick: their median"; fontsize = 12, color = :gray40)

@@ -41,14 +41,31 @@ The loop has no noise of its own. It works in single nodes, not in networks, and
 
 ## Fitting it to patients
 
-    bfit basal_ganglia_fit RECORDINGS [NODE]
+    bfit stn_recordings                         # downloads 7 patients (0.4 GB) into meg_data/stn_london
+    bfit basal_ganglia_fit meg_data/stn_london [NODE]
 
-takes recordings of STN and motor cortex together, ON and OFF medication, and asks whether a further loss of dopamine explains OFF
-better than a change of the drive to cortex. Both explanations have the same number of parameters. The top of the script says how. On four made-up recordings
+The second takes recordings of STN and motor cortex together, ON and OFF medication, and asks whether a further loss of dopamine explains OFF
+better than a lower or a higher drive to cortex. All three have the same number of parameters. The top of the script says how. On four made-up recordings
 from the model, two of each kind, it found the right one every time, with the right parameters.
 
-`RECORDINGS` holds one `.mat` file per hemisphere with the vectors `stn_on`, `stn_off`, `ctx_on` and `ctx_off` (any unit, but the same one ON and OFF; NaN in gaps) and their
+For other recordings, the folder must hold one `.mat` file per hemisphere with the vectors `stn_on`, `stn_off`, `ctx_on` and `ctx_off` (any unit, but the same one ON and OFF; NaN in gaps) and their
 sampling rate `fs` in Hz, which must be above 96.
+
+### What the London patients showed
+
+Rest recordings of 7 patients (Litvak et al., [doi:10.6084/m9.figshare.31254136](https://doi.org/10.6084/m9.figshare.31254136)), about 3 minutes per state. Nine
+hemispheres of 5 patients have a beta peak in STN, and 6 of those a usable motor cortex signal. The rules for leaving out the others are in
+`scripts/meg/stn_recordings.py`; they were set after looking at the signals, but before the fit.
+
+- STN bursts were longer OFF in 7 of 9 hemispheres. Cortical bursts were not: they were shorter OFF in 5 of 6.
+
+| mean misfit | OFF as ON | more loss of dopamine | less drive to cortex | more drive to cortex | ON against OFF swapped | two halves of a recording |
+| --- | --- | --- | --- | --- | --- | --- |
+| 9 hemispheres | 0.49 | 0.28 | 0.48 | 0.28 | 0.47 | 0.22 |
+
+- Loss of dopamine explains OFF better than less drive to cortex in 7 of 9. It is no better than more drive, which excites STN more.
+- **The return to cortex is not needed.** Without it (`cB` about 0) the misfit of the dopamine explanation is 0.286, against 0.281 at best (`cB` 0.03). STN and GPe driven by cortex are enough.
+- These are 5 patients, one node that was not fitted to them, and hemispheres of one patient are not independent.
 
 ## What small tests showed
 

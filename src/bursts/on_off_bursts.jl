@@ -14,13 +14,14 @@ const ON_OFF_ENVELOPE_FS = 100
 """
     beta_of_state(signals, fs; band = (13, 30)) -> (; envelope, threshold, spread)
 
-What `on_off_stats` needs of one state of one site: the beta envelope of all its pieces (`signals`, pieces × time at
-`fs` Hz, in the signal's own unit), its 75th percentile, and over how many Hz its beta power is spread (`effective_bandwidth`).
+What `on_off_stats` needs of one state of one site: the beta envelope of all its pieces (`signals`, a list of vectors at
+`fs` Hz, in a unit that is the same in both states), its 75th percentile, and over how many Hz its beta power is spread (`effective_bandwidth`).
 """
-function beta_of_state(signals::AbstractMatrix, fs::Real; band = (13, 30))
-    envelopes = [Float32.(wavelet_envelope(resample_signal(row, fs, ON_OFF_ENVELOPE_FS), ON_OFF_ENVELOPE_FS; band)) for row in eachrow(signals)]
-    frequencies, powers = power_spectra(signals, fs)
-    spread = effective_bandwidth(frequencies, vec(mean(powers; dims = 1)); band)
+function beta_of_state(signals::AbstractVector{<:AbstractVector}, fs::Real; band = (13, 30))
+    envelopes = [Float32.(wavelet_envelope(resample_signal(row, fs, ON_OFF_ENVELOPE_FS), ON_OFF_ENVELOPE_FS; band)) for row in signals]
+    spectra = [power_spectra(permutedims(piece), fs) for piece in signals]
+    powers = sum(length(piece) .* vec(powers) for (piece, (_, powers)) in zip(signals, spectra))
+    spread = effective_bandwidth(first(first(spectra)), powers; band)
     return (; envelope = envelopes, threshold = quantile(reduce(vcat, envelopes), 0.75), spread)
 end
 

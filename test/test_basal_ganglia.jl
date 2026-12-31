@@ -45,10 +45,10 @@ end
 @testset "bursts ON and OFF with one threshold" begin
     fs, t = 300, (1:(300 * 60)) ./ 300
     rng = Xoshiro(3)
-    noise = randn(rng, 1, length(t))
+    noise = randn(rng, length(t))
     # OFF is ON with 0.8 s of strong 20 Hz every 2 s
-    strong = noise .+ permutedims(3 .* (mod.(t, 2) .< 0.8) .* sin.(2π * 20 .* t))
-    on, off = beta_of_state(noise, fs), beta_of_state(strong, fs)
+    strong = noise .+ 3 .* (mod.(t, 2) .< 0.8) .* sin.(2π * 20 .* t)
+    on, off = beta_of_state([noise], fs), beta_of_state([strong[1:9000], strong[9001:end]], fs)
     same = on_off_stats(on, on)
     @test same[1:3] == same[4:6] && on_off_misfit(same, same) == 0
     stats = on_off_stats(on, off)
