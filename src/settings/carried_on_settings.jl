@@ -44,10 +44,21 @@ const KEPT_SETTINGS = [
     ("gate", "start_timescale") => nothing,
     ("thalamus", "mode") => "off",
     ("thalamus", "start_strength") => nothing,
+    ("thalamus", "recordings") => nothing,
+    ("thalamus", "start_strengths") => nothing,
 ]
 
 """The settings that say how trials are simulated. A new fit from an older run takes them from that run."""
 const TRIAL_SETTINGS = [("solver", key) => nothing for key in ("dt", "buffer_period", "sampling_rate", "trial_duration_ms")]
+
+"""
+The settings that say how large a search is. A search from scratch with `[search] settings_from` another search from
+scratch takes them from that one, and a search that is carried on from itself (`keep_search_size!`).
+"""
+const SEARCH_SIZE_SETTINGS = [
+    [("sweep", key) => nothing for key in ("n_screen", "num_trials", "trial_duration_ms")];
+    [("search", key) => nothing for key in ("n_sweep", "n_starts", "min_distance", "first_generations", "extra_generations", "score_generations")];
+    [("cmaes", key) => nothing for key in ("population_size", "num_generations", "sigma0", "mean_trials_factor")]]
 
 """Whether `args` has an override `--section.key=...`."""
 is_given(args, section, key) = any(startswith("--$section.$key="), args)
@@ -144,6 +155,23 @@ function keep_trials_of_run!(cfg::AbstractDict, run_dir::AbstractString; args = 
     (carried_on || isfile(joinpath(run_dir, "cmaes_state.json"))) &&
         keep_settings!(cfg, saved, [("cmaes", "num_trials") => nothing]; args)
     carried_on && keep_settings!(cfg, saved, [("cmaes", "mean_trials_factor") => 1]; args)
+    return cfg
+end
+
+"""
+    keep_search_size!(cfg, run_dir; args = String[]) -> cfg
+
+With `run_dir` a search from scratch (a folder with a `Sweep` in it) or a CMA-ES run in one: search as widely and for as
+long as that one did (`SEARCH_SIZE_SETTINGS`), and say so. A `--section.key=...` in `args` wins.
+"""
+function keep_search_size!(cfg::AbstractDict, run_dir::AbstractString; args = String[])
+    folder = abspath(run_dir)
+    isdir(joinpath(folder, "Sweep")) || (folder = dirname(folder))
+    isdir(joinpath(folder, "Sweep")) || return cfg
+    keep_settings!(cfg, saved_settings(run_dir), SEARCH_SIZE_SETTINGS; args)
+    sweep, search, cmaes = cfg["sweep"], cfg["search"], cfg["cmaes"]
+    println("As large a search as $(basename(folder)): sweep of $(search["n_sweep"]) nodes, $(sweep["num_trials"]) trials of ",
+            "$(fmt(sweep["trial_duration_ms"] / 1000)) s; CMA-ES from $(search["n_starts"]) starts, $(cmaes["population_size"]) candidates, up to $(cmaes["num_generations"]) generations")
     return cfg
 end
 
@@ -268,7 +296,7 @@ function use_gate_fitness!(cfg::AbstractDict; args = String[])
         end
     end
     given("near_hopf_decay_rate") || (fitness["near_hopf_decay_rate"] = max(fitness["near_hopf_decay_rate"], GATE_DECAY_RATE))
-    if cfg["gate"]["mode"] == "per_recording" || cfg["thalamus"]["mode"] == "pair"
+    if cfg["gate"]["mode"] == "per_recording" || cfg["thalamus"]["mode"] != "off"
         given("match") || (fitness["match"] = "typical")
         # with groups of people ([fitness] reference) all regions: many people have none with long bursts
         given("regions") || (fitness["regions"] = isempty(fitness["reference"]) ? "long" : "all")
@@ -320,7 +348,8 @@ Give `cfg` the settings of the run that `program` (such as `"search.jl"`) carrie
 - `sweep.jl` around a node (`[sweep] center`): the run the node is from;
 - `cmaes.jl` and `search.jl` with a run folder as `start` (or `[search] settings_from`): that run,
   with its trials too, and with today's fitness settings where it is from before they existed
-  (`update_old_fitness!`);
+  (`update_old_fitness!`). A search from scratch with `settings_from` another one is also as large
+  as that one (`keep_search_size!`);
 - `cmaes.jl` and `search.jl` with another start: only which parameters the node has
   (`keep_node_of_run!`), from the run the node is from;
 - any new `cmaes.jl` or `search.jl` fit with a gate also gets the fitness terms the gate needs (`use_gate_fitness!`);
@@ -356,6 +385,7 @@ function carry_on_settings!(cfg::AbstractDict, program::AbstractString, project_
         keep_settings_of_run!(cfg, source_run; args)
         is_new_fit && keep_trials_of_run!(cfg, source_run; args, carried_on = carries_on)
         is_new_fit && !carries_on && update_old_fitness!(cfg, source_run, todays_fitness; args)
+        program == "search.jl" && isempty(cfg["search"]["start"]) && keep_search_size!(cfg, source_run; args)
     elseif is_new_fit
         start_run = run_of_start_node(cfg[section]["start"], project_root)
         start_run === nothing || keep_node_of_run!(cfg, start_run; args)

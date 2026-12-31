@@ -195,6 +195,10 @@ bfit bg search --search.start=Search_gate --fitness.reference=groups --gate.mode
 bfit person_gates Search_groups
 bfit thalamus_sweep Search_groups     # the same with thalamic input instead of the gate
 
+# a node fitted with thalamic input and no gate, as large a search as Search_fresh; then each person's strength, next to their gate
+bfit bg search --search.settings_from=Search_fresh --gate.mode=off --thalamus.mode=per_recording --search.out_dir=Search_thalamus
+bfit thalamus_sweep Search_thalamus Search_fresh
+
 # burst amplitude off? which parameters change the share of beta in the node's 1-48 Hz power (seconds, no simulation)
 bfit beta_share Search_groups
 

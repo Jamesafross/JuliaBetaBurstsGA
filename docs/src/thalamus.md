@@ -36,7 +36,7 @@ node is exactly the one without it, down to the last bit.
     bfit search --search.start=RUN --search.change=ΔE=1.0 --thalamus.mode=pair --search.out_dir=Search_thalamus
 
 `cT` is then one more parameter of the node, from 0 to 1.5. The fit gets the same extra fitness terms as one with a gate per recording,
-and is compared with the same regions, those with long bursts (see [Slow gate on the noise](gate.md)). So run `bfit make_meg_reference` once first. The strength is the same for all recordings, which are pooled. A gate
+and is compared with the same regions, those with long bursts (see [Slow gate on the noise](gate.md)). So run `bfit make_meg_reference` once first. With `"pair"` the strength is the same for all recordings, which are pooled. A gate
 and the pair can be used together. Networks can't have either yet.
 The search's screen, which works from the equations, does not see the pair: it judges the node as if driven by its own noise alone.
 
@@ -44,12 +44,27 @@ Only `cT` is fitted. The other parameters (`THALAMIC_PAIR` in `src/model/thalami
 determine 18 more. They are one of 143 pairs, out of 3280 usable random ones, that made irregular bursts by themselves. So they are an example that works,
 not measured values.
 
+### A strength per group of people
+
+With `--thalamus.mode=per_recording` every recording has a strength of its own (`cT_1`, `cT_2`, ...), as with a gate per recording: one node,
+trials that take turns, and each fitness term the mean over the recordings. The strengths are genes on a log scale from 0.01 to 1.5. For the groups
+of people of `bfit subject_groups`, without any gate:
+
+    bfit bg search --search.settings_from=Search_fresh --gate.mode=off --thalamus.mode=per_recording --search.out_dir=Search_thalamus
+    bfit thalamus_sweep Search_thalamus Search_fresh
+
+`settings_from` a search from scratch also takes over how large that search was (nodes in the sweep, trials, generations). The second line
+gives each person a strength, and puts the misfit next to the one with their gate in `Search_fresh` (which needs `bfit person_gates Search_fresh`).
+
+In 6 random nodes that passed the screen, a strength of 0.1 gave three of them about the burst duration and similarity at 0.3 s of a typical person, with a broad spectrum. But the
+bursts' amplitude above noise was then about twice a typical person's, and further off at longer durations.
+
 ### A sweep first
 
     bfit thalamus_sweep Search_groups
 
-takes the node of a fit to groups of people (see [Slow gate on the noise](gate.md)), removes its gate and simulates it with 10 strengths of the thalamic
-input times 5 dampings (a factor on `ΔE`). Each person gets the best of these 50, and the misfit is put next to the one with their gate from
+takes the node of a fit to groups of people (see [Slow gate on the noise](gate.md)), removes its gate and simulates it with 11 strengths of the thalamic
+input times 5 dampings (a factor on `ΔE`). Each person gets the best of these 55, and the misfit is put next to the one with their gate from
 `bfit person_gates`. Both have two numbers per person (the column with the strength alone has one), and the same burst terms. The node was fitted with a gate, so a tie speaks for the
 thalamus, while a loss may only mean that the node has to be fitted again. The column with the best damping and no thalamic input shows how much of a gain is
 not the thalamus.

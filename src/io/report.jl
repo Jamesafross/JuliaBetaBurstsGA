@@ -284,7 +284,7 @@ end
     shape_report(phenotype_dir, meg_data_dir, params; options = fitness_options) -> String
 
 A phenotype next to the MEG on everything the fitness compares, as model / MEG medians, one row per recording it
-is fitted to. Empty unless the fitness uses shape statistics (`SHAPE_STAT_SUFFIXES`) or a gate per recording.
+is fitted to. Empty unless the fitness uses shape statistics (`SHAPE_STAT_SUFFIXES`) or a gate or thalamic input per recording.
 """
 function shape_report(phenotype_dir::AbstractString, meg_data_dir::AbstractString, params; options = fitness_options)
     stats = get(options, :stats, ())
@@ -292,7 +292,7 @@ function shape_report(phenotype_dir::AbstractString, meg_data_dir::AbstractStrin
     recordings > 1 || any(name -> haskey(SHAPE_STAT_SUFFIXES, name), stats) || return ""
     io = IOBuffer()
     println(io, "\nThe best phenotype against the MEG, medians (model / MEG):")
-    println(io, rpad("", 8), join(rpad.(short_stat.(stats), 19)), "gate")
+    println(io, rpad("", 8), join(rpad.(short_stat.(stats), 19)), params.cT == 0 ? "gate" : params.dG == 0 ? "thalamic input" : "gate, thalamic input")
     try
         meg = meg_reference(meg_data_dir; options...)
         for r in 1:recordings
@@ -301,7 +301,7 @@ function shape_report(phenotype_dir::AbstractString, meg_data_dir::AbstractStrin
                 "$(fmt(median(model); d = 2)) / $(fmt(median(meg.values[k, r]); d = 2))"
             end
             println(io, rpad(recordings > 1 ? "rec $r" : "", 8), join(rpad.(cells, 19)),
-                    params.dG == 0 ? "none" : fmt_gates(params_of_trial(params, r)))
+                    fmt_slow_input(params_of_trial(params, r)))
         end
     catch e
         e isa ArgumentError || rethrow()
