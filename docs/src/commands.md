@@ -195,6 +195,9 @@ bfit bg search --search.start=Search_gate --fitness.reference=groups --gate.mode
 bfit person_gates Search_groups
 bfit thalamus_sweep Search_groups     # the same with thalamic input instead of the gate
 
+# burst amplitude off? which parameters change the share of beta in the node's 1-48 Hz power (seconds, no simulation)
+bfit beta_share Search_groups
+
 # is the model's beta peak as wide as the MEG's? (spectra of the node and of the regions)
 bfit power_spectra CMAES_three_slow/generations/Gen40/Phenotype10/phenotype10.json
 

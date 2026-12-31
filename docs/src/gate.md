@@ -65,6 +65,12 @@ Burst amplitude is measured in SDs of the whole 1-48 Hz signal, so it follows th
 0.83 × √share without a gate, and a depth of 0.2 added only 6%. A person with more alpha has a lower amplitude, and no gate
 corrects that. So `person_gates` also matches everyone without the amplitude term, and says term by term what is left.
 
+If nearly everyone's amplitude is above the node's, the node has too little beta for its other activity, and it has to be fitted again.
+`bfit beta_share RUN` shows which parameters change that. In the damped example node (`config/nodes/three_populations.json` with ΔE = 1) it was
+the noise into S: its slow synapses turn that noise into power below 13 Hz. With σS at a quarter, the share of beta went
+from 0.12 to 0.38, the amplitude from 0.30 to 0.52 (0.53 in the MEG) and the spread from 13.6 to 15.4 Hz, with burst duration unchanged.
+Such a change can be the start of the next fit: `--search.start=RUN --search.change="σS=..."`.
+
 ### What the fitness needs
 
 Depth shows in burst duration and in the excess over noise. The timescale hardly does: gates of 0.6 to 5 s gave the same burst
