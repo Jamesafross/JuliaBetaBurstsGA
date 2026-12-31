@@ -141,6 +141,7 @@ function run_search!(settings, sweep_settings, cmaes_settings; project_root::Abs
     end
     scores = [cmaes_score(folder, first_part, settings.score_generations) for folder in folders]
     best = argmin(scores)
+    write(joinpath(settings.out_dir, BEST_RUN_FILE), basename(folders[best]) * "\n")
     if first_part < total
         println(io, "\n$(basename(folders[best])) has the best average over the last $(min(settings.score_generations, first_part)) of $first_part generations: carrying it on to $total")
         enter_stage!(progress, n_before + length(starts) + 1; done = group * (generations_done(folders[best]) - first_part), io)

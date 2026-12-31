@@ -96,17 +96,23 @@ function finished_runs(parent::AbstractString)
     return isempty(found) ? ["none"] : sort(found)
 end
 
+"""The file in a search's folder that names the CMA-ES run it picked."""
+const BEST_RUN_FILE = "best_run.txt"
+
 """
     best_run_in(folder) -> run folder
 
 `folder` itself, or if it is a search's (search.jl), which has its CMA-ES runs in `CMAES_1`, `CMAES_2`, ..., the best
-of those (`cmaes_score`) with a finished generation. The search only carries on the best, so runs that got further come first.
+of those (`cmaes_score`) with a finished generation. That is the one the search
+picked (`BEST_RUN_FILE`), once it has. Before, and in searches from before that file existed: the one that got furthest, then the best.
 """
 function best_run_in(folder::AbstractString)
     isdir(folder) && isempty(finished_generations(folder)) || return folder
     runs = [joinpath(folder, name) for name in readdir(folder) if occursin(r"^CMAES_\d+$", name)]
     filter!(run -> isdir(run) && latest_generation(run) !== nothing && isfile(joinpath(run, "progress.csv")), runs)
     isempty(runs) && return folder
+    picked = joinpath(folder, BEST_RUN_FILE)
+    isfile(picked) && joinpath(folder, readchomp(picked)) in runs && return joinpath(folder, readchomp(picked))
     return argmin(run -> (-latest_generation(run), cmaes_score(run, latest_generation(run))), runs)
 end
 
