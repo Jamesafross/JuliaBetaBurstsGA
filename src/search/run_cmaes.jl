@@ -59,6 +59,8 @@ function cmaes_settings_from_config(cfg::AbstractDict; project_root::AbstractStr
         seed              = section["seed"],
         stop_spread       = section["stop_spread"],
         stagnation_generations = section["stagnation_generations"],
+        stop_after_flat   = section["stop_after_flat"],
+        score_generations = cfg["search"]["score_generations"],
         out_dir           = out_dir,
         solver_parameters = solver_parameters_from_config(solver_cfg),
         sampling_rate     = cfg["solver"]["sampling_rate"],
@@ -206,7 +208,9 @@ Run CMA-ES for generations `first_gen:settings.num_generations` (see
 
 Warns, without stopping, when the fit has stopped improving (`stagnation_warning`).
 Stops early once the distribution has shrunk below `stop_spread` in every
-gene. Returns the final state; its `mean` (reflected into the box) is the
+gene, or once the fitness has been flat for `stop_after_flat` generations
+(`generations_since_improvement`); a run that is already that flat does not go on when it is
+rerun, unless with `restart_gen`. Returns the final state; its `mean` (reflected into the box) is the
 answer.
 """
 function run_cmaes!(settings; restart_gen = nothing, io::IO = stdout)
@@ -216,6 +220,10 @@ function run_cmaes!(settings; restart_gen = nothing, io::IO = stdout)
     state, first_gen = start_cmaes_state(settings; restart_gen)
     println(io, cmaes_run_header(settings, params, first_gen)); flush(io)
     offset = settings.evaluate_mean ? 1 : 0     # population index of candidate 1 is 1 + offset
+    if restart_gen === nothing && first_gen <= settings.num_generations && is_flat(settings, first_gen - 1)
+        println(io, flat_message(settings, first_gen - 1))
+        return state
+    end
     for gen in first_gen:settings.num_generations
         log_info("Starting CMA-ES generation $gen: $(fmt_cmaes_state(state))")
         gen_dir = generation_dir(settings.out_dir, gen)
@@ -268,6 +276,11 @@ function run_cmaes!(settings; restart_gen = nothing, io::IO = stdout)
         if spread_in_genes(state) < settings.stop_spread
             println(io, "CMA-ES converged: spread $(fmt(spread_in_genes(state))) < stop_spread $(settings.stop_spread)")
             log_info("CMA-ES stopped after generation $gen: converged")
+            break
+        end
+        if gen < settings.num_generations && is_flat(settings, gen)
+            println(io, flat_message(settings, gen))
+            log_info(flat_message(settings, gen))
             break
         end
     end
@@ -327,14 +340,44 @@ function is_stagnating(fitness::AbstractVector, spread::AbstractVector, window::
 end
 
 """
-    stagnation_warning(run_dir, generation, window) -> String
+    generations_since_improvement(fitness, n) -> Int
 
-What to tell the user if the CMA-ES run in `run_dir` `is_stagnating` at `generation`, by its
-`progress.csv` ("" if it is not). A failed distribution mean (penalty fitness) is left out, and the generations' median
-fitness is used if the mean is not evaluated.
+How many generations ago the average of `fitness` over the last `n` generations last fell by
+`STAGNATION_IMPROVEMENT` (a share) or more below its value at the improvement before. The first average
+is that of the first `n` generations, so one lucky score at the start does not set the mark. Values that
+are not finite (a failed distribution mean) are left out.
 """
-function stagnation_warning(run_dir::AbstractString, generation::Integer, window::Integer)
-    window > 0 || return ""
+function generations_since_improvement(fitness::AbstractVector, n::Integer)
+    best, last_improved = Inf, min(n, length(fitness))
+    for g in n:length(fitness)
+        recent = filter(isfinite, fitness[g-n+1:g])
+        average = isempty(recent) ? Inf : mean(recent)
+        average < (1 - STAGNATION_IMPROVEMENT) * best && ((best, last_improved) = (average, g))
+    end
+    return length(fitness) - last_improved
+end
+
+"""Whether the run in `settings.out_dir` has not improved for `[cmaes] stop_after_flat` generations by `generation`."""
+function is_flat(settings, generation::Integer)
+    patience = get(settings, :stop_after_flat, 0)
+    (patience > 0 && isfile(joinpath(settings.out_dir, "progress.csv"))) || return false
+    fitness, _ = mean_fitness_history(settings.out_dir, generation)
+    return generations_since_improvement(fitness, settings.score_generations) >= patience
+end
+
+"""What to tell the user when a run stops because it `is_flat`."""
+flat_message(settings, generation::Integer) =
+    "CMA-ES stopped after generation $generation: the fitness (average of $(settings.score_generations) generations) has not dropped by " *
+    "$(round(Int, 100 * STAGNATION_IMPROVEMENT))% for $(settings.stop_after_flat) generations. To carry on anyway, rerun with --cmaes.stop_after_flat=0"
+
+"""
+    mean_fitness_history(run_dir, generation) -> (fitness, spread)
+
+The distribution mean's fitness and the spread of the search after each generation up to `generation`, from
+`progress.csv`. A failed distribution mean (penalty fitness) is NaN, and the generations' median fitness is used if
+the mean is not evaluated.
+"""
+function mean_fitness_history(run_dir::AbstractString, generation::Integer)
     values, header = readdlm(joinpath(run_dir, "progress.csv"), ',', Any; header = true)
     column(name) = Float64.(values[:, findfirst(==(name), vec(header))])
     generations = column("generation")
@@ -342,7 +385,18 @@ function stagnation_warning(run_dir::AbstractString, generation::Integer, window
     rows = [findlast(==(g), generations) for g in 1:generation if g in generations]
     fitness = replace(f -> f < PENALTY_FITNESS ? f : NaN, column("mean_fitness")[rows])
     all(isnan, fitness) && (fitness = column("median_this_gen")[rows])
-    spread = column("spread")[rows]
+    return fitness, column("spread")[rows]
+end
+
+"""
+    stagnation_warning(run_dir, generation, window) -> String
+
+What to tell the user if the CMA-ES run in `run_dir` `is_stagnating` at `generation`, by its
+`progress.csv` ("" if it is not; `mean_fitness_history`).
+"""
+function stagnation_warning(run_dir::AbstractString, generation::Integer, window::Integer)
+    window > 0 || return ""
+    fitness, spread = mean_fitness_history(run_dir, generation)
     is_stagnating(fitness, spread, window) || return ""
     return "not improving: the fitness has not dropped by $(round(Int, 100 * STAGNATION_IMPROVEMENT))% over the last $window " *
            "generations and the search is not closing in (spread $(fmt(spread[end-window])) -> $(fmt(spread[end]))). " *

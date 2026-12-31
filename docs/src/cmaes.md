@@ -59,6 +59,7 @@ save its state as a readable JSON file.
 | `stop_spread` | 0.001 | stop once the distribution spreads less than this in every gene |
 | `mean_trials_factor` | 4 | the distribution mean gets this many times a candidate's trials |
 | `stagnation_generations` | 10 | warn when the fitness has not improved for this long (see [Stuck?](@ref)); 0: never |
+| `stop_after_flat` | 10 | stop when the averaged fitness has not improved for this long (see [Stuck?](@ref)); 0: never |
 | `out_dir` | `"CMAES_from_ga"` | output folder |
 
 Overrides work as for the GA:
@@ -135,7 +136,13 @@ After every generation the run checks whether it still improves. It warns when t
 distribution mean over the last `stagnation_generations` (10) is less than 3% below that of the 10 before, while the
 search still spreads as much as it did (a flat fitness with a shrinking spread is a run that converges).
 The warning is at the end of the generation's report, in the log and in `summary.txt`, and a search shows
-`NOT IMPROVING` in `bfit progress` and `bfit jobs`. The run is not stopped.
+`NOT IMPROVING` in `bfit progress` and `bfit jobs`. The warning alone does not stop the run.
+
+The run stops by itself when it stays flat for longer: once the fitness of the distribution mean, averaged over
+`[search] score_generations` (5), has gone `[cmaes] stop_after_flat` (10) generations without dropping by 3%. In a search this
+holds for each start too, but the first average is at generation 5, so none stops before generation 15. A search on
+real data (Search_fresh, December 2026) was flat for 10 generations and then improved by another 13%, so fewer than 10 would have
+stopped it too early. To carry on a stopped run, rerun its command with `--cmaes.stop_after_flat=0`.
 
 ## Early stopping
 

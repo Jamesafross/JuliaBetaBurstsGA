@@ -179,6 +179,26 @@ end
     @test occursin("not improving", stagnation_warning(dir, 36, 10))
 end
 
+@testset "stopping when flat" begin
+    # the distribution mean's fitness in James's Search_fresh/CMAES_2 (31 Dec 2026, read off its plot): flat from
+    # generation 14, better again at 24 and 26, then flat until James stopped it at 38
+    fitness = [2.98, 2.48, 1.91, 1.95, 1.82, 1.79, 1.76, 1.77, 1.73, 1.43, 1.57, 1.56, 1.46, 1.44, 1.66, 1.43, 1.72, 1.39, 1.81,
+               1.4, 1.67, 1.29, 1.38, 1.14, 1.41, 1.21, 1.32, 1.24, 1.37, 1.3, 1.35, 1.37, 1.27, 1.45, 1.19, 1.42, 1.07, 1.37]
+    flat_for(g) = generations_since_improvement(fitness[1:g], 5)
+    @test flat_for(14) == 0 && flat_for(23) == 9 && flat_for(24) == 0 && flat_for(38) == 12
+    @test findfirst(>=(10), flat_for.(1:38)) == 36                  # where the default would have stopped it
+    @test generations_since_improvement([1.0; fill(5.0, 4); fill(3.0, 6)], 5) == 1       # one lucky first score is not the mark
+    @test generations_since_improvement([4.0, 4, 4, 4, 4, NaN, 4], 5) == 2
+    @test generations_since_improvement(fill(NaN, 20), 5) == 15 && generations_since_improvement(fitness[1:3], 5) == 0
+    dir = mktempdir()
+    settings = (out_dir = dir, stop_after_flat = 9, score_generations = 5)
+    @test !is_flat(settings, 23)                                                          # nothing run yet
+    foreach(g -> append_progress_csv(joinpath(dir, "progress.csv"), (generation = g, mean_fitness = fitness[g],
+                                     median_this_gen = 9.0, spread = 0.1)), 1:38)
+    @test is_flat(settings, 23) && !is_flat(settings, 22) && !is_flat(settings, 24)
+    @test !is_flat(merge(settings, (; stop_after_flat = 0)), 23)
+end
+
 @testset "CMA-ES from a run folder" begin
     root = mktempdir()
     run_dir = mkpath(joinpath(root, "CMAES_old"))
@@ -250,6 +270,9 @@ end
         write(joinpath(best, "config_latest.toml"), config)
         @test node_of_generation(best, 2) == expected
     end
+    # once the search has picked one, that one
+    write(joinpath(search, BEST_RUN_FILE), "CMAES_2\n")
+    @test best_run_in(search) == joinpath(search, "CMAES_2")
     mkpath(joinpath(root, "Search_b"))
     @test best_run_in(joinpath(root, "Search_b")) == joinpath(root, "Search_b")
     message = try load_phenotype_parameters(joinpath(root, "Search_b")) catch e; e.msg end
