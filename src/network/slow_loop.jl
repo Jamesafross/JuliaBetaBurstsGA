@@ -14,14 +14,17 @@
 without_gate(params) = MassModelParameters(params; dG = 0.0, gates = ())
 
 """
-    slow_loop(params, global_coupling) -> Vector of (loop_gain, fade_ms, rate_E)
+    slow_loop(params, global_coupling; to_excitatory = 1, to_inhibitory = 0) -> Vector of (loop_gain, fade_ms, rate_E)
 
 At each resting point of the coupled network: the slow loop gain, how long (ms) the
 slowest activity shared by all regions takes to fade to a third (`Inf` if it does not fade), and the rate of E (Hz).
-Conduction delays are left out: they are short against slow changes.
+`to_excitatory` and `to_inhibitory` are the shares of the input that E and I get, as in [coupling]: the input onto I holds E back, so
+it usually lowers the gain. Conduction delays are left out: they are short against slow changes.
 """
-function slow_loop(params, global_coupling::Real)
-    coupled = MassModelParameters(params; κSEE = params.κSEE + global_coupling)     # all regions alike: input = G × own rate
+function slow_loop(params, global_coupling::Real; to_excitatory::Real = 1.0, to_inhibitory::Real = 0.0)
+    # all regions alike: input = G × own rate
+    coupled = MassModelParameters(params; κSEE = params.κSEE + to_excitatory * global_coupling,
+                                  κSIE = params.κSIE + to_inhibitory * global_coupling)
     return map(find_fixed_points(coupled)) do fixed_point
         state = settled_state(fixed_point, coupled)
         jacobian = zeros(length(state), length(state))
@@ -31,21 +34,21 @@ function slow_loop(params, global_coupling::Real)
                               mass_model_drift(setindex(state, state[j] - h, j), coupled)) / 2h
         end
         slowest = maximum(real, eigvals(jacobian))
-        held = copy(jacobian)
-        held[5, 1] -= params.αEE * global_coupling                      # the input no longer follows the rate
         push = zeros(length(state))
-        push[5] = params.αEE
+        push[5], push[7] = params.αEE * to_excitatory, params.αIE * to_inhibitory
+        held = copy(jacobian)
+        held[:, 1] -= global_coupling .* push                           # the input no longer follows the rate
         loop_gain = -global_coupling * (held \ push)[1]
         (; loop_gain, fade_ms = slowest < 0 ? -1 / slowest : Inf, rate_E = 1000 * fixed_point[1])
     end
 end
 
 """
-    strongest_slow_loop(params, couplings) -> coupling
+    strongest_slow_loop(params, couplings; to_excitatory = 1, to_inhibitory = 0) -> coupling
 
 Which of `couplings` has the highest slow loop gain below 1.
 """
-function strongest_slow_loop(params, couplings)
-    gain(coupling) = maximum((point.loop_gain for point in slow_loop(params, coupling) if isfinite(point.fade_ms)); init = -Inf)
+function strongest_slow_loop(params, couplings; shares...)
+    gain(coupling) = maximum((point.loop_gain for point in slow_loop(params, coupling; shares...) if isfinite(point.fade_ms)); init = -Inf)
     return argmax(gain, couplings)
 end

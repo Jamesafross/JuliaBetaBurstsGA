@@ -98,8 +98,8 @@ connectivity is saved (`[fit] save_fc`) and how much its match with the MEG
 counts (`[fit] fc_weight`, and `fc_pattern_weight` for the pattern without
 the regions' overall strengths, `fc_ssim_weight` for the SSIM), and what a rhythm outside beta costs
 (`beta_weight`, `beta_target`). `[fit] regional_parameters` are the parameters fitted
-region by region (regional_fit.jl); if there are any, nothing else is fitted except, with
-`fit_to_inhibitory`, the long-range E-to-I strength, from `[coupling] to_inhibitory`. `[fit] fit_weight_exponent`
+region by region (regional_fit.jl); if there are any, nothing else is fitted except the long-range E-to-I
+strength. `fit_to_inhibitory` fits that one in either kind of fit, from `[coupling] to_inhibitory`. `[fit] fit_weight_exponent`
 fits the exponent of the connection weights too, from `[connectome] weight_exponent`.
 """
 function network_fit_settings_from_config(config::AbstractDict; project_root::AbstractString)
@@ -116,6 +116,7 @@ function network_fit_settings_from_config(config::AbstractDict; project_root::Ab
                   difference_weight = fit["difference_weight"],
                   fit_to_inhibitory = fit["fit_to_inhibitory"],
                   start_to_inhibitory = config["coupling"]["to_inhibitory"],
+                  to_inhibitory_range = Tuple(fit["to_inhibitory_range"]),
                   fit_weight_exponent = fit["fit_weight_exponent"],
                   weight_exponent_range = Tuple(fit["weight_exponent_range"]),
                   weight_transform = config["connectome"]["weight_transform"],
@@ -125,6 +126,12 @@ end
 """Whether a network fit also fits the exponent of the connection weights (`[fit] fit_weight_exponent`; the FC fit never does)."""
 fits_weight_exponent(settings) = get(settings, :fit_weight_exponent, false)
 
+"""
+Whether the long-range E-to-I strength is a gene like the others, between `[fit] to_inhibitory_range`
+(`[fit] fit_to_inhibitory` in a fit that is not region by region; regional_fit.jl fits it apart from the regions' genes).
+"""
+has_to_inhibitory_gene(settings) = !is_regional(settings) && get(settings, :fit_to_inhibitory, false)
+
 """True if global coupling and velocity are held at their starting values (`[fit] fixed_coupling`; the FC fit always fits them)."""
 has_fixed_coupling(settings) = get(settings, :fixed_coupling, false)
 
@@ -133,8 +140,8 @@ has_fixed_coupling(settings) = get(settings, :fixed_coupling, false)
 
 The fitted quantities, in gene order: global coupling and conduction velocity
 (unless `[fit] fixed_coupling` holds them), the exponent of the connection weights (with
-`[fit] fit_weight_exponent`), the local model parameters, then one spread per spread parameter.
-With `[fit] regional_parameters`, only those: the genes that every region has.
+`[fit] fit_weight_exponent`), the long-range E-to-I strength (with `[fit] fit_to_inhibitory`), the local model
+parameters, then one spread per spread parameter. With `[fit] regional_parameters`, only those: the genes that every region has.
 """
 function fit_genes(settings)
     is_regional(settings) && return [FitGene(string(name), PARAM_BOUNDS[name]..., is_log_scaled(name))
@@ -146,6 +153,8 @@ function fit_genes(settings)
     end
     fits_weight_exponent(settings) &&
         push!(genes, FitGene("weight_exponent", settings.weight_exponent_range..., false))
+    has_to_inhibitory_gene(settings) &&
+        push!(genes, FitGene("to_inhibitory", settings.to_inhibitory_range..., false))
     for name in settings.local_parameters
         push!(genes, FitGene(string(name), PARAM_BOUNDS[name]..., is_log_scaled(name)))
     end
@@ -160,7 +169,7 @@ end
 
 Where the search starts: [fit] start_global_coupling (0 by default, so the
 first mean is the GA's uncoupled region), the conduction velocity of
-[coupling], the weight exponent of [connectome], the local parameters of the starting phenotype, and every
+[coupling], the weight exponent of [connectome], the E-to-I strength of [coupling], the local parameters of the starting phenotype, and every
 spread at [fit] start_spread.
 """
 function starting_genes(genes::Vector{FitGene}, settings, base_params::MassModelParameters)
@@ -168,6 +177,7 @@ function starting_genes(genes::Vector{FitGene}, settings, base_params::MassModel
         gene.name == "global_coupling" && return settings.start_global_coupling
         gene.name == "conduction_velocity" && return settings.start_conduction_velocity
         gene.name == "weight_exponent" && return settings.start_weight_exponent
+        gene.name == "to_inhibitory" && return settings.start_to_inhibitory
         startswith(gene.name, "spread_") && return settings.start_spread
         return getfield(base_params, Symbol(gene.name))
     end
@@ -216,7 +226,7 @@ function decode_candidate(x::AbstractVector{<:Real}, genes::Vector{FitGene},
     base_params = MassModelParameters(start_params; local_values...)
     spread = [lookup["spread_$(name)"] for name in settings.spread_parameters]
     return NetworkCandidate(base_params, lookup["global_coupling"], lookup["conduction_velocity"],
-                            spread, values, nothing, nothing, get(lookup, "weight_exponent", nothing))
+                            spread, values, nothing, get(lookup, "to_inhibitory", nothing), get(lookup, "weight_exponent", nothing))
 end
 
 """

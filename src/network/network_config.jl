@@ -94,6 +94,8 @@ const NETWORK_CONFIG_SCHEMA = Dict{String,Vector{ConfigKey}}(
                   rule = "all ≥ 0, one per regional_stats (empty = all 1)"),
         ConfigKey("difference_weight", Float64, 0.1; check = >=(0), rule = "≥ 0"),
         ConfigKey("fit_to_inhibitory", Bool, false),
+        ConfigKey("to_inhibitory_range", Vector{Float64}, [0.0, 4.0];
+                  check = r -> length(r) == 2 && 0 <= r[1] < r[2] < Inf, rule = "[low, high] with 0 ≤ low < high < inf"),
         ConfigKey("spread_parameters", Vector{String}, ["η_0E", "η_0I"];
                   check = v -> all(in(string.(ALL_PARAMS)), v) && allunique(v),
                   rule = "distinct model parameter names ($(join(ALL_PARAMS, ", ")))"),
@@ -203,7 +205,7 @@ function check_network_config(raw::AbstractDict)
             f["start_global_coupling"] > 0 || !isempty(f["regional_parameters"]) ||
                 push!(problems, "fit: fixed_coupling = true holds the coupling at start_global_coupling, so set that above 0")
             isempty(f["local_parameters"]) && isempty(f["spread_parameters"]) && isempty(f["regional_parameters"]) &&
-                !f["fit_weight_exponent"] &&
+                !f["fit_weight_exponent"] && !f["fit_to_inhibitory"] &&
                 push!(problems, "fit: fixed_coupling = true with no local_parameters or spread_parameters leaves nothing to fit")
         end
         if f["fit_weight_exponent"]
@@ -224,10 +226,9 @@ function check_network_config(raw::AbstractDict)
         length(f["regional_weights"]) in (0, length(f["regional_stats"])) ||
             push!(problems, "fit: give one of regional_weights per statistic in regional_stats")
         if f["fit_to_inhibitory"]
-            isempty(f["regional_parameters"]) &&
-                push!(problems, "fit: fit_to_inhibitory only works in a fit region by region, so set regional_parameters too")
-            checked["coupling"]["to_inhibitory"] <= 1 ||
-                push!(problems, "fit: fit_to_inhibitory searches between 0 and 1, so start at a [coupling] to_inhibitory of at most 1")
+            low, high = isempty(f["regional_parameters"]) ? f["to_inhibitory_range"] : (0.0, 1.0)
+            low <= checked["coupling"]["to_inhibitory"] <= high ||
+                push!(problems, "fit: fit_to_inhibitory searches between $low and $high here, so start at a [coupling] to_inhibitory inside that")
         end
         c = checked["fc_fit"]
         c["start_spread"] <= c["max_spread"] || push!(problems, "fc_fit: start_spread must be ≤ max_spread")

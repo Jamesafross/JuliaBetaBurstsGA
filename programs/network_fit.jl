@@ -36,7 +36,7 @@
 # values of these parameters, fitted to the burst statistics of its own MEG
 # region (src/network/regional_fit.jl). To run or carry on from the result:
 # --heterogeneity.region_file=<out_dir>/generations/Gen<g>/Phenotype1/regional_parameters.csv
-# With --fit.fit_to_inhibitory=true the strength of the long-range input onto I is fitted too, one
+# With --fit.fit_to_inhibitory=true (here or in any other fit) the strength of the long-range input onto I is fitted too, one
 # value for the network. To run the result, also give that value (in the log and network1.json)
 # as --coupling.to_inhibitory.
 #

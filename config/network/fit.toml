@@ -22,8 +22,12 @@ regional_weights = []      # one weight per regional_stats; []: all 1. With the 
                            # weights ([0.5, 1.0, 0.5] for duration, power, num_bursts) keep them from outweighing the amplitude
 difference_weight = 0.1    # with regional_parameters: what a region pays for each parameter that is 0.01 (in genes) away from
                            # the mean region, growing with the square. Keeps noise from driving the regions apart
-fit_to_inhibitory = false  # with regional_parameters: also fit the strength of the long-range input onto I, one value
-                           # (0 to 1) for the whole network, starting from [coupling] to_inhibitory
+fit_to_inhibitory = false  # true: also fit the strength of the long-range input onto I, as a multiple of that onto E: one value for
+                           # the whole network, starting from [coupling] to_inhibitory. Only the network sees it, so it can't be
+                           # fitted with a single node. The FC decides it, so use fc_weight; it can trade off against G
+to_inhibitory_range = [0.0, 4.0]   # where it is searched (0 to 1 with regional_parameters). 1 = an I cell gets as much as an E cell.
+                           # In mouse visual cortex PV cells in layer 2/3 get 3.7 times the pyramidal cells' input from the
+                           # area below and about as much as them from the area above (Yang et al. 2013, J Neurosci 33:17373)
 global_coupling_range = [0.0, 4.0]
 start_global_coupling = 0.0   # 0 = start from the GA's uncoupled region
 fixed_coupling = false     # true: hold G at start_global_coupling and the velocity at [coupling] conduction_velocity
