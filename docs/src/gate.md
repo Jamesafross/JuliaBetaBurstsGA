@@ -61,6 +61,10 @@ row holds all regions of its people. Medians over all regions are compared, not 
 in `meg_data/threshold`, which the fit has not seen. Checked on people made from one known node with depths of 0 to 0.4 and timescales
 of 400 and 1500 ms: it gave back every depth within 0.1 and, where the depth was at least 0.15, every timescale.
 
+Burst amplitude is measured in SDs of the whole 1-48 Hz signal, so it follows the share of that power which is beta: in the model it was
+0.83 × √share without a gate, and a depth of 0.2 added only 6%. A person with more alpha has a lower amplitude, and no gate
+corrects that. So `person_gates` also matches everyone without the amplitude term, and says term by term what is left.
+
 ### What the fitness needs
 
 Depth shows in burst duration and in the excess over noise. The timescale hardly does: gates of 0.6 to 5 s gave the same burst
