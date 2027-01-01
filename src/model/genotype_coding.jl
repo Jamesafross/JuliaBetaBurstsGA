@@ -115,6 +115,36 @@ function set_min_noise!(lowest::Real)
     return lowest
 end
 
+"""
+    set_wide_damping!(wide) -> bounds of ΔE
+
+With `wide`, let ΔE go as high (`GATED_ΔE_MAX`) in a fit without a gate or thalamic input as in one with them, so that two such
+fits differ only in that input. Call `set_noise_gate!` and `set_thalamus!` first.
+"""
+function set_wide_damping!(wide::Bool)
+    wide && (PARAM_BOUNDS[:ΔE] = (PARAM_BOUNDS[:ΔE][1], GATED_ΔE_MAX))
+    return PARAM_BOUNDS[:ΔE]
+end
+
+"""
+    use_node_settings!(cfg)
+
+Set which parameters a node has in a fit, their bounds and their coding, from `[genotype]`, `[gate]` and `[thalamus]` of `cfg`.
+"""
+function use_node_settings!(cfg::AbstractDict)
+    genotype, gate, thalamus = cfg["genotype"], cfg["gate"], cfg["thalamus"]
+    set_populations!(genotype["populations"])
+    set_log_scaled!(genotype["log_scale"])
+    set_gap_junctions!(genotype["gap_junctions"])
+    set_slow_inputs!(genotype["slow_inputs"])
+    set_min_noise!(genotype["min_noise"])
+    set_noise_gate!(gate["mode"]; recordings = gate["recordings"], start_depth = gate["start_depth"], start_timescale = gate["start_timescale"])
+    set_thalamus!(thalamus["mode"]; start_strength = thalamus["start_strength"], recordings = thalamus["recordings"],
+                  start_strengths = thalamus["start_strengths"], start_loops = thalamus["start_loops"], max_round_trip = thalamus["max_round_trip"])
+    set_wide_damping!(genotype["wide_damping"])
+    return nothing
+end
+
 """What the connections of the third population S are like, and the parameters each choice leaves without a gene."""
 const SLOW_INPUT_CHOICES = Dict("all" => Symbol[], "excitatory" => collect(SLOW_INPUT_PARAMS))
 

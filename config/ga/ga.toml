@@ -74,6 +74,8 @@ populations = 3            # 2: E and I; 3: also S, slow inhibition as from soma
 slow_inputs = "all"        # "all": S gets inhibition from I (κSSI) and gap junctions between its cells (κVSS), and acts fast on
                            # I (αIS). "excitatory": none of these, the model before 29 Dec 2026. A run started before
                            # then is carried on with "excitatory" by itself, so there is no need to change this.
+wide_damping = false       # true: ΔE may go up to 2, as in a fit with a gate or thalamic input, instead of 1. A search from scratch with
+                           # the settings of such a fit, but without the input, sets it by itself
 min_noise = 0.0001         # the least noise (σE, σI, σS) a population can get; the most is 0.1. At 0.0001 a fit can turn a
                            # population's noise off: Search_groups (31 Dec 2026) kept only I's. Every population gets irregular
                            # input, so 0.02 is a better choice for a new search. A run that is carried on, or that a new fit

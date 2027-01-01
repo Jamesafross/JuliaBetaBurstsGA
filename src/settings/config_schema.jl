@@ -70,6 +70,8 @@ const CONFIG_SCHEMA = Dict{String,Vector{ConfigKey}}(
         ConfigKey("slow_inputs", String, "all"; check = in(("all", "excitatory")), rule = "\"all\" or \"excitatory\""),
         # the lower bound of the noise into each population (set_min_noise!)
         ConfigKey("min_noise", Float64, 0.0001; check = x -> 0.0001 <= x < 0.1, rule = "at least 0.0001 and below 0.1"),
+        # whether ΔE may go as high without a gate or thalamic input as with one (set_wide_damping!)
+        ConfigKey("wide_damping", Bool, false),
     ],
     # the slow gate on the noise and how a fit treats it (noise_gate.jl)
     "gate" => [
@@ -206,6 +208,8 @@ const CONFIG_SCHEMA = Dict{String,Vector{ConfigKey}}(
         ConfigKey("weights", Vector{Float64}, Float64[]; check = v -> all(>=(0), v), rule = "all ≥ 0"),
         ConfigKey("reference", String, ""),      # another folder in meg_data to fit to, e.g. "groups"
         ConfigKey("recording", Int, 0; check = >=(0), rule = "≥ 0 (0 = all recordings pooled)"),
+        # recordings or groups a node without an input of its own for each is scored against one by one
+        ConfigKey("recordings", Int, 0; check = >=(0), rule = "≥ 0 (0 = pooled, or as many as the gate or thalamic input has)"),
         # which MEG regions the model is compared with: every one, or those with long bursts
         ConfigKey("regions", String, "all"; check = in(("all", "long")), rule = "\"all\" or \"long\""),
         ConfigKey("long_burst_ms", Float64, 230.0; check = >(0), rule = "> 0"),
@@ -511,6 +515,14 @@ function cross_checks(cfg)
         for key in (section == "gate" ? ("start_depth", "start_timescale") : mode == "loop" ? ("start_loops",) : ("start_strengths",))
             values = cfg[section][key]
             length(values) in (1, n) || push!(problems, "$section.$key has $(length(values)) values for $n recordings")
+        end
+    end
+    n_scored = fitness["recordings"]
+    if n_scored > 1
+        fitness["recording"] == 0 || push!(problems, "fitness.recordings = $n_scored scores all recordings, one by one: leave fitness.recording at 0")
+        for (name, trials) in ("ga.num_trials" => ga["num_trials"], "cmaes.num_trials" => cfg["cmaes"]["num_trials"], "sweep.num_trials" => sweep["num_trials"],
+                               "early_stop.first_trials" => early_stop["enabled"] ? early_stop["first_trials"] : 0)
+            0 < trials < n_scored && push!(problems, "$name ($trials) must be at least fitness.recordings ($n_scored): each recording needs trials of its own")
         end
     end
     thalamus["mode"] == "loop" && length(thalamus["start_strengths"]) > 1 && push!(problems,

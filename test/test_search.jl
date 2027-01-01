@@ -367,3 +367,73 @@ end
     end
     @test progress_step!() === nothing && print_progress(devnull) === nothing
 end
+
+@testset "model ladder" begin
+    # every rung has the points without any input, so more of a model is never fewer choices
+    for rung in LADDER
+        points = ladder_points(rung.input)
+        @test allunique(points) && issubset(ladder_points(:none), points)
+        @test rung.adds_to === :none || findfirst(other -> other.key === rung.adds_to, LADDER) < findfirst(==(rung), LADDER)
+    end
+    p = MassModelParameters(random_mass_model_parameters(Xoshiro(1)); gates = ((0.1, 300.0), (0.2, 600.0)), τG = 420.0, cT = 0.2, cL = 1.5, cLs = (1.0, 2.0))
+    at(input; damping = 1.0, depth = 0.0, strength = 0.0, driven = true) = ladder_node(p, input, (; damping, depth, strength, driven))
+    plain = at(:loop; damping = 1.3, driven = false)
+    @test plain.ΔE ≈ 1.3p.ΔE && (plain.cT, plain.cL, plain.dG, plain.gates, plain.cLs) == (0.0, 0.0, 0.0, (), ())
+    @test (at(:loop; strength = 3.0).cT, at(:loop; strength = 3.0).cL) == (0.2, 3.0) && (at(:one_way; strength = 0.6).cT, at(:one_way; strength = 0.6).cL) == (0.6, 0.0)
+    @test (at(:gate; depth = 0.3, driven = false).dG, at(:gate; depth = 0.3, driven = false).τG) == (0.3, 420.0)
+
+    # one statistic, a grid of 0, 1, 2, 3. The repeat adds 0.1, and runs away at 3
+    people = [(scale = [1.0], halves = [[0.9], [2.2]]), (scale = [2.0], halves = [[3.0], [1.0]])]
+    grid = [0.0 1.0 2.0 3.0]
+    scores = held_out_misfits(grid, point -> point == 4 ? [NaN] : [grid[point] + 0.1], people, [1.0])
+    @test scores.chosen == [(2, 3), (3, 2)]                                # person 2 gets the next best for 3
+    @test scores.misfit ≈ [(abs(1.1 - 2.2) + abs(2.1 - 0.9)) / 2, (abs(2.1 - 1.0) + abs(1.1 - 3.0)) / 2 / 2]
+    @test vec(scores.terms) ≈ scores.misfit && scores.in_sample ≈ [(0.1 + 0.2) / 2, (1.0 + 0.0) / 2 / 2] && grid[4] == 3
+    @test_throws ArgumentError held_out_misfits(grid, point -> [NaN], people, [1.0])
+    @test halves_misfit(people, [2.0]) ≈ [2.6, 2.0]
+
+    # more choices that are only noise win on the half they were chosen with, not on the other
+    rng = Xoshiro(3)
+    noisy = [(scale = ones(4), halves = [randn(rng, 4), randn(rng, 4)]) for _ in 1:200]
+    points = [zeros(4) randn(rng, 4, 150)]
+    few, many = (held_out_misfits(points[:, 1:n], point -> points[:, point], noisy, ones(4)) for n in (1, 151))
+    @test paired_difference(many.in_sample, few.in_sample).high < 0
+    @test paired_difference(many.misfit, few.misfit).low > 0
+
+    d = paired_difference([1.0, 2.0, 3.0], [2.0, 2.5, 2.9])
+    @test d.mean ≈ -1.4 / 3 && d.low <= d.mean <= d.high && d.n_better == 2
+    @test_throws ArgumentError paired_difference([1.0], [1.0, 2.0])
+
+    # which runs are used
+    root = mktempdir()
+    @test all(run -> run.folder === nothing, ladder_runs(root, String[])) && ladder_reference_run(ladder_runs(root, String[])) === nothing
+    @test_throws ArgumentError ladder_runs(root, ["gates=Search_x"])
+    @test_throws ArgumentError ladder_runs(root, ["gate=Search_x"])
+end
+
+@testset "a fit without an input is comparable with one that has it" begin
+    load(args...) = load_config(; use_local = false, args = collect(String, args))
+    root = mktempdir()
+    old = use_gate_fitness!(load("--thalamus.mode=loop", "--fitness.reference=groups", "--search.n_sweep=77"))
+    foreach(folder -> (mkpath(joinpath(root, folder)); save_config_used(old, joinpath(root, folder))), ("Search_loop/Sweep", "Search_loop/CMAES_1"))
+    settings(args...) = (args = ["--search.settings_from=Search_loop/CMAES_1", "--search.out_dir=New", args...]; carry_on_settings!(load(args...), "search.jl", root; args))
+    options(cfg) = Base.structdiff(fitness_options_from_config(cfg), (;))
+    for rung in filter(rung -> !isempty(rung.fit), LADDER)
+        new = settings(split(rung.fit)...)
+        @test options(new) == options(old) && options(new).recordings == 3
+        @test isempty(ladder_setting_differences(new, old)) && new["search"]["n_sweep"] == 77
+        use_node_settings!(new)
+        @test PARAM_BOUNDS[:ΔE][2] == GATED_ΔE_MAX && POPULATIONS[] == (rung.key === :two ? 2 : 3)
+    end
+    use_node_settings!(load("--preset=old"))
+    @test PARAM_BOUNDS[:ΔE][2] == 1 && POPULATIONS[] == 2
+    plain = settings("--thalamus.mode=off")
+    @test plain["genotype"]["wide_damping"] && settings()["genotype"]["wide_damping"] == false
+    @test settings("--thalamus.mode=off", "--genotype.wide_damping=false", "--fitness.recordings=0")["fitness"]["recordings"] == 0
+    @test load()["fitness"]["recordings"] == 0 && !load()["genotype"]["wide_damping"]
+    @test_throws ConfigError load("--fitness.recordings=3", "--fitness.recording=2")
+    # a fit that starts from a node keeps that node's populations
+    args = ["--search.start=Search_loop/CMAES_1", "--search.out_dir=New", "--genotype.populations=2"]
+    @test_throws ArgumentError carry_on_settings!(load(args...), "search.jl", root; args)
+    @test ladder_setting_differences(load("--fitness.min_rate_E=0.0"), load()) == ["min_rate_E 0.0 instead of 3.0"]
+end
