@@ -363,6 +363,7 @@ end
             set_thalamus!("loop"; max_round_trip = 20)
             @test PARAM_BOUNDS[:dL] == (10.0, 20.0) && with_thalamus_of_fit(MassModelParameters(p; cT = 0.1, cL = 1.0, dL = 38.0)).dL == 20
             @test with_thalamus_of_fit(MassModelParameters(p; cT = 0.1, cL = 1.0, dL = 14.0)).dL == 14
+            @test start_strength(:dL) == 15 && 0 <= encode_param(:dL, start_strength(:dL)) <= 1
             # and back
             set_thalamus!("per_recording")
             back = decode_params(chromosome_from_json(file, ""))
