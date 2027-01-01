@@ -118,6 +118,10 @@ What small tests on two damped nodes showed (not fits):
   shorter ones. At 14 ms, bursts were 15 ms longer than noise with `rL` 2.5 and `cL` 5, 66 ms with `cL` 8, and 48 ms with `rL` 1 and `cL` 5. One-way input gave 8 ms.
 - A round trip of 38 ms is as long as the slow layer 6 cells would make it: one way from cat motor cortex takes them 32 ms on average, but most of them are silent
   at rest. The faster ones take 9 ms ([Sirota et al. 2005](https://pmc.ncbi.nlm.nih.gov/articles/PMC6724793)). `--thalamus.max_round_trip=20` keeps a fit to those.
+- With strong loops the thalamic cells fire volleys of 0.1 ms or less. Until 1 January 2027 the pair's fixed step of 0.04 ms could not follow these and the trial
+  ended in infinity, in up to 40 of 40 trials, while E was calm. Now the step is cut during a volley, and none did. Statistics of trials that did not end that way are the same.
+- The input from E onto the pair has no upper limit. With [standard AMPA kinetics](https://sites.pitt.edu/~phase/bard/bardware/classes/synapse/node6.html) (opening 1.1 per mM and ms,
+  closing 0.19 per ms) and pulses of 1 mM for 1 ms ([Destexhe et al. 1994](https://isn.ucsd.edu/courses/beng260/reading/Destexhe_Sejnowski_al_1994_jcns.pdf)) AMPA synapses are half saturated at about 170 spikes/s, far above E's rate, so a limit would do little.
 - The input to the relay cells lengthens bursts, and that to the reticular cells holds this back.
 - The loop amplifies the bursts the pair makes by itself. With five other pairs, at one setting, it did little.
 - It has no memory over 1 s or more.

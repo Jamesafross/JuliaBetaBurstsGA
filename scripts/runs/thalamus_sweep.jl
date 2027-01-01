@@ -31,7 +31,7 @@
 # which starts from the best strengths for groups of people, one ΔE and one rL found here.
 #
 # Saves RUN's folder/thalamus_sweep/: people.csv, grid.csv (the median statistics of every grid point) and thalamus_sweep.png.
-# Grid points that are in a grid.csv newer than the node are not simulated again. Delete it after changing N_TRIALS or the simulation.
+# Grid points that are in a grid.csv newer than the node are not simulated again, unless their activity ran away. Delete it after changing N_TRIALS or the simulation.
 
 const LOG_NAME = "thalamus_sweep_log.txt"
 include(joinpath(@__DIR__, "..", "..", "src", "setup", "init.jl"))
@@ -144,7 +144,8 @@ function saved_stats()
     for row in eachrow(table)
         point = (number(row[column("strength")]), number(row[column("damping")]), number(row[column("input")]), number(row[column("round_trip_ms")]),
                  column("ratio") === nothing ? params.rL : number(row[column("ratio")]))
-        saved[key_of(point)] = [number(row[column(string(name))]) for name in STATS]
+        stats = [number(row[column(string(name))]) for name in STATS]
+        all(isnan, stats) || (saved[key_of(point)] = stats)        # one that ran away is tried again
     end
     return saved
 end
