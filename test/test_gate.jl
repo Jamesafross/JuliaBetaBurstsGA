@@ -352,6 +352,10 @@ end
             # nodes from other fits: the start values, but their own strength of the input
             old = with_thalamus_of_fit(with_strengths(p, [0.1, 0.3]))
             @test old.cT ≈ 0.2 && old.cTs == () && old.cLs == (0.0, 1.0, 2.0) && old.τsT == THALAMIC_LOOP_START.τsT
+            # a shorter longest round trip: the gene stays below it, and so does a node that starts with a longer one
+            set_thalamus!("loop"; max_round_trip = 20)
+            @test PARAM_BOUNDS[:dL] == (10.0, 20.0) && with_thalamus_of_fit(MassModelParameters(p; cT = 0.1, cL = 1.0, dL = 38.0)).dL == 20
+            @test with_thalamus_of_fit(MassModelParameters(p; cT = 0.1, cL = 1.0, dL = 14.0)).dL == 14
             # and back
             set_thalamus!("per_recording")
             back = decode_params(chromosome_from_json(file, ""))

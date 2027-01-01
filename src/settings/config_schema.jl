@@ -94,6 +94,8 @@ const CONFIG_SCHEMA = Dict{String,Vector{ConfigKey}}(
         ConfigKey("start_loops", Vector{Float64}, [1.5];
                   check = v -> !isempty(v) && all(s -> THALAMIC_LOOP_BOUNDS.cL[1] <= s <= THALAMIC_LOOP_BOUNDS.cL[2], v),
                   rule = "one or more values from $(THALAMIC_LOOP_BOUNDS.cL[1]) to $(THALAMIC_LOOP_BOUNDS.cL[2])"),
+        ConfigKey("max_round_trip", Float64, 90.0; check = x -> THALAMIC_LOOP_BOUNDS.dL[1] < x <= THALAMIC_LOOP_BOUNDS.dL[2],
+                  rule = "above $(THALAMIC_LOOP_BOUNDS.dL[1]), at most $(THALAMIC_LOOP_BOUNDS.dL[2]) ms"),
         ConfigKey("start_strength", Float64, 0.4; check = x -> 0 < x <= THALAMIC_STRENGTH_BOUNDS[2],
                   rule = "above 0, at most $(THALAMIC_STRENGTH_BOUNDS[2])"),
     ],

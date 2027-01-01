@@ -54,7 +54,7 @@ set_noise_gate!(cfg["gate"]["mode"]; recordings = cfg["gate"]["recordings"], sta
                 start_timescale = cfg["gate"]["start_timescale"])
 set_thalamus!(cfg["thalamus"]["mode"]; start_strength = cfg["thalamus"]["start_strength"],
               recordings = cfg["thalamus"]["recordings"], start_strengths = cfg["thalamus"]["start_strengths"],
-              start_loops = cfg["thalamus"]["start_loops"])
+              start_loops = cfg["thalamus"]["start_loops"], max_round_trip = cfg["thalamus"]["max_round_trip"])
 
 const ga_settings = ga_settings_from_config(cfg; project_root)
 const sampling_rate = ga_settings.sampling_rate

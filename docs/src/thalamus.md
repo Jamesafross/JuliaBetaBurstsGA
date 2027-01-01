@@ -100,7 +100,9 @@ Each recording or group has a loop strength of its own (`cL_1`, `cL_2`, ...). Th
 Where the ranges come from is in `THALAMIC_LOOP_BOUNDS` ([src/types.jl](https://github.com/jamesafross/JuliaBetaBurstsGA/blob/main/src/types.jl)). With other time constants the relay rate has another
 mean and SD, so these are measured first, from two minutes of the pair alone (`relay_rate_of`). `cT` stays in SDs.
 
-`thalamus_sweep` on such a fit gives each person a loop strength, instead of a strength of the input. The best of 10 loop strengths, 5 dampings and no thalamic input is taken.
+`thalamus_sweep` on such a fit gives each person a loop strength, instead of a strength of the input. The best of 15 loop strengths, 9 dampings and no thalamic input is taken,
+with the range each person's regions allow. The best ones are simulated again with other random numbers, so that the comparison with the gate does not depend on lucky matches.
+It also tries round trips of 10, 14, 20 and 28 ms, without fitting the node again.
 
 What small tests on two damped nodes showed (not fits):
 
@@ -110,7 +112,10 @@ What small tests on two damped nodes showed (not fits):
   against 0.040 for 36 ms with 5 ms (55 people, 90th percentile: 37 ms and 0.023).
 - The T-type current's recovery sets how long beta stays strong: with 50 ms instead of 150 the envelope's similarity at 0.3 s fell from 0.055 to 0.014.
 - GABA-B's time constant made no difference between 40 and 200 ms per stage. So it is not fitted.
-- It worked for round trips of 40-60 ms, hardly at 24 or 80, and not at 14.
+- With `rL` near 4 it worked for round trips of about 30-60 ms, hardly at 24 or 80, and not at 14. With less onto the reticular cells, or a stronger loop, it also worked at
+  shorter ones. At 14 ms, bursts were 15 ms longer than noise with `rL` 2.5 and `cL` 5, 66 ms with `cL` 8, and 48 ms with `rL` 1 and `cL` 5. One-way input gave 8 ms.
+- A round trip of 38 ms is as long as the slow layer 6 cells would make it: one way from cat motor cortex takes them 32 ms on average, but most of them are silent
+  at rest. The faster ones take 9 ms ([Sirota et al. 2005](https://pmc.ncbi.nlm.nih.gov/articles/PMC6724793)). `--thalamus.max_round_trip=20` keeps a fit to those.
 - The input to the relay cells lengthens bursts, and that to the reticular cells holds this back.
 - The loop amplifies the bursts the pair makes by itself. With five other pairs, at one setting, it did little.
 - It has no memory over 1 s or more.
