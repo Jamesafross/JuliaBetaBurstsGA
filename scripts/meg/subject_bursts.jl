@@ -25,6 +25,7 @@
 # Saves in meg_data/subjects/<name of DATA_DIR>/ (meg_data/threshold is not touched):
 #   subjects.csv        one row per subject, for the whole recording and each half
 #   real_data_*.txt     subjects × regions, as make_meg_reference writes them (rows in real_data_files.txt)
+#   half1/, half2/      the same for each half of the recordings (bfit model_ladder needs them)
 #   halves.png          first against second half, one dot per subject
 
 include(joinpath(@__DIR__, "..", "..", "src", "setup", "init.jl"))
@@ -59,12 +60,12 @@ const STATISTICS = [
 ]
 summary_of(stats) = [value(stats) for (_, _, _, value) in STATISTICS]
 
-"""Statistics of one recording, whole and in halves: the regions' and the rows of the table (statistics × whole, half 1, half 2)."""
+"""Statistics of one recording, whole and in halves: of the regions (whole, and a vector of both halves) and the rows of the table (statistics × whole, half 1, half 2)."""
 function measure(data, fs)
     middle = size(data, 2) ÷ 2
     whole = burst_stats(data, fs, OPTIONS)
     halves = [burst_stats(data[:, samples], fs, OPTIONS) for samples in (1:middle, (middle + 1):(2 * middle))]
-    return whole, reduce(hcat, summary_of.([whole, halves...]))
+    return whole, halves, reduce(hcat, summary_of.([whole, halves...]))
 end
 
 """What a file's TX says: the lengths of the stretches of recording that were joined, in samples (`nothing` without TX)."""
@@ -83,6 +84,7 @@ out_dir = mkpath(joinpath(project_root, "meg_data", "subjects", basename(data_di
 println("$(length(files)) subjects in $data_dir at $SUBJECT_FS Hz")
 
 regions = []                     # burst_stats of each subject
+halves = []                      # and of both halves of their recording
 summaries = Matrix{Float64}[]    # statistics × (whole, half 1, half 2) of each subject
 seconds = Float64[]
 notes = String[]
@@ -93,9 +95,10 @@ for file in files
     if stretches !== nothing && stretches != [size(data, 2)]
         push!(notes, "$(basename(file)): TX has $(length(stretches)) value(s) adding up to $(sum(stretches)), the signals have $(size(data, 2)) samples")
     end
-    stats, summary = measure(filter_output!(data, SUBJECT_FS), SUBJECT_FS)
+    stats, both_halves, summary = measure(filter_output!(data, SUBJECT_FS), SUBJECT_FS)
     any(stats.failed) && push!(notes, "$(basename(file)): $(count(stats.failed)) regions could not be measured ($(first(stats.failure_reason[stats.failed])))")
     push!(regions, stats)
+    push!(halves, both_halves)
     push!(summaries, summary)
     println("  $(rpad(stem(file), 12)) $(size(data, 1)) regions, $(round(Int, last(seconds))) s, ",
             "duration $(fmt(summary[2, 1])) ms, sim 1 s $(round(summary[11, 1]; digits = 3))")
@@ -121,11 +124,14 @@ open(joinpath(out_dir, "subjects.csv"), "w") do io
     end
 end
 if same_regions
-    for name in saved_stat_names(first(regions))
-        writedlm(joinpath(out_dir, "real_data_$(stat_suffix(name)).txt"), reduce(hcat, [getproperty(stats, name) for stats in regions])', ' ')
+    for (folder, measured) in (out_dir => regions, joinpath(out_dir, "half1") => first.(halves), joinpath(out_dir, "half2") => last.(halves))
+        mkpath(folder)
+        for name in saved_stat_names(first(measured))
+            writedlm(joinpath(folder, "real_data_$(stat_suffix(name)).txt"), reduce(hcat, [getproperty(stats, name) for stats in measured])', ' ')
+        end
+        writedlm(joinpath(folder, "real_data_files.txt"), basename.(files))
+        save_reference_settings(folder, cfg)
     end
-    writedlm(joinpath(out_dir, "real_data_files.txt"), basename.(files))
-    save_reference_settings(out_dir, cfg)
 end
 
 # --- table ---

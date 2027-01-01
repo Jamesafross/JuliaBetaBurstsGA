@@ -204,6 +204,10 @@ bfit thalamus_sweep Search_thalamus Search_fresh
 bfit bg search --search.settings_from=Search_fresh --gate.mode=off --thalamus.mode=loop --search.out_dir=Search_loop
 bfit thalamus_sweep Search_loop Search_fresh
 
+# what does every mechanism add? 2 populations, 3, and each input, on the same people; it says which fits are still to do, with their commands
+bfit subject_bursts ~/data/Vidaurre_NatComms2018_resting_state     # once more if it was run before 1 Jan 2027, for the halves of the recordings
+bfit model_ladder
+
 # burst amplitude off? which parameters change the share of beta in the node's 1-48 Hz power (seconds, no simulation)
 bfit beta_share Search_groups
 

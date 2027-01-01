@@ -12,6 +12,7 @@ const KEPT_SETTINGS = [
     # what the model's bursts are compared with
     ("fitness", "reference") => "",
     ("fitness", "recording") => 0,
+    ("fitness", "recordings") => 0,
     ("fitness", "match") => "distribution",
     ("fitness", "scale") => nothing,
     ("fitness", "regions") => "all",
@@ -40,6 +41,7 @@ const KEPT_SETTINGS = [
     ("genotype", "gap_junctions") => "all",
     ("genotype", "slow_inputs") => "excitatory",
     ("genotype", "min_noise") => 0.0001,
+    ("genotype", "wide_damping") => false,
     ("gate", "mode") => "off",
     ("gate", "recordings") => nothing,
     ("gate", "start_depth") => nothing,
@@ -90,7 +92,7 @@ function keep_settings!(cfg::AbstractDict, saved::AbstractDict, settings; args =
 end
 
 """
-    keep_settings_of_run!(cfg, run_dir; args = String[], only = nothing) -> cfg
+    keep_settings_of_run!(cfg, run_dir; args = String[], only = nothing, new_nodes = false) -> cfg
 
 Give `cfg` the settings that the run in `run_dir` started with: the `KEPT_SETTINGS` (or just
 those named in `only`, a list of (section, key)), and
@@ -98,12 +100,12 @@ those named in `only`, a list of (section, key)), and
 - `[fitness] stats` with their `weights`, kept or replaced together as there is one weight per statistic;
 - `[threshold]`, with the Hilbert envelope for a threshold run from before there were wavelets;
 - `[genotype] populations`, 2 for a run from before there was a choice. The run's nodes have no
-  genes for another number, so another one in `args` is an error.
+  genes for another number, so another one in `args` is an error, unless the fit draws `new_nodes`.
 
 Otherwise a `--section.key=...` in `args` wins. Nothing changes if `run_dir` holds no saved
 settings (a new run).
 """
-function keep_settings_of_run!(cfg::AbstractDict, run_dir::AbstractString; args = String[], only = nothing)
+function keep_settings_of_run!(cfg::AbstractDict, run_dir::AbstractString; args = String[], only = nothing, new_nodes::Bool = false)
     saved = saved_settings(run_dir)
     saved === nothing && return cfg
     todays_band = cfg["solver"]["output_band"]
@@ -125,6 +127,7 @@ function keep_settings_of_run!(cfg::AbstractDict, run_dir::AbstractString; args 
     keep_settings!(cfg, saved, [("threshold", key) => nothing for key in keys(cfg["threshold"])]; args)
 
     populations = setting(saved, "genotype", "populations", 2)
+    new_nodes && is_given(args, "genotype", "populations") && return cfg
     is_given(args, "genotype", "populations") && cfg["genotype"]["populations"] != populations &&
         throw(ArgumentError("the run in $run_dir has $populations populations: start a new one, with another " *
                             "output.out_dir, for $(cfg["genotype"]["populations"])"))
@@ -136,7 +139,7 @@ end
     keep_node_of_run!(cfg, run_dir; args = String[]) -> cfg
 
 Only the settings that say which parameters a node has (`[genotype] populations`, `gap_junctions`,
-`slow_inputs` and `min_noise`, `[gate]` and `[thalamus]`), from the run in `run_dir`: for a new fit that starts from one of its nodes.
+`slow_inputs`, `min_noise` and `wide_damping`, `[gate]` and `[thalamus]`), from the run in `run_dir`: for a new fit that starts from one of its nodes.
 A `--genotype.<key>=...` `--gate.<key>=...` or `--thalamus.<key>=...` in `args` wins.
 """
 function keep_node_of_run!(cfg::AbstractDict, run_dir::AbstractString; args = String[])
@@ -176,6 +179,26 @@ function keep_search_size!(cfg::AbstractDict, run_dir::AbstractString; args = St
     sweep, search, cmaes = cfg["sweep"], cfg["search"], cfg["cmaes"]
     println("As large a search as $(basename(folder)): sweep of $(search["n_sweep"]) nodes, $(sweep["num_trials"]) trials of ",
             "$(fmt(sweep["trial_duration_ms"] / 1000)) s; CMA-ES from $(search["n_starts"]) starts, $(cmaes["population_size"]) candidates, up to $(cmaes["num_generations"]) generations")
+    return cfg
+end
+
+"""
+    keep_comparable!(cfg, saved; args = String[]) -> cfg
+
+For a search from scratch with the settings `saved` of a run with a gate or thalamic input, but without any itself: what came with that input and is
+not about it stays, so that the two fits differ only in the input. That is the range of ΔE (`[genotype] wide_damping`), and scoring against
+each recording or group one by one (`[fitness] recordings`). A `--section.key=...` in `args` wins.
+"""
+function keep_comparable!(cfg::AbstractDict, saved::AbstractDict; args = String[])
+    has_input(settings) = setting(settings, "gate", "mode", "off") != "off" || setting(settings, "thalamus", "mode", "off") != "off"
+    has_input(saved) && !has_input(cfg) || return cfg
+    is_given(args, "genotype", "wide_damping") || (cfg["genotype"]["wide_damping"] = true)
+    by_gate = setting(saved, "gate", "mode", "off") == "per_recording"
+    if !is_given(args, "fitness", "recordings") && (by_gate || thalamus_per_recording(setting(saved, "thalamus", "mode", "off")))
+        cfg["fitness"]["recordings"] = setting(saved, by_gate ? "gate" : "thalamus", "recordings", 3)
+    end
+    println("No gate or thalamic input, and the rest as in the run with one: ΔE up to $GATED_ΔE_MAX",
+            cfg["fitness"]["recordings"] > 1 ? ", and scored against each of the $(cfg["fitness"]["recordings"]) recordings or groups" : "")
     return cfg
 end
 
@@ -335,6 +358,7 @@ that of the first file), or the one in `[output] out_dir`.
 function run_looked_at(cfg::AbstractDict, program::AbstractString, project_root::AbstractString, args)
     given = script_args(args)
     program in ("fitness_floor.jl", "person_gates.jl", "thalamus_sweep.jl", "beta_share.jl") && !isempty(given) && return best_run_in(find_run(project_root, first(given)))
+    program == "model_ladder.jl" && return ladder_reference_run(ladder_runs(project_root, given))
     if program in ("trial_noise.jl", "rescore_phenotypes.jl") && !isempty(given)
         return run_folder_of(find_run(project_root, first(given)))
     end
@@ -354,7 +378,8 @@ Give `cfg` the settings of the run that `program` (such as `"search.jl"`) carrie
 - `cmaes.jl` and `search.jl` with a run folder as `start` (or `[search] settings_from`): that run,
   with its trials too, and with today's fitness settings where it is from before they existed
   (`update_old_fitness!`). A search from scratch with `settings_from` another one is also as large
-  as that one (`keep_search_size!`);
+  as that one (`keep_search_size!`), can have another number of populations, and without a gate or thalamic
+  input still gets what that run's brought along (`keep_comparable!`);
 - `cmaes.jl` and `search.jl` with another start: only which parameters the node has
   (`keep_node_of_run!`), from the run the node is from;
 - any new `cmaes.jl` or `search.jl` fit with a gate also gets the fitness terms the gate needs (`use_gate_fitness!`);
@@ -387,7 +412,11 @@ function carry_on_settings!(cfg::AbstractDict, program::AbstractString, project_
 
     if source_run !== nothing
         todays_fitness = deepcopy(cfg["fitness"])
-        keep_settings_of_run!(cfg, source_run; args)
+        # a search from scratch takes no node from that run, so it can have another number of populations
+        from_scratch = program == "search.jl" && !carries_on && isempty(cfg["search"]["start"])
+        inputs_before = from_scratch ? saved_settings(source_run) : nothing
+        keep_settings_of_run!(cfg, source_run; args, new_nodes = from_scratch)
+        from_scratch && keep_comparable!(cfg, inputs_before; args)
         is_new_fit && keep_trials_of_run!(cfg, source_run; args, carried_on = carries_on)
         is_new_fit && !carries_on && update_old_fitness!(cfg, source_run, todays_fitness; args)
         program == "search.jl" && isempty(cfg["search"]["start"]) && keep_search_size!(cfg, source_run; args)
