@@ -16,3 +16,5 @@ start_strengths = [0.1]    # where a fit with "per_recording" starts, from 0.01 
                            # the search's screen, 0.1 gave a median burst duration of 215 ms and 0.2 of 260 ms (the 55 subjects: 193-234)
 start_loops = [1.5]        # where the loop strengths of "loop" start, from 0 to 8: one for all, or one each. cT then starts at the one start_strengths. In a small
                            # test 1.4-4 gave the burst durations of the 55 subjects, and at 8 the node was a clock
+max_round_trip = 90.0      # ms, the longest round trip from cortex to thalamus and back (dL) that "loop" may fit, above 10. 20 keeps it to the faster of
+                           # the layer 6 cells that go to the thalamus (docs/src/thalamus.md)

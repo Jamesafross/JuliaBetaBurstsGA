@@ -49,6 +49,7 @@ const KEPT_SETTINGS = [
     ("thalamus", "recordings") => nothing,
     ("thalamus", "start_strengths") => nothing,
     ("thalamus", "start_loops") => nothing,
+    ("thalamus", "max_round_trip") => 90.0,
 ]
 
 """The settings that say how trials are simulated. A new fit from an older run takes them from that run."""

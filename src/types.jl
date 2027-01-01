@@ -32,6 +32,8 @@ The loop's strength `cL`, the ratio `rL` of what reaches the reticular and the r
 round trip `dL` (ms): at strength 0 the thalamus only drives the node. By hand, 1.4-4 gave a damped node the burst durations of 55 people, and
 at 8 it became a clock. A synapse on a reticular cell is about 2.5 times as strong as one on a relay cell (Golshani et al. 2001, PNAS 98:4172).
 Published round trips are about 14 ms (macaque visual cortex, Briggs & Usrey 2007, J Neurosci 27:5431) to 80-85 ms (models of human alpha, Freyer et al. 2011).
+One way from cat motor cortex to the thalamus takes 1.5-52 ms: 8.7 ms on average in the faster 60% of layer 6 cells and 32 ms in the slower 40%, most of which are
+silent at rest (Sirota, Swadlow & Beloozerova 2005, J Neurosci 25(25)). In macaque visual cortex it is 1.4-35.5 ms (Briggs & Usrey 2009, Neuron 62:135).
 
 Three time constants of the pair (ms), genes on a log scale:
 

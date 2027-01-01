@@ -219,7 +219,7 @@ const START_THALAMUS = Ref{Vector{Float64}}([])
 const START_LOOPS = Ref{Vector{Float64}}([])
 
 """
-    set_thalamus!(mode; start_strength = 0.4, recordings = 3, start_strengths = [0.1], start_loops = [1.5])
+    set_thalamus!(mode; start_strength = 0.4, recordings = 3, start_strengths = [0.1], start_loops = [1.5], max_round_trip = 90)
 
 Whether a fit has the thalamic pair, and which of its parameters are genes:
 
@@ -227,11 +227,13 @@ Whether a fit has the thalamic pair, and which of its parameters are genes:
 - `"pair"`: the strength of its input, `cT`
 - `"per_recording"`: a strength for each of `recordings` recordings (`cT_1`, `cT_2`, ...), which start at `start_strengths`
 - `"loop"`: one `cT` for all (from the first of `start_strengths`), the ratio `rL` and delay `dL` of the loop back from E, three time
-  constants of the pair (`τsT`, `τhT`, `τAT`), and the strength of the loop for each recording (`cL_1`, `cL_2`, ...), which start at `start_loops`
+  constants of the pair (`τsT`, `τhT`, `τAT`), and the strength of the loop for each recording (`cL_1`, `cL_2`, ...), which start at `start_loops`.
+  `dL` stays below `max_round_trip` (ms), also in a node that starts the fit with a longer one
 
 Start values are one for all or one each. Call `set_populations!` and `set_noise_gate!` first.
 """
-function set_thalamus!(mode::AbstractString; start_strength::Real = 0.4, recordings::Integer = 3, start_strengths = [0.1], start_loops = [1.5])
+function set_thalamus!(mode::AbstractString; start_strength::Real = 0.4, recordings::Integer = 3, start_strengths = [0.1], start_loops = [1.5],
+                       max_round_trip::Real = THALAMIC_LOOP_BOUNDS.dL[2])
     mode in THALAMUS_MODES || throw(ArgumentError("unknown thalamus mode \"$mode\""))
     foreach(name -> is_thalamus_param(name) && delete!(PARAM_BOUNDS, name), collect(keys(PARAM_BOUNDS)))
     THALAMUS_MODE[] = mode
@@ -243,6 +245,7 @@ function set_thalamus!(mode::AbstractString; start_strength::Real = 0.4, recordi
         kind = first(thalamus_kind(name))
         PARAM_BOUNDS[name] = kind != :cT ? THALAMIC_LOOP_BOUNDS[kind] : mode == "pair" ? THALAMIC_STRENGTH_BOUNDS : RECORDING_STRENGTH_BOUNDS
     end
+    mode == "loop" && (PARAM_BOUNDS[:dL] = (THALAMIC_LOOP_BOUNDS.dL[1], Float64(max_round_trip)))
     PARAM_BOUNDS[:ΔE] = (TWO_POPULATION_BOUNDS[:ΔE][1], GATED_ΔE_MAX)     # damped nodes, as with a gate
     return thalamus_params()
 end
@@ -299,7 +302,8 @@ function with_thalamus_of_fit(params)
     end
     params = MassModelParameters(params; cT = params.cT == 0 ? only(starts) : params.cT, cTs = ())
     loops = START_LOOPS[]
-    length(params.cLs) == length(loops) && return params
-    params.cL == 0 && return with_loops(MassModelParameters(params; THALAMIC_LOOP_START...), loops)
-    return with_loops(params, fill(params.cL, length(loops)))
+    if length(params.cLs) != length(loops)
+        params = params.cL == 0 ? with_loops(MassModelParameters(params; THALAMIC_LOOP_START...), loops) : with_loops(params, fill(params.cL, length(loops)))
+    end
+    return MassModelParameters(params; dL = min(params.dL, PARAM_BOUNDS[:dL][2]))
 end
