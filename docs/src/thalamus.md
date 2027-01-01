@@ -102,7 +102,9 @@ mean and SD, so these are measured first, from two minutes of the pair alone (`r
 
 `thalamus_sweep` on such a fit gives each person a loop strength, instead of a strength of the input. The best of 15 loop strengths, 9 dampings and no thalamic input is taken,
 with the range each person's regions allow. The best ones are simulated again with other random numbers, so that the comparison with the gate does not depend on lucky matches.
-It also tries round trips of 10, 14, 20 and 28 ms, without fitting the node again.
+A node whose activity runs away in any trial of that repeat is not used, and the people who had it get their next best. It also tries round trips
+of 10, 14, 20 and 28 ms, without fitting the node again. If the fitted round trip is longer than 20 ms, it ends with the command for a new fit that keeps
+it below that, from the best start it found at 14 ms. Running it again simulates only grid points that are not in `grid.csv` yet.
 
 What small tests on two damped nodes showed (not fits):
 

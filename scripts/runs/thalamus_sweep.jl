@@ -22,11 +22,16 @@
 # with strengths up to 8 and the same dampings, and get a table of their own: what they cost with this node, without fitting it again.
 #
 # A best match is partly luck, the more so the more grid points there are. So each person's best node, and best gate, is simulated once more
-# with other random numbers, and the misfits with those are printed too. Compare the loop with the gate on them.
+# with other random numbers, and the misfits with those are printed too. Compare the loop with the gate on them. A node whose activity
+# runs away in any trial of that repeat is not used for anyone: these people get their next best.
 # "both" and "gate" each have two numbers per person, "strength" has one. A node that was fitted with a gate
 # gives the gate a head start. How large the noise is does not matter much: signals are scaled to SD 1 before bursts are looked for.
 #
+# If the fitted round trip is longer than FAST_ROUND_TRIP, the last thing printed is the command for a new fit that keeps it shorter,
+# which starts from the best strengths for groups of people, one ΔE and one rL found here.
+#
 # Saves RUN's folder/thalamus_sweep/: people.csv, grid.csv (the median statistics of every grid point) and thalamus_sweep.png.
+# Grid points that are in a grid.csv newer than the node are not simulated again. Delete it after changing N_TRIALS or the simulation.
 
 const LOG_NAME = "thalamus_sweep_log.txt"
 include(joinpath(@__DIR__, "..", "..", "src", "setup", "init.jl"))
@@ -37,6 +42,10 @@ const LOOPS = [0.0:0.2:2.4; 3.0; 4.0]
 const DAMPINGS = [0.4, 0.55, 0.7, 0.85, 1.0, 1.15, 1.3, 1.5, 1.75]
 const ROUND_TRIPS = [10.0, 14.0, 20.0, 28.0]      # ms, next to the fitted one
 const SHORTER_LOOPS = [1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 8.0]      # with those: a shorter round trip needs a stronger loop
+const FAST_ROUND_TRIP = 20.0      # ms, the longest for a new fit: what the faster corticothalamic cells allow
+const START_ROUND_TRIP = 14.0     # ms, where that fit starts
+const START_RATIOS = [1.0, 2.0]   # rL to try there next to the fitted one
+const START_DAMPINGS = [0.55, 0.85, 1.15, 1.5]
 const N_TRIALS = 32
 const N_DRAWS = 200
 
@@ -87,38 +96,78 @@ gate_grid === nothing && println("No bfit person_gates of $gate_dir yet: the gat
 
 # --- the node at every grid point ---
 # `input`: whether there is thalamic input at all. With a loop, strength 0 still has it, so the node without it comes as extra points
-grid_points = [(; strength, damping, input = HAS_LOOP || strength > 0, round_trip = params.dL) for damping in DAMPINGS for strength in (HAS_LOOP ? LOOPS : STRENGTHS)]
-HAS_LOOP && append!(grid_points, [(; strength = 0.0, damping, input = false, round_trip = params.dL) for damping in DAMPINGS])
+grid_points = [(; strength, damping, input = HAS_LOOP || strength > 0, round_trip = params.dL, ratio = params.rL) for damping in DAMPINGS for strength in (HAS_LOOP ? LOOPS : STRENGTHS)]
+HAS_LOOP && append!(grid_points, [(; strength = 0.0, damping, input = false, round_trip = params.dL, ratio = params.rL) for damping in DAMPINGS])
 const N_MAIN = length(grid_points)               # those with the fitted round trip come first: the tables per person use only them
 # at strength 0 the round trip does nothing
 const SHORTER = HAS_LOOP ? filter(<(params.dL - 2), ROUND_TRIPS) : Float64[]
-append!(grid_points, [(; strength, damping, input = true, round_trip) for round_trip in SHORTER for damping in DAMPINGS for strength in SHORTER_LOOPS])
+append!(grid_points, [(; strength, damping, input = true, round_trip, ratio = params.rL) for round_trip in SHORTER for damping in DAMPINGS for strength in SHORTER_LOOPS])
+const N_ROUND_TRIPS = length(grid_points)        # those after these are only for the start of a new fit
+const NEW_FIT = HAS_LOOP && params.dL > FAST_ROUND_TRIP
+NEW_FIT && append!(grid_points, [(; strength, damping, input = true, round_trip = START_ROUND_TRIP, ratio) for ratio in START_RATIOS for damping in START_DAMPINGS for strength in SHORTER_LOOPS])
 """The node at a grid point, without a gate."""
-function node_at((; strength, damping, input, round_trip))
+function node_at((; strength, damping, input, round_trip, ratio))
     node = MassModelParameters(params; dG = 0.0, gates = (), cTs = (), cLs = (), ΔE = damping * params.ΔE)
     input || return MassModelParameters(node; cT = 0.0)
-    return HAS_LOOP ? MassModelParameters(node; cL = strength, dL = round_trip) : MassModelParameters(node; cT = strength)
+    return HAS_LOOP ? MassModelParameters(node; cL = strength, dL = round_trip, rL = ratio) : MassModelParameters(node; cT = strength)
 end
 buffer, trial_ms = cfg["solver"]["buffer_period"], cfg["solver"]["trial_duration_ms"]
 println("Node $phenotype_file $(length(HAS_LOOP ? LOOPS : STRENGTHS)) $(HAS_LOOP ? "loop " : "")strengths × $(length(DAMPINGS)) dampings (ΔE $(join(round.(DAMPINGS .* params.ΔE; digits = 2), ", "))) × ",
         "$N_TRIALS trials of $(round(Int, trial_ms / 1000)) s", isempty(SHORTER) ? "" : ", and again with round trips of $(join(round.(Int, SHORTER), ", ")) ms"); flush(stdout)
-"""The median statistics of `node`, NaN if its simulation blew up. The same `seed` gives every node the same random numbers."""
+"""
+The median statistics of `node` and in how many trials its activity ran away. They are NaN if it did in any.
+The same `seed` gives every node the same random numbers.
+"""
 function simulated_stats(node; seed)
     signals = monte_carlo_loop((; params = node), cfg["solver"]["dt"], buffer:(1000 / sampling_rate):(buffer + trial_ms),
                                (0.0, buffer + trial_ms), N_TRIALS; seed)
-    all(isfinite, signals) || return fill(NaN, length(STATS))
+    ran_away = count(trial -> !all(isfinite, trial), eachrow(signals))
+    ran_away > 0 && return fill(NaN, length(STATS)), ran_away
     stats = burst_stats(filter_output!(signals, sampling_rate), sampling_rate, burst_options)
-    return [middle(getproperty(stats, name)) for name in STATS]
+    return [middle(getproperty(stats, name)) for name in STATS], 0
 end
+
+const GRID_FILE = joinpath(out_dir, "grid.csv")
+const GRID_HEADER = ["strength"; "damping"; "input"; "round_trip_ms"; "ratio"; string.(STATS)...]
+"""A grid point as a key that survives being written and read."""
+key_of(point) = Tuple(round.(Float64.(values(point)); digits = 6))
+"""The statistics in `GRID_FILE` by grid point (`key_of`), none if it is older than the node or has other columns."""
+function saved_stats()
+    saved = Dict{NTuple{5,Float64},Vector{Float64}}()
+    isfile(GRID_FILE) && mtime(GRID_FILE) > mtime(phenotype_file) || return saved
+    table, header = readdlm(GRID_FILE, ','; header = true)
+    header = String.(vec(header))
+    # files from before rL was varied do not have it
+    issetequal([header; "ratio"], GRID_HEADER) || return saved
+    column(name) = findfirst(==(name), header)
+    number(value) = value isa Number ? Float64(value) : Float64(parse(Bool, value))
+    for row in eachrow(table)
+        point = (number(row[column("strength")]), number(row[column("damping")]), number(row[column("input")]), number(row[column("round_trip_ms")]),
+                 column("ratio") === nothing ? params.rL : number(row[column("ratio")]))
+        saved[key_of(point)] = [number(row[column(string(name))]) for name in STATS]
+    end
+    return saved
+end
+save_grid(grid) = open(GRID_FILE, "w") do io
+    println(io, join(GRID_HEADER, ","))
+    foreach(g -> println(io, join([grid_points[g]...; grid[:, g]], ",")), eachindex(grid_points))
+end
+
 grid = fill(NaN, length(STATS), length(grid_points))
+saved = saved_stats()
+to_do = filter(g -> !haskey(saved, key_of(grid_points[g])), eachindex(grid_points))
+foreach(g -> grid[:, g] = saved[key_of(grid_points[g])], setdiff(eachindex(grid_points), to_do))
+isempty(saved) || println("$(length(grid_points) - length(to_do)) of the $(length(grid_points)) grid points were simulated before ($GRID_FILE)")
 started = time()
-for (g, point) in enumerate(grid_points)
-    grid[:, g] = simulated_stats(node_at(point); seed = 1)
-    all(isnan, grid[:, g]) && println("  the simulation blew up at strength $(point.strength), ΔE × $(point.damping), round trip $(round(Int, point.round_trip)) ms: left out")
-    if g == 1 || g % 10 == 0
-        println("  $g of $(length(grid_points)), about $(ceil(Int, (time() - started) / g * (length(grid_points) - g) / 60)) min left"); flush(stdout)
+for (k, g) in enumerate(to_do)
+    point = grid_points[g]
+    grid[:, g], ran_away = simulated_stats(node_at(point); seed = 1)
+    ran_away > 0 && println("  activity ran away in $ran_away of $N_TRIALS trials at strength $(point.strength), ΔE × $(point.damping), round trip $(round(Int, point.round_trip)) ms, rL $(fmt(point.ratio)): left out")
+    if k == 1 || k % 10 == 0
+        println("  $k of $(length(to_do)), about $(ceil(Int, (time() - started) / k * (length(to_do) - k) / 60)) min left"); flush(stdout)
     end
 end
+save_grid(grid)
 
 # --- the best grid point of each person ---
 """The weighted terms (statistics × points) of the median regions `target` at every point of `grid`."""
@@ -130,8 +179,9 @@ no_input = findall(point -> !point.input, grid_points[1:N_MAIN])
 plain = only(intersect(as_fitted, no_input))
 best_of(misfit, points) = points[argmin(misfit[points])]
 
-rng = Xoshiro(1)
-results = map(everyone) do person
+"""What every person gets from the grid as it is now."""
+matches() = (rng = Xoshiro(1); [match_of(person, rng) for person in everyone])
+function match_of(person, rng)
     target = medians(person.regions)
     scale = [stat_scale(filter(isfinite, row), fitness_options.scale) for row in eachrow(person.regions)]
     all_terms = terms_at(grid, target, scale)
@@ -155,24 +205,40 @@ results = map(everyone) do person
        above = grid[:, best] .> target, target, scale, best, best_gate,
        strength_range = range80(getproperty.(drawn, :strength)), damping_range = range80(getproperty.(drawn, :damping)),
        # the best with every shorter round trip, where no loop or no input at all is allowed too
-       shorter = [minimum(misfit[g] for (g, point) in enumerate(grid_points) if point.round_trip == round_trip || (g <= N_MAIN && point.strength == 0)) for round_trip in SHORTER],
+       shorter = [minimum(misfit[g] for (g, point) in enumerate(grid_points[1:N_ROUND_TRIPS]) if point.round_trip == round_trip || (g <= N_MAIN && point.strength == 0)) for round_trip in SHORTER],
        without_loop = minimum(misfit[g] for g in 1:N_MAIN if grid_points[g].strength == 0))
 end
 
 # --- the best ones once more, with other random numbers ---
-"""The misfit of every person with the nodes `chosen` for them (one number each), simulated again."""
-function misfits_again(chosen, node_of)
-    println("Simulating the $(length(unique(chosen))) chosen nodes again with other random numbers"); flush(stdout)
-    again = Dict(choice => simulated_stats(node_of(choice); seed = 2) for choice in unique(chosen))
-    return [only(misfits(terms_at(reshape(again[choice], :, 1), result.target, result.scale))) for (choice, result) in zip(chosen, results)]
+"""
+The matches of every person after a repeat of their nodes with other random numbers, and their misfits in it. `choice_of(result)` is the
+column of `stats` a person has and `node_of(column)` its node. Where activity ran away in the repeat, `stats` gets NaN and the people
+choose again, until everyone has a node that did not.
+"""
+function repeat_matches!(stats, what, choice_of, node_of, name_of)
+    again = Dict{Int,Vector{Float64}}()
+    while true
+        results = matches()
+        new = setdiff(unique(choice_of.(results)), keys(again))
+        isempty(new) && return results, [only(misfits(terms_at(reshape(again[choice_of(result)], :, 1), result.target, result.scale))) for result in results]
+        println("Simulating $(length(new)) chosen $what again with other random numbers"); flush(stdout)
+        for choice in new
+            again[choice], ran_away = simulated_stats(node_of(choice); seed = 2)
+            ran_away == 0 && continue
+            stats[:, choice] .= NaN
+            println("  activity ran away in $ran_away of $N_TRIALS trials at $(name_of(choice)), the best of $(count(result -> choice_of(result) == choice, results[1:n_people])) people: they get their next best")
+        end
+    end
 end
-both_again = misfits_again(getproperty.(results, :best), g -> node_at(grid_points[g]))
-gate_again = fill(NaN, length(results))
+gate_again = fill(NaN, length(everyone))
 if gate_grid !== nothing
     gate_node, _ = load_phenotype_parameters(gate_dir)
     # that run's node with one gate for everything it has, as in bfit person_gates
-    gate_again = misfits_again(getproperty.(results, :best_gate), g -> MassModelParameters(gate_node; dG = gate_grid.gates[g][1], τG = gate_grid.gates[g][2], gates = ()))
+    _, gate_again = repeat_matches!(gate_grid.stats, "gates", result -> result.best_gate,
+                                    g -> MassModelParameters(gate_node; dG = gate_grid.gates[g][1], τG = gate_grid.gates[g][2], gates = ()), g -> "gate $(gate_grid.gates[g])")
 end
+results, both_again = repeat_matches!(grid, "nodes", result -> result.best, g -> node_at(grid_points[g]),
+                                      g -> "strength $(grid_points[g].strength), ΔE × $(grid_points[g].damping)")
 
 const MISFITS = (:no_input, :own_damping, :own_strength, :both, :gate, :chance)
 const MISFIT_TITLES = ("no input", "damping", "strength", "both", "gate", "chance")
@@ -188,6 +254,7 @@ average(values) = fmt(mean(values); d = 2)
 println("\nMean misfit of the $n_people people: ", join(("$title $(average(getproperty.(mine, name)))" for (title, name) in zip(MISFIT_TITLES, MISFITS)), ", "))
 gate_grid === nothing || println("Better with thalamic input than with a gate: $(count(result -> result.both < result.gate, mine)) (both), ",
                               "$(count(result -> result.own_strength < result.gate, mine)) (strength alone) of $n_people")
+rng = Xoshiro(2)
 """Mean difference `a - b` over the people, with the middle 95% of it over people drawn again."""
 function difference_text(a, b)
     differences = a .- b
@@ -224,11 +291,6 @@ open(joinpath(out_dir, "people.csv"), "w") do io
         println(io, join([r.name; k <= n_people; r.duration; r.strength; r.damping; r.strength_alone; [r[name] for name in MISFITS]; r.strength_range...; r.damping_range...; both_again[k]; gate_again[k]; r.shorter; r.worst; r.terms], ","))
     end
 end
-open(joinpath(out_dir, "grid.csv"), "w") do io
-    println(io, join(["strength"; "damping"; "input"; "round_trip_ms"; string.(STATS)...], ","))
-    foreach(g -> println(io, join([grid_points[g]...; grid[:, g]], ",")), eachindex(grid_points))
-end
-
 # --- figure: every statistic against the strength, one line per damping, with the middle 80% of people ---
 n_columns = 4
 figure = Figure(size = (1400, 60 + 290 * cld(length(STATS), n_columns)), fontsize = 14)
@@ -247,3 +309,48 @@ for (k, name) in enumerate(STATS)
 end
 save(joinpath(out_dir, "thalamus_sweep.png"), figure; px_per_unit = 2)
 println("\nSaved people.csv, grid.csv and thalamus_sweep.png in $out_dir")
+
+# --- the start of a new fit with a short round trip ---
+if NEW_FIT
+    n_groups = max(1, length(params.cLs))
+    by_duration = sortperm(getproperty.(mine, :duration))
+    groups = [by_duration[(k - 1) * n_people ÷ n_groups + 1:k * n_people ÷ n_groups] for k in 1:n_groups]
+    person_misfits = [misfits(terms_at(grid, result.target, result.scale)) for result in mine]
+    """The best strength of each group among the grid `points`, and the mean misfit of all people with those."""
+    function group_strengths(points)
+        means = [[mean(person_misfits[k][g] for k in group) for g in points] for group in groups]
+        return points[argmin.(means)], sum(minimum.(means) .* length.(groups)) / n_people
+    end
+    """The best ΔE and rL for all people, with a strength per group, at a round trip: grid points of the groups and mean misfit."""
+    function best_start(round_trip)
+        settings = unique((point.damping, point.ratio) for point in grid_points if point.input && point.strength > 0 && point.round_trip == round_trip)
+        starts = [group_strengths(findall(point -> point.input && point.strength > 0 && point.round_trip == round_trip && (point.damping, point.ratio) == setting, grid_points)) for setting in settings]
+        return starts[argmin(last.(starts))]
+    end
+    """`best_start` among the nodes that do not run away with other random numbers either."""
+    function steady_start(round_trip)
+        steady = Set{Int}()
+        while true
+            points, misfit = best_start(round_trip)
+            isfinite(misfit) || return points, misfit
+            new = setdiff(unique(points), steady)
+            isempty(new) && return points, misfit
+            for g in new
+                last(simulated_stats(node_at(grid_points[g]); seed = 2)) == 0 ? push!(steady, g) : foreach(misfit -> misfit[g] = Inf, person_misfits)
+            end
+        end
+    end
+    _, misfit_as_fitted = best_start(params.dL)
+    points, misfit = steady_start(START_ROUND_TRIP)
+    chosen = grid_points[points]
+    println("\nWith one ΔE for everyone and a strength for each of $n_groups groups by duration, the mean misfit is $(fmt(misfit_as_fitted; d = 2)) at $(round(params.dL; digits = 1)) ms")
+    if isfinite(misfit)
+        ΔE = clamp(chosen[1].damping * params.ΔE, PARAM_BOUNDS[:ΔE]...)
+        names = isempty(params.cLs) ? ["cL"] : ["cL_$k" for k in 1:n_groups]
+        change = join(["dL=$START_ROUND_TRIP"; "rL=$(round(chosen[1].ratio; digits = 2))"; "ΔE=$(round(ΔE; sigdigits = 3))"; ["$name=$(point.strength)" for (name, point) in zip(names, chosen)]], ", ")
+        println("and $(fmt(misfit; d = 2)) at $(round(Int, START_ROUND_TRIP)) ms with rL $(fmt(chosen[1].ratio)), ΔE × $(chosen[1].damping) and strengths $(join(getproperty.(chosen, :strength), ", ")). To fit the node again from there:\n")
+        println("bfit bg search --search.start=$(args[1]) --search.change=\"$change\" --thalamus.max_round_trip=$(round(Int, FAST_ROUND_TRIP)) --cmaes.num_generations=30 --search.out_dir=$(basename(rstrip(args[1], '/')))_short")
+    else
+        println("No strength at $(round(Int, START_ROUND_TRIP)) ms keeps from running away.")
+    end
+end
