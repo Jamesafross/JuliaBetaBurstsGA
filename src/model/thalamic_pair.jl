@@ -298,6 +298,7 @@ function start_strength(name::Symbol)
     kind, k = thalamus_kind(name)
     kind == :cT && return START_THALAMUS[][max(k, 1)]
     kind == :cL && return START_LOOPS[][max(k, 1)]
+    kind == :dL && return min(THALAMIC_LOOP_START.dL, mean(PARAM_BOUNDS[:dL]))      # within max_round_trip
     return THALAMIC_LOOP_START[kind]
 end
 
