@@ -31,6 +31,13 @@ const THALAMIC_RATE = (mean = 0.00507, sd = 0.00475)
 """The pair is simulated in steps of at least this (ms)."""
 const THALAMIC_STEP_MS = 0.04
 
+"""
+How far a voltage or rate of the pair may move by its own growth in one step: a step is cut into parts while it would be more. When many
+cells fire at once their rate shoots up and down within about τ / |v|, 0.1 ms or less. A fixed step jumped over that and ended in infinity,
+although the equations have no such solutions.
+"""
+const MAX_PAIR_GROWTH = 0.1
+
 """How many sets of time constants `relay_rate_of` remembers."""
 const MAX_RELAY_RATES = 1000
 
@@ -179,20 +186,35 @@ E's rate now, which matters only with a loop.
     return input
 end
 
-"""One Euler-Maruyama step of the pair, with `current` from E onto T, and of the synapse that carries its relay rate."""
+"""
+One Euler-Maruyama step of the pair, with `current` from E onto T, and of the synapse that carries its relay rate. While the cells fire
+a volley it is taken in parts (`MAX_PAIR_GROWTH`). The noise, which is slower, gets its kick at the end.
+"""
 function advance_pair!(thalamus::ThalamicInput, current::Real)
     h, u, rng, pair = thalamus.step_ms, thalamus.state, thalamus.rng, thalamus.pair
-    kick = pair.σ * sqrt(2h / pair.τx)
-    u += h * thalamic_drift(u, pair)
-    if current != 0
-        u = setindex(setindex(u, u[2] + h * current / pair.τT, 2), u[4] + h * thalamus.back.ratio * current / pair.τR, 4)
-    end
-    u = setindex(setindex(u, u[13] + kick * randn(rng), 13), u[14] + kick * randn(rng), 14)
     first_stage, second_stage = thalamus.synapse
-    first_stage += h / thalamus.synapse_ms * (u[1] - first_stage)
-    second_stage += h / thalamus.synapse_ms * (first_stage - second_stage)
+    left = h
+    while left > 0
+        part = min(left, longest_step(u, pair))
+        u += part * thalamic_drift(u, pair)
+        if current != 0
+            u = setindex(setindex(u, u[2] + part * current / pair.τT, 2), u[4] + part * thalamus.back.ratio * current / pair.τR, 4)
+        end
+        first_stage += part / thalamus.synapse_ms * (u[1] - first_stage)
+        second_stage += part / thalamus.synapse_ms * (first_stage - second_stage)
+        left -= part
+    end
+    kick = pair.σ * sqrt(2h / pair.τx)
+    u = setindex(setindex(u, u[13] + kick * randn(rng), 13), u[14] + kick * randn(rng), 14)
     thalamus.state, thalamus.synapse = u, (first_stage, second_stage)
     return thalamus
+end
+
+"""The longest step (ms) the pair can take from state `u`: shorter the larger the voltages and rates (`MAX_PAIR_GROWTH`)."""
+@inline function longest_step(u::SVector{14,Float64}, pair)
+    growth = max(2max(abs(u[2]), π * pair.τT * abs(u[1])) / pair.τT, 2max(abs(u[4]), π * pair.τR * abs(u[3])) / pair.τR)
+    growth < 1e6 || return Inf      # far beyond any volley: the trial is lost already, in another way
+    return MAX_PAIR_GROWTH / growth
 end
 
 """The state `u` of a node after a time step `dt` with thalamic input `input`, which acts on the voltages of E and, by half, of I."""

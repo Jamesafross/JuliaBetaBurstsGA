@@ -316,6 +316,13 @@ end
     @test findfirst(>(0), currents) * 0.04 ≈ closed.dL atol = 0.1
     @test last(currents) ≈ closed.cL rtol = 1e-3
 
+    # strong loops call up volleys of the thalamic cells that are shorter than the pair's step: they must not end in infinity
+    strong = (; params = MassModelParameters(one_way; cT = 1.0, cL = 8.0, dL = 37.8, rL = 3.76))
+    @test all(isfinite, monte_carlo_loop(strong, 0.02, 2.0:2.0:10_000.0, (0.0, 10_000.0), 8; seed = 7))
+    # steps are cut only in volleys
+    rate_of_growth(voltage) = longest_step(setindex(THALAMIC_REST, voltage, 2), THALAMIC_PAIR)
+    @test rate_of_growth(-1.0) > THALAMIC_STEP_MS > rate_of_growth(100.0) > 0
+
     # a beta rhythm in E's rate with an unchanged mean makes the relay cells fire more, the more the stronger it is
     relay_rate(amplitude) = begin
         thalamus = thalamic_input(closed, 0.04, Xoshiro(3))
