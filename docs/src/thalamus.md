@@ -100,7 +100,7 @@ Each recording or group has a loop strength of its own (`cL_1`, `cL_2`, ...). Th
 Where the ranges come from is in `THALAMIC_LOOP_BOUNDS` ([src/types.jl](https://github.com/jamesafross/JuliaBetaBurstsGA/blob/main/src/types.jl)). With other time constants the relay rate has another
 mean and SD, so these are measured first, from two minutes of the pair alone (`relay_rate_of`). `cT` stays in SDs.
 
-`thalamus_sweep` on such a fit gives each person a loop strength, instead of a strength of the input. The best of 15 loop strengths, 9 dampings and no thalamic input is taken,
+`thalamus_sweep` on such a fit gives each person a loop strength, instead of a strength of the input. The best of 22 loop strengths (0 to 8), 9 dampings and no thalamic input is taken,
 with the range each person's regions allow. The best ones are simulated again with other random numbers, so that the comparison with the gate does not depend on lucky matches.
 A node whose activity runs away in any trial of that repeat is not used, and the people who had it get their next best. It also tries round trips
 of 10, 14, 20 and 28 ms, without fitting the node again. If the fitted round trip is longer than 20 ms, it ends with the command for a new fit that keeps
