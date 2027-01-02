@@ -38,8 +38,8 @@ include(joinpath(@__DIR__, "..", "..", "src", "setup", "init.jl"))
 using CairoMakie
 
 const STRENGTHS = [0.0, 0.02, 0.05, 0.08, 0.12, 0.18, 0.25, 0.4, 0.6, 0.9, 1.5]
-const LOOPS = [0.0:0.2:2.4; 3.0; 4.0]
-const DAMPINGS = [0.4, 0.55, 0.7, 0.85, 1.0, 1.15, 1.3, 1.5, 1.75]
+const LOOPS = [0.0:0.2:2.4; 3.0:0.5:6.0; 7.0; 8.0]      # as far as a fit may go
+const DAMPINGS = [0.25, 0.4, 0.55, 0.7, 0.85, 1.0, 1.15, 1.3, 1.5, 1.75, 2.1, 2.5]
 const ROUND_TRIPS = [10.0, 14.0, 20.0, 28.0]      # ms, next to the fitted one
 const SHORTER_LOOPS = [1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 8.0]      # with those: a shorter round trip needs a stronger loop
 const FAST_ROUND_TRIP = 20.0      # ms, the longest for a new fit: what the faster corticothalamic cells allow
@@ -311,14 +311,14 @@ end
 save(joinpath(out_dir, "thalamus_sweep.png"), figure; px_per_unit = 2)
 println("\nSaved people.csv, grid.csv and thalamus_sweep.png in $out_dir")
 
-# --- the start of a new fit with a short round trip ---
-if NEW_FIT
+# --- one strength per group, as in the fit, and the start of a new fit with a short round trip ---
+if HAS_LOOP
     n_groups = max(1, length(params.cLs))
     by_duration = sortperm(getproperty.(mine, :duration))
     groups = [by_duration[(k - 1) * n_people ÷ n_groups + 1:k * n_people ÷ n_groups] for k in 1:n_groups]
     person_misfits = [misfits(terms_at(grid, result.target, result.scale)) for result in mine]
-    """The best strength of each group among the grid `points`, and the mean misfit of all people with those."""
-    function group_strengths(points)
+    """The best of `points` (grid points, or gates with their `person_misfits`) for each group, and the mean misfit of all people with those."""
+    function group_strengths(points, person_misfits = person_misfits)
         means = [[mean(person_misfits[k][g] for k in group) for g in points] for group in groups]
         return points[argmin.(means)], sum(minimum.(means) .* length.(groups)) / n_people
     end
@@ -341,15 +341,22 @@ if NEW_FIT
             end
         end
     end
-    _, misfit_as_fitted = best_start(params.dL)
+    fitted_points, misfit_as_fitted = best_start(params.dL)
+    println("\nWith one ΔE for everyone and a strength for each of $n_groups groups by duration, the mean misfit is $(fmt(misfit_as_fitted; d = 2)) at $(round(params.dL; digits = 1)) ms ",
+            "(ΔE × $(grid_points[fitted_points[1]].damping), strengths $(join((grid_points[g].strength for g in fitted_points), ", ")))")
+    if gate_grid !== nothing
+        gate_misfits = [misfits(terms_at(gate_grid.stats, result.target, result.scale)) for result in mine]
+        println("With one gate for each group it is $(fmt(last(group_strengths(eachindex(gate_grid.gates), gate_misfits)); d = 2))")
+    end
+end
+if NEW_FIT
     points, misfit = steady_start(START_ROUND_TRIP)
     chosen = grid_points[points]
-    println("\nWith one ΔE for everyone and a strength for each of $n_groups groups by duration, the mean misfit is $(fmt(misfit_as_fitted; d = 2)) at $(round(params.dL; digits = 1)) ms")
     if isfinite(misfit)
         ΔE = clamp(chosen[1].damping * params.ΔE, PARAM_BOUNDS[:ΔE]...)
         names = isempty(params.cLs) ? ["cL"] : ["cL_$k" for k in 1:n_groups]
         change = join(["dL=$START_ROUND_TRIP"; "rL=$(round(chosen[1].ratio; digits = 2))"; "ΔE=$(round(ΔE; sigdigits = 3))"; ["$name=$(point.strength)" for (name, point) in zip(names, chosen)]], ", ")
-        println("and $(fmt(misfit; d = 2)) at $(round(Int, START_ROUND_TRIP)) ms with rL $(fmt(chosen[1].ratio)), ΔE × $(chosen[1].damping) and strengths $(join(getproperty.(chosen, :strength), ", ")). To fit the node again from there:\n")
+        println("With the loop it is $(fmt(misfit; d = 2)) at $(round(Int, START_ROUND_TRIP)) ms with rL $(fmt(chosen[1].ratio)), ΔE × $(chosen[1].damping) and strengths $(join(getproperty.(chosen, :strength), ", ")). To fit the node again from there:\n")
         println("bfit bg search --search.start=$(args[1]) --search.change=\"$change\" --thalamus.max_round_trip=$(round(Int, FAST_ROUND_TRIP)) --cmaes.num_generations=30 --search.out_dir=$(basename(rstrip(args[1], '/')))_short")
     else
         println("No strength at $(round(Int, START_ROUND_TRIP)) ms keeps from running away.")
