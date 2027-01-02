@@ -64,6 +64,7 @@ Examples (from the repository root):
     bfit plot_fitness                      # GA run, all generations
     bfit plot_fitness GA 40                # GA run up to generation 40
     bfit plot_fitness Search_three         # the CMA-ES runs of a search, running or finished
+    bfit plot_fitness Search_three --mean-only --linear   # only the distribution mean of each, linear axis
     bfit plot_fitness Network_fit # network fit (Phenotype1 = CMA-ES mean)
     bfit plot_fitness CMAES_rec1 --recording 1   # a fit to MEG recording 1 only
     bfit plot_fitness GA 40 --elite-means --noise-floor
@@ -529,16 +530,25 @@ def draw_averaged(ax, x, values, run, *line_style, label=None, **style):
     ax.plot(x, rolling_mean(values, run["window"]), *line_style, label=label, **style)
 
 
-def draw_main(ax, x, run, colour, label, show_elite_means):
+def without_medians(run):
+    """The run's summary with the generations' medians left out, so that the small panels draw only the bold lines."""
+    blank = np.full(len(run["gen"]), math.nan)
+    return {name: {stat: blank for stat in value} if name == "terms_median" else blank if name.endswith("_median") else value
+            for name, value in run.items()}
+
+
+def draw_main(ax, x, run, colour, label, show_elite_means, mean_only=False):
     """Population band, ranks 2..top, best, running best and (optionally) elite means. For
-    CMA-ES: population band, best and, bold, the distribution mean."""
-    ax.fill_between(x, run["q25"], run["q75"], color=colour, alpha=0.10, lw=0,
-                    label=f"{label} population IQR")
-    ax.plot(x, run["median"], color=colour, lw=1, ls=":", label=f"{label} population median")
+    CMA-ES: population band, best and, bold, the distribution mean (`mean_only`: nothing else)."""
+    if not mean_only:
+        ax.fill_between(x, run["q25"], run["q75"], color=colour, alpha=0.10, lw=0,
+                        label=f"{label} population IQR")
+        ax.plot(x, run["median"], color=colour, lw=1, ls=":", label=f"{label} population median")
 
     ranks = run["ranks"]
     if run["follow_mean"]:
-        ax.plot(x, ranks[:, 0], color=colour, lw=1.1, alpha=0.65, label=f"{label} best of the generation")
+        if not mean_only:
+            ax.plot(x, ranks[:, 0], color=colour, lw=1.1, alpha=0.65, label=f"{label} best of the generation")
         average = f", average of {run['window']} generations" if run["window"] > 1 else ""
         draw_averaged(ax, x, run["distribution_mean"], run, color=colour, lw=2.8, label=f"{label} distribution mean{average}")
         return
@@ -650,6 +660,8 @@ def main():
                              "Default: the first run's [fitness] recording from its config_latest.toml")
     parser.add_argument("--average", type=int, metavar="N",
                         help="generations in the rolling averages (1: none; default: the run's [search] score_generations, 5)")
+    parser.add_argument("--mean-only", action="store_true",
+                        help="CMA-ES: draw only the distribution mean, without the population's median and spread and the best")
     parser.add_argument("--linear", action="store_true", help="linear y axis (default is log)")
     parser.add_argument("--out", help="output file (.png, .pdf, .svg); "
                                       "default <first run folder>/fitness_by_gen[_to_gen<G>].png")
@@ -695,6 +707,10 @@ def main():
         summary["near_hopf_weight"] = node_term_weight(run_dir, "near_hopf_weight")
         summary["targets"] = targets
         summary["rates_weight"] = node_term_weight(run_dir, "rates_weight")
+        if args.mean_only:
+            if not summary["follow_mean"]:
+                raise SystemExit(f"{run_dir} has no distribution mean (only CMA-ES runs do): leave out --mean-only")
+            summary = without_medians(summary)
         runs.append((label, RUN_COLOURS[n % len(RUN_COLOURS)], summary, weights, width_weight, e_beta_weight))
     if not runs:
         raise SystemExit("nothing to plot")
@@ -718,7 +734,7 @@ def main():
 
     for label, colour, summary, weights, width_weight, _ in runs:
         x = summary["gen"] if args.x == "gen" else summary["evals"]
-        draw_main(ax, x, summary, colour, label, args.elite_means)
+        draw_main(ax, x, summary, colour, label, args.elite_means, args.mean_only)
         if args.noise_floor:
             if all(summary["targets"][s] for s in weights):
                 floor = noise_floor(summary["targets"], weights, width_weight, summary["n_trials"], summary["medians_only"])
@@ -734,7 +750,7 @@ def main():
     ax.set_ylabel("Fitness (lower is better)", fontsize=13)
     follow_mean = [summary["follow_mean"] for _, _, summary, *_ in runs]
     if all(follow_mean):
-        ax.set_title("Distribution mean (CMA-ES's current answer) and best of each generation", fontsize=13)
+        ax.set_title("Distribution mean (CMA-ES's current answer)" + ("" if args.mean_only else " and best of each generation"), fontsize=13)
     else:
         ax.set_title(f"Best and top {args.top} per generation (ranked by {args.rank} fitness)", fontsize=13)
     ax.grid(color="0.92", lw=0.8)
@@ -812,7 +828,7 @@ def main():
 
         shown = "the distribution mean" if all(follow_mean) else \
                 "the best phenotype (CMA-ES: the distribution mean)" if any(follow_mean) else "the best phenotype"
-        note = f"small panels: the fitness term of {shown} (bold) and the generation's median term (thin)"
+        note = f"small panels: the fitness term of {shown} " + ("" if args.mean_only else " (bold) and the generation's median term (thin)")
         windows = sorted({summary["window"] for _, _, summary, *_ in runs})
         if windows[-1] > 1:
             note += f"; bold and dashed: average of the last {' or '.join(map(str, windows))} generations, dots: each generation"
