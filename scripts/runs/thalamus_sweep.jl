@@ -39,7 +39,7 @@ using CairoMakie
 
 const STRENGTHS = [0.0, 0.02, 0.05, 0.08, 0.12, 0.18, 0.25, 0.4, 0.6, 0.9, 1.5]
 const LOOPS = [0.0:0.2:2.4; 3.0:0.5:6.0; 7.0; 8.0]      # as far as a fit may go
-const DAMPINGS = [0.4, 0.55, 0.7, 0.85, 1.0, 1.15, 1.3, 1.5, 1.75]
+const DAMPINGS = [0.25, 0.4, 0.55, 0.7, 0.85, 1.0, 1.15, 1.3, 1.5, 1.75, 2.1, 2.5]
 const ROUND_TRIPS = [10.0, 14.0, 20.0, 28.0]      # ms, next to the fitted one
 const SHORTER_LOOPS = [1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 8.0]      # with those: a shorter round trip needs a stronger loop
 const FAST_ROUND_TRIP = 20.0      # ms, the longest for a new fit: what the faster corticothalamic cells allow
