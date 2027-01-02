@@ -30,7 +30,7 @@
   long-run mean of phenotypes scored more than once), `--noise-floor`
   (fitness expected from trial noise alone, from the MEG values),
   `GA CMAES --x evals` (both runs against phenotype evaluations), `--top 3`,
-  `--rank mean`, `--linear`, `--from-gen 10`, `--no-terms`, `--out fig.pdf`.
+  `--rank mean`, `--linear`, `--mean-only` (CMA-ES: only the distribution mean), `--from-gen 10`, `--no-terms`, `--out fig.pdf`.
 - `GA_data/progress.csv` gets one row per generation (best and median
   fitness, failures, stagnation, mutation, minutes, gene spread of the
   population and of its top 10) for plotting.

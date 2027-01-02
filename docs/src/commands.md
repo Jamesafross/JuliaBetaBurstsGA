@@ -223,6 +223,7 @@ bfit plot_fitness                 # GA run, every generation so far
 bfit plot_fitness GA 40           # GA run up to generation 40
 bfit plot_fitness GA 40 --elite-means --noise-floor
 bfit plot_fitness Search_three    # the CMA-ES runs of a search, running or finished
+bfit plot_fitness Search_three --mean-only --linear   # only their distribution means, on a linear axis
 bfit plot_fitness CMAES 25         # CMA-ES up to generation 25: its mean (bold) and best (thin)
 bfit plot_fitness GA CMAES --x evals --out fitness.pdf   # GA vs CMA-ES, same budget
 ```
